@@ -32,6 +32,7 @@ from aiogram.types import (
 )
 
 import config
+import gallery
 import i18n
 import telegram_user
 from telegram_user import Account, AccountError, PasswordNeeded
@@ -122,6 +123,7 @@ _autodelete_minutes = 0
 _group_auto = False
 _maintenance = False
 _accounts: telegram_user.SessionStore | None = None
+_gallery: gallery.Gallery | None = None
 _login_state: dict[int, dict[str, str]] = {}
 _tg_api_id: int | None = None
 _tg_api_hash: str | None = None
@@ -1091,6 +1093,8 @@ async def save_cookies(bot: Bot, request: Message, source: Message, lang: str) -
 
     if _downloader is not None:
         _downloader.set_cookies_file(str(_cookies_path))
+    if _gallery is not None:
+        _gallery.set_cookies_file(str(_cookies_path))
     await request.reply(i18n.t(lang, "cookies_saved"))
 
 
@@ -1102,6 +1106,8 @@ async def delete_cookies(request: Message, lang: str) -> None:
         _cookies_path.unlink()
     if _downloader is not None:
         _downloader.set_cookies_file(None)
+    if _gallery is not None:
+        _gallery.set_cookies_file(None)
     await request.reply(i18n.t(lang, "cookies_deleted"))
 
 
@@ -1678,7 +1684,193 @@ async def handle_telegram_posts(
     )
 
 
+GALLERY_PHOTO_EXT = {".jpg", ".jpeg", ".png"}
+GALLERY_VIDEO_EXT = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".ts", ".3gp"}
+GALLERY_AUDIO_EXT = {".mp3", ".m4a", ".ogg", ".opus", ".wav", ".flac", ".aac"}
+GALLERY_PHOTO_LIMIT = 9 * 1024 * 1024
 TGCHATS_PAGE = 10
+
+
+async def _send_gallery_file(
+    bot: Bot,
+    chat_id: int,
+    lang: str,
+    title: str,
+    index: int,
+    total: int,
+    path: Path,
+    workdir: Path,
+    progress: Progress,
+    cancel: threading.Event,
+) -> None:
+    """Send one file downloaded by gallery-dl, as the kind of media it is."""
+    size = path.stat().st_size
+    caption = (
+        f"<b>{html.escape(title[:100])}</b>\n"
+        + i18n.t(lang, "gallery_caption", index=index, total=total)
+    )
+    suffix = path.suffix.lower()
+
+    if size > _upload_limit:
+        if suffix not in GALLERY_VIDEO_EXT:
+            raise TooLarge(size, _upload_limit)
+        part_bytes = min(SPLIT_PART_BYTES, max(1024 * 1024, _upload_limit // 2))
+        progress.stage = "converting"
+        parts = await asyncio.to_thread(split_video, path, workdir, part_bytes, cancel)
+        total_parts = len(parts)
+        for number, part in enumerate(parts, 1):
+            if cancel.is_set():
+                raise Stopped("stopped by user")
+            part_size = part.stat().st_size
+            part_caption = (
+                f"<b>{html.escape(title[:100])}</b>\n"
+                + i18n.t(lang, "part_caption", index=number, total=total_parts)
+            )
+            sent = await bot.send_video(
+                chat_id,
+                FSInputFile(part, filename=part.name),
+                caption=part_caption,
+                supports_streaming=True,
+                request_timeout=upload_timeout(part_size),
+            )
+            schedule_auto_delete(bot, chat_id, sent.message_id, lang)
+        for part in parts:
+            with contextlib.suppress(OSError):
+                part.unlink(missing_ok=True)
+        return
+
+    file = FSInputFile(path, filename=path.name)
+    timeout = upload_timeout(size)
+    if suffix in GALLERY_VIDEO_EXT:
+        sent = await bot.send_video(
+            chat_id,
+            file,
+            caption=caption,
+            supports_streaming=True,
+            request_timeout=timeout,
+        )
+    elif suffix in GALLERY_PHOTO_EXT and size <= GALLERY_PHOTO_LIMIT:
+        sent = await bot.send_photo(
+            chat_id, file, caption=caption, request_timeout=timeout
+        )
+    elif suffix in GALLERY_AUDIO_EXT:
+        sent = await bot.send_audio(
+            chat_id,
+            file,
+            caption=caption,
+            title=path.stem[:64],
+            request_timeout=timeout,
+        )
+    else:
+        sent = await bot.send_document(
+            chat_id, file, caption=caption, request_timeout=timeout
+        )
+    schedule_auto_delete(bot, chat_id, sent.message_id, lang)
+
+
+async def _gallery_flow(
+    bot: Bot,
+    chat_id: int,
+    status_id: int,
+    user_id: int,
+    lang: str,
+    url: str,
+) -> None:
+    """Download a post's media with gallery-dl and send every file."""
+    assert _slots is not None and _gallery is not None
+    progress = Progress()
+    cancel = threading.Event()
+    key = job_key(chat_id, status_id)
+    _jobs[key] = cancel
+    workdir = Path(tempfile.mkdtemp(prefix="tggal-"))
+    pumper = asyncio.create_task(
+        pump_progress(bot, chat_id, status_id, progress, lang, stop_keyboard(lang))
+    )
+    typer = asyncio.create_task(keep_uploading(bot, chat_id))
+    final_text = ""
+    total_bytes = 0
+
+    try:
+        async with _slots.hold(progress):
+            progress.stage = "downloading"
+            progress.downloaded = 0
+            progress.total = None
+            files = await asyncio.to_thread(_gallery.download, url, workdir, cancel)
+            if cancel.is_set():
+                raise gallery.GalleryStopped()
+            files = [path for path in files if path.exists()]
+            if not files:
+                raise gallery.GalleryError("nothing was downloaded")
+            total = len(files)
+            title = filename_from_url(url) or url
+            sent_files = 0
+            for index, path in enumerate(files, 1):
+                if cancel.is_set():
+                    raise gallery.GalleryStopped()
+                blocked = quota_exhausted(user_id, lang)
+                if blocked:
+                    final_text = blocked
+                    break
+                progress.label = i18n.t(
+                    lang, "gallery_progress", index=index, total=total
+                )
+                size = path.stat().st_size
+                progress.stage = "uploading"
+                progress.downloaded = size
+                progress.total = size
+                await _send_gallery_file(
+                    bot, chat_id, lang, title, index, total, path,
+                    workdir, progress, cancel,
+                )
+                if _quota is not None:
+                    _quota.add(user_id, size)
+                if _stats is not None:
+                    _stats.add_download()
+                total_bytes += size
+                sent_files += 1
+                with contextlib.suppress(OSError):
+                    path.unlink(missing_ok=True)
+            if not final_text:
+                if _history is not None:
+                    _history.add(user_id, url, title)
+                final_text = i18n.t(
+                    lang,
+                    "gallery_done",
+                    count=sent_files,
+                    size=human_bytes(total_bytes),
+                )
+    except (Stopped, gallery.GalleryStopped):
+        final_text = i18n.t(lang, "stopped_text")
+    except TooLarge as exc:
+        remember_failed(user_id, url)
+        final_text = i18n.t(
+            lang,
+            "too_large",
+            best=human_bytes(exc.best_bytes),
+            limit=human_bytes(exc.limit_bytes),
+        )
+    except gallery.GalleryError as exc:
+        remember_failed(user_id, url)
+        if _stats is not None:
+            _stats.add_failed_link()
+        log.info("gallery-dl failed for %s: %s", url, exc)
+        final_text = i18n.t(lang, "gallery_failed")
+    except Exception:
+        remember_failed(user_id, url)
+        if _stats is not None:
+            _stats.add_failed_link()
+        log.exception("gallery flow error for %s", url)
+        final_text = i18n.t(lang, "gallery_failed")
+    finally:
+        _jobs.pop(key, None)
+        await stop_task(pumper)
+        await stop_task(typer)
+        shutil.rmtree(workdir, ignore_errors=True)
+        if final_text:
+            with contextlib.suppress(TelegramAPIError):
+                await bot.edit_message_text(
+                    text=final_text, chat_id=chat_id, message_id=status_id
+                )
 
 
 def remember_tgchats(chats: list[telegram_user.ChatInfo]) -> str:
@@ -2328,6 +2520,26 @@ async def on_message(message: Message, bot: Bot) -> None:
     try:
         info = await _downloader.probe(url)
     except Unsupported as exc:
+        if _gallery is not None and _gallery.available:
+            try:
+                await asyncio.to_thread(_gallery.probe, url)
+            except gallery.GalleryError as gallery_exc:
+                log.info("gallery-dl probe failed for %s: %s", url, gallery_exc)
+            except Exception:
+                log.exception("gallery-dl probe error for %s", url)
+            else:
+                log.info("using gallery-dl for %s", url)
+                asyncio.create_task(
+                    _gallery_flow(
+                        bot=bot,
+                        chat_id=status.chat.id,
+                        status_id=status.message_id,
+                        user_id=message.from_user.id,
+                        lang=lang,
+                        url=url,
+                    )
+                )
+                return
         log.info("probe failed for %s: %s", url, exc)
         if _stats is not None:
             _stats.add_failed_link()
@@ -4071,6 +4283,7 @@ async def main() -> None:
     if _cookies_path.exists():
         _downloader.set_cookies_file(str(_cookies_path))
     _accounts = telegram_user.SessionStore()
+    _gallery = gallery.Gallery(str(_cookies_path) if _cookies_path.exists() else None)
     _tg_api_id = cfg.tg_api_id
     _tg_api_hash = cfg.tg_api_hash
 

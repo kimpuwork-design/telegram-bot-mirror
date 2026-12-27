@@ -44,6 +44,8 @@ PLAYLIST_MAX = 100
 # Each retry is smaller, so the bot settles for whatever still fits
 # Telegram's upload limit. None means "best available".
 VIDEO_LADDER = (None, 1080, 720, 480, 360)
+# Plugins dropped in here (yt-dlp-plugins/<name>/yt_dlp_plugins/...) are loaded at start.
+PLUGINS_DIR = Path("yt-dlp-plugins")
 QUALITY_HEIGHTS = {"best": None, "1080": 1080, "720": 720, "360": 360}
 AUDIO_TIER = "ba/b"
 
@@ -386,9 +388,29 @@ class _Hook:
             self.progress.eta = None
 
 
+def _setup_ytdlp_plugins() -> None:
+    """Let yt-dlp load plugins from the yt-dlp-plugins folder of the project."""
+    if not PLUGINS_DIR.is_dir():
+        return
+    try:
+        from yt_dlp.globals import all_plugins_loaded, plugin_dirs
+        from yt_dlp.plugins import load_all_plugins
+
+        target = str(PLUGINS_DIR.resolve())
+        dirs = list(plugin_dirs.value)
+        if target not in dirs:
+            dirs.append(target)
+            plugin_dirs.value = dirs
+        if not all_plugins_loaded.value:
+            load_all_plugins()
+    except Exception as exc:  # a broken plugin must not stop the bot
+        log.warning("could not load yt-dlp plugins: %s", exc)
+
+
 class Downloader:
     def __init__(self, config: Config) -> None:
         self.config = config
+        _setup_ytdlp_plugins()
 
     def set_cookies_file(self, path: str | None) -> None:
         """Point yt-dlp at a cookies file (or none) without rebuilding the bot."""

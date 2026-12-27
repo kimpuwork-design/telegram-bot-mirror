@@ -942,6 +942,22 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "📭 <b>{title}</b> မှာ မီဒီယာ မတွေ့ပါဘူး။",
         "en": "📭 No media found in <b>{title}</b>.",
     },
+    "gallery_progress": {
+        "my": "🖼 မီဒီယာ {index}/{total} ခု ပို့နေတယ်…",
+        "en": "🖼 Sending media {index} of {total}…",
+    },
+    "gallery_done": {
+        "my": "✅ <b>ပြီးပါပြီ</b> — မီဒီယာ {count} ခု ({size})",
+        "en": "✅ <b>Done</b> — {count} files ({size})",
+    },
+    "gallery_failed": {
+        "my": "⚠️ ဒီလင့်က မီဒီယာတွေကို ဆွဲလို့ မရပါဘူး။ ခဏနေပြီး ပြန်စမ်းပါ။",
+        "en": "⚠️ Could not download the media from this link. Please try again in a moment.",
+    },
+    "gallery_caption": {
+        "my": "🖼 မီဒီယာ {index}/{total}",
+        "en": "🖼 Media {index}/{total}",
+    },
 }
 
 

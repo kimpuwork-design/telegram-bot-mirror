@@ -4,5 +4,7 @@ httpx>=0.27
 yt-dlp
 # YouTube's JS challenge solver scripts (needs deno in the image, see Dockerfile).
 yt-dlp-ejs
+# Open-source engine for photo/video posts yt-dlp cannot read (Instagram, Pinterest …).
+gallery-dl
 # Signs in with the user's own Telegram account for private/paid channels.
 telethon>=1.36
