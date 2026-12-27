@@ -1440,7 +1440,7 @@ async def _session_flow(
     message_id: int,
     account: Account,
 ) -> None:
-    """Download one post with the user's own Telegram account and send the file."""
+    """Download a post (or its whole album) with the user's account and send it."""
     assert _slots is not None
     progress = Progress()
     cancel = threading.Event()
@@ -1452,36 +1452,66 @@ async def _session_flow(
     )
     typer = asyncio.create_task(keep_uploading(bot, chat_id))
     final_text = ""
+    total_files = 1
+    total_bytes = 0
+    sent_files = 0
+    split_parts = 0
 
     try:
         async with _slots.hold(progress):
-            post = await telegram_user.download_post(
-                account, chat_ref, message_id, workdir, progress, cancel
-            )
-            if cancel.is_set():
-                raise telegram_user.Cancelled()
-            progress.stage = "uploading"
-            progress.downloaded = post.size
-            progress.total = post.size
-            parts = await _send_account_post(
-                bot, chat_id, lang, url, post, workdir, progress, cancel
-            )
+            ids = await telegram_user.resolve_post(account, chat_ref, message_id)
+            total_files = len(ids)
+            for index, mid in enumerate(ids, 1):
+                if cancel.is_set():
+                    raise telegram_user.Cancelled()
+                if total_files > 1:
+                    progress.label = i18n.t(
+                        lang, "album_progress", index=index, total=total_files
+                    )
+                blocked = quota_exhausted(user_id, lang)
+                if blocked:
+                    final_text = blocked
+                    break
+                post = await telegram_user.download_post(
+                    account, chat_ref, mid, workdir, progress, cancel
+                )
+                if cancel.is_set():
+                    raise telegram_user.Cancelled()
+                progress.stage = "uploading"
+                progress.downloaded = post.size
+                progress.total = post.size
+                parts = await _send_account_post(
+                    bot, chat_id, lang, url, post, workdir, progress, cancel
+                )
+                if _quota is not None:
+                    _quota.add(user_id, post.size)
+                if _stats is not None:
+                    _stats.add_download()
+                if _history is not None:
+                    _history.add(user_id, url, post.title)
+                total_bytes += post.size
+                sent_files += 1
+                split_parts = max(split_parts, parts)
+                with contextlib.suppress(OSError):
+                    post.path.unlink(missing_ok=True)
 
-        if _quota is not None:
-            _quota.add(user_id, post.size)
-        if _stats is not None:
-            _stats.add_download()
-        if _history is not None:
-            _history.add(user_id, url, post.title)
-        if parts > 1:
-            final_text = i18n.t(
-                lang,
-                "done_split",
-                size=human_bytes(post.size),
-                parts=parts,
-            )
-        else:
-            final_text = i18n.t(lang, "done", size=human_bytes(post.size))
+        if not final_text:
+            if total_files > 1:
+                final_text = i18n.t(
+                    lang,
+                    "album_done",
+                    count=sent_files,
+                    size=human_bytes(total_bytes),
+                )
+            elif split_parts > 1:
+                final_text = i18n.t(
+                    lang,
+                    "done_split",
+                    size=human_bytes(total_bytes),
+                    parts=split_parts,
+                )
+            else:
+                final_text = i18n.t(lang, "done", size=human_bytes(total_bytes))
     except telegram_user.Cancelled:
         final_text = i18n.t(lang, "stopped_text")
     except TooLarge as exc:

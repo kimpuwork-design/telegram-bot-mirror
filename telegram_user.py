@@ -30,6 +30,7 @@ from telethon.sessions import StringSession
 from telethon.tl import types
 
 DEFAULT_PATH = Path("tg_sessions.json")
+ALBUM_SPAN = 20
 
 KIND_SUFFIX = {
     "video": ".mp4",
@@ -285,6 +286,78 @@ def _post_title(message: object, fallback: str) -> str:
     if not first:
         return fallback
     return first[:120]
+
+
+async def resolve_post(
+    account: Account,
+    chat_ref: str | int,
+    message_id: int,
+) -> list[int]:
+    """The media message ids of the post, or of its whole album when it is in one."""
+    client = _new_client(account.session, account.api_id, account.api_hash)
+    await client.connect()
+    try:
+        try:
+            if not await client.is_user_authorized():
+                raise AccountError("login_again")
+        except AuthKeyUnregisteredError as exc:
+            raise AccountError("login_again") from exc
+
+        try:
+            entity = await client.get_entity(chat_ref)
+        except (
+            ChannelPrivateError,
+            UsernameInvalidError,
+            UsernameNotOccupiedError,
+            ValueError,
+        ) as exc:
+            raise AccountError("no_access") from exc
+        except FloodWaitError as exc:
+            raise AccountError("flood") from exc
+        except Exception as exc:
+            raise AccountError("no_access") from exc
+
+        try:
+            message = await client.get_messages(entity, ids=message_id)
+        except FloodWaitError as exc:
+            raise AccountError("flood") from exc
+        except Exception as exc:
+            raise AccountError("no_access") from exc
+        if message is None or not getattr(message, "id", 0):
+            raise AccountError("not_found")
+
+        has_media = _kind_of(message) is not None
+        grouped_id = getattr(message, "grouped_id", None)
+        if not grouped_id:
+            if not has_media:
+                raise AccountError("no_media")
+            return [message.id]
+
+        try:
+            nearby = await client.get_messages(
+                entity,
+                limit=50,
+                min_id=message_id - ALBUM_SPAN,
+                max_id=message_id + ALBUM_SPAN,
+            )
+        except FloodWaitError as exc:
+            raise AccountError("flood") from exc
+        except Exception:
+            nearby = []
+
+        ids: list[int] = []
+        for item in nearby or []:
+            if getattr(item, "grouped_id", None) != grouped_id:
+                continue
+            if _kind_of(item) is None:
+                continue
+            ids.append(item.id)
+        if not has_media and not ids:
+            raise AccountError("no_media")
+        ids = sorted(set(ids))
+        return ids or [message.id]
+    finally:
+        await _close(client)
 
 
 async def download_post(

@@ -649,6 +649,14 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "✅ <b>ပြီးပါပြီ</b> — {size} ({parts} ပိုင်း ခွဲပြီး ပို့တယ်)",
         "en": "✅ <b>Done</b> — {size} ({parts} parts sent)",
     },
+    "album_progress": {
+        "my": "🖼 အစုထဲက {index}/{total} ခုမြောက်",
+        "en": "🖼 Album item {index} of {total}",
+    },
+    "album_done": {
+        "my": "✅ <b>ပြီးပါပြီ</b> — အစုထဲက {count} ခု ({size})",
+        "en": "✅ <b>Done</b> — {count} items from the album ({size})",
+    },
     "banned_text": {
         "my": "⛔ <b>သုံးခွင့် ပိတ်ထားပါတယ်</b>\nဒီဘော့ကို သုံးခွင့် မရှိတော့ပါဘူး။",
         "en": "⛔ <b>Your access is blocked</b>\nYou can no longer use this bot.",
