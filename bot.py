@@ -17,7 +17,7 @@ from pathlib import Path
 
 import httpx
 
-from aiogram import Bot, Dispatcher, F, Router
+from aiogram import BaseMiddleware, Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
@@ -39,11 +39,10 @@ import i18n
 import telegram_user
 from telegram_user import Account, AccountError, PasswordNeeded
 from bans import BanStore
-from favourites import FavouriteStore
-from history import Entry, HistoryStore
+from chatstore import ChatNotes
+from history import Entry
 from quota import DailyQuota, QuotaOverrides, Usage
 from stats import StatsStore, memory_free
-from userstore import UserStore
 from downloader import (
     AUDIO_EXT,
     PLAYLIST_PREVIEW,
@@ -108,10 +107,8 @@ _jobs: dict[str, threading.Event] = {}
 _slots: DownloadSlots | None = None
 _downloader: Downloader | None = None
 _quota: DailyQuota | None = None
-_users: UserStore | None = None
-_history: HistoryStore | None = None
+_notes: ChatNotes | None = None
 _bans: BanStore | None = None
-_favourites: FavouriteStore | None = None
 _quota_overrides: QuotaOverrides | None = None
 _fav_tokens: dict[str, tuple[str, str]] = {}
 _failed_links: dict[int, list[str]] = {}
@@ -139,8 +136,8 @@ _tgchat_media: dict[str, list[tuple[str, telegram_user.MediaItem]]] = {}
 
 def user_lang(user_id: int) -> str:
     """The language the user picked on their first /start, else the default."""
-    if _users is not None:
-        stored = _users.language(user_id)
+    if _notes is not None:
+        stored = _notes.language(user_id)
         if stored in i18n.LANGS:
             return stored
     return i18n.DEFAULT
@@ -174,16 +171,16 @@ def bitrate_keyboard(url_key: str, preferred: int | None = None) -> InlineKeyboa
 
 
 def user_quality(user_id: int) -> str:
-    if _users is not None:
-        stored = _users.quality(user_id)
+    if _notes is not None:
+        stored = _notes.quality(user_id)
         if stored in ("360", "720", "1080", "best"):
             return stored
     return "best"
 
 
 def user_bitrate(user_id: int) -> int:
-    if _users is not None:
-        stored = _users.bitrate(user_id)
+    if _notes is not None:
+        stored = _notes.bitrate(user_id)
         if stored is not None:
             return stored
     return 192
@@ -652,7 +649,7 @@ async def handle_trim(
 
 async def send_backup(bot: Bot, message: Message, lang: str) -> None:
     """Send the bot's data files to the owner as one ZIP archive."""
-    stores = (_users, _quota, _stats, _history, _bans)
+    stores = (_quota, _stats, _bans)
     files: list[Path] = []
     for store in stores:
         path = getattr(store, "path", None) if store is not None else None
@@ -695,7 +692,7 @@ def favourite_keyboard(url: str, title: str, lang: str) -> InlineKeyboardMarkup:
 
 async def show_favorites(message: Message, lang: str) -> None:
     user_id = message.from_user.id
-    items = _favourites.list_for(user_id) if _favourites is not None else []
+    items = _notes.favourites(user_id) if _notes is not None else []
     if not items:
         await message.answer(i18n.t(lang, "favorites_empty"))
         return
@@ -714,7 +711,7 @@ async def show_favorites(message: Message, lang: str) -> None:
 
 async def show_history(message: Message, lang: str) -> None:
     user_id = message.from_user.id
-    entries = _history.recent(user_id) if _history is not None else []
+    entries = _notes.recent(user_id) if _notes is not None else []
     if not entries:
         await message.answer(i18n.t(lang, "history_empty"))
         return
@@ -733,7 +730,7 @@ async def show_history(message: Message, lang: str) -> None:
 async def export_history(bot: Bot, message: Message, lang: str) -> None:
     """Send the user's /history records as a CSV file."""
     user_id = message.from_user.id
-    entries = _history.recent(user_id) if _history is not None else []
+    entries = _notes.recent(user_id) if _notes is not None else []
     if not entries:
         await message.answer(i18n.t(lang, "history_empty"))
         return
@@ -1518,8 +1515,8 @@ async def _session_flow(
                     _quota.add(user_id, post.size)
                 if _stats is not None:
                     _stats.add_download()
-                if _history is not None:
-                    _history.add(user_id, url, post.title)
+                if _notes is not None:
+                    _notes.add_history(user_id, url, post.title)
                 total_bytes += post.size
                 sent_files += 1
                 split_parts = max(split_parts, parts)
@@ -1614,8 +1611,8 @@ async def _copy_posts_task(
         schedule_auto_delete(bot, chat_id, copied.message_id, lang)
         if _stats is not None:
             _stats.add_download()
-        if _history is not None:
-            _history.add(user_id, url, url)
+        if _notes is not None:
+            _notes.add_history(user_id, url, url)
     if sent:
         with contextlib.suppress(TelegramAPIError):
             await bot.edit_message_text(
@@ -1848,8 +1845,8 @@ async def _gallery_flow(
                 with contextlib.suppress(OSError):
                     path.unlink(missing_ok=True)
             if not final_text:
-                if _history is not None:
-                    _history.add(user_id, url, title)
+                if _notes is not None:
+                    _notes.add_history(user_id, url, title)
                 final_text = i18n.t(
                     lang,
                     "gallery_done",
@@ -2475,7 +2472,7 @@ async def on_message(message: Message, bot: Bot) -> None:
         return
 
     if text.startswith(("/start", "/help")):
-        if _users is not None and _users.language(message.from_user.id) is None:
+        if _notes is not None and _notes.language(message.from_user.id) is None:
             await message.answer(
                 i18n.t(i18n.DEFAULT, "choose_lang"), reply_markup=language_keyboard()
             )
@@ -2699,10 +2696,10 @@ async def on_media(message: Message, bot: Bot) -> None:
 async def on_language(callback: CallbackQuery) -> None:
     assert callback.data is not None and callback.message is not None
     code = callback.data.split(":", 1)[1]
-    if code not in i18n.LANGS or _users is None:
+    if code not in i18n.LANGS or _notes is None:
         await callback.answer(i18n.t(i18n.DEFAULT, "bad_choice"), show_alert=True)
         return
-    _users.set_language(callback.from_user.id, code)
+    _notes.set_language(callback.from_user.id, code)
     await callback.answer(i18n.t(code, "lang_saved"))
     with contextlib.suppress(TelegramAPIError):
         await callback.message.edit_text(help_text(code))
@@ -2713,14 +2710,14 @@ async def on_settings(callback: CallbackQuery) -> None:
     assert callback.data is not None and callback.message is not None
     lang = user_lang(callback.from_user.id)
     parts = callback.data.split(":")
-    if len(parts) != 3 or _users is None:
+    if len(parts) != 3 or _notes is None:
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
         return
     kind, value = parts[1], parts[2]
     if kind == "q" and value in ("360", "720", "1080", "best"):
-        _users.set_quality(callback.from_user.id, value)
+        _notes.set_quality(callback.from_user.id, value)
     elif kind == "b" and value in BITRATES:
-        _users.set_bitrate(callback.from_user.id, int(value))
+        _notes.set_bitrate(callback.from_user.id, int(value))
     else:
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
         return
@@ -2832,11 +2829,11 @@ async def on_favourite(callback: CallbackQuery) -> None:
     lang = user_lang(callback.from_user.id)
     token = callback.data.split(":", 1)[1]
     item = _fav_tokens.get(token)
-    if item is None or _favourites is None:
+    if item is None or _notes is None:
         await callback.answer(i18n.t(lang, "expired"), show_alert=True)
         return
     url, title = item
-    _favourites.add(callback.from_user.id, url, title)
+    _notes.add_favourite(callback.from_user.id, url, title)
     await callback.answer(i18n.t(lang, "fav_saved"))
     markup = InlineKeyboardMarkup(
         inline_keyboard=[
@@ -3510,6 +3507,11 @@ async def _send_one(
             )
             schedule_auto_delete(bot, chat_id, sub_sent.message_id, lang)
 
+    # The file has been delivered — drop it from the server right away.
+    for leftover in (path, result.media, *result.subtitles):
+        with contextlib.suppress(OSError):
+            leftover.unlink(missing_ok=True)
+
     if not subtitle:
         return size, ""
     if burned:
@@ -3992,8 +3994,8 @@ async def _download_flow(
             _quota.add(user_id, size)
         if _stats is not None:
             _stats.add_download()
-        if _history is not None:
-            _history.add(user_id, url, title)
+        if _notes is not None:
+            _notes.add_history(user_id, url, title)
 
         if compress and info.get("original_size"):
             final_text = i18n.t(
@@ -4134,8 +4136,8 @@ async def _playlist_flow(
                     _quota.add(user_id, size)
                 if _stats is not None:
                     _stats.add_download()
-                if _history is not None:
-                    _history.add(user_id, url, title)
+                if _notes is not None:
+                    _notes.add_history(user_id, url, title)
                 done += 1
             except Stopped:
                 stopped_by_button = True
@@ -4298,8 +4300,8 @@ async def _queue_flow(
                     _quota.add(user_id, size)
                 if _stats is not None:
                     _stats.add_download()
-                if _history is not None:
-                    _history.add(user_id, url, info.title)
+                if _notes is not None:
+                    _notes.add_history(user_id, url, info.title)
                 done += 1
                 sent.append(f"{index}. {short_title}")
             except Stopped:
@@ -4578,11 +4580,21 @@ async def _announce_media_flow(
 # ------------------------------------------------------------------------ main
 
 
+class NotesMiddleware(BaseMiddleware):
+    """Loads the user's data from their chat note before handling an update."""
+
+    async def __call__(self, handler, event, data):
+        user = data.get("event_from_user")
+        if user is not None and _notes is not None:
+            with contextlib.suppress(Exception):
+                await _notes.ensure(user.id)
+        return await handler(event, data)
+
+
 async def main() -> None:
-    global _slots, _downloader, _quota, _users, _history, _bans
-    global _favourites, _quota_overrides
+    global _slots, _downloader, _quota, _notes, _bans, _quota_overrides
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
-    global _accounts, _tg_api_id, _tg_api_hash
+    global _accounts, _gallery, _tg_api_id, _tg_api_hash
 
     cfg = config.load()
     _slots = DownloadSlots(cfg.max_concurrent)
@@ -4590,10 +4602,8 @@ async def main() -> None:
     _quota = DailyQuota(
         Path(cfg.quota_file), cfg.daily_max_downloads, cfg.daily_max_bytes
     )
-    _users = UserStore()
-    _history = HistoryStore()
+    _notes = ChatNotes()
     _bans = BanStore()
-    _favourites = FavouriteStore()
     _quota_overrides = QuotaOverrides()
     _stats = StatsStore()
     _owner_id = cfg.owner_id
@@ -4622,6 +4632,10 @@ async def main() -> None:
         session=session,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
+    _notes.set_bot(bot)
+    notes_middleware = NotesMiddleware()
+    router.message.outer_middleware(notes_middleware)
+    router.callback_query.outer_middleware(notes_middleware)
     dispatcher = Dispatcher()
     dispatcher.include_router(router)
 

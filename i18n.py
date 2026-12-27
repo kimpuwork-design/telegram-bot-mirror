@@ -984,6 +984,20 @@ _STRINGS: dict[str, dict[str, str]] = {
             "• Or with 7-Zip: extract part-01"
         ),
     },
+    "chat_note": {
+        "my": (
+            "📌 <b>သင့်အချက်အလက် (history / favorites / settings)</b>\n"
+            "ဒီမက်ဆေ့ချ်ကို ဖျက်လိုက်ရင် အဲဒီအချက်အလက်တွေ ပြန်စပါမယ်။\n"
+            "🎬 {quality} • 🎵 {bitrate} kbps • 🕘 history {history} • ⭐ favorites {favourites}\n\n"
+            "{marker}{payload}"
+        ),
+        "en": (
+            "📌 <b>Your data (history / favorites / settings)</b>\n"
+            "Delete this message and these records start over.\n"
+            "🎬 {quality} • 🎵 {bitrate} kbps • 🕘 history {history} • ⭐ favorites {favourites}\n\n"
+            "{marker}{payload}"
+        ),
+    },
 }
 
 

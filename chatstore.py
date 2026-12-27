@@ -1,0 +1,263 @@
+"""Keeps each user's settings, history and favourites in one note in their chat.
+
+Nothing is kept on the server disk: the note message, pinned in the user's
+private chat with the bot, carries the data, and a copy lives in memory while
+the bot runs. If the user deletes the note, their records start over.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import json
+import logging
+import zlib
+from dataclasses import dataclass, field
+from typing import Any
+
+from aiogram import Bot
+from aiogram.exceptions import TelegramAPIError
+
+import i18n
+from history import Entry
+
+log = logging.getLogger(__name__)
+
+NOTE_MARKER = "KLS1:"
+MAX_HISTORY = 5
+MAX_FAVOURITES = 50
+SAVE_DELAY_SECONDS = 0.8
+
+
+@dataclass
+class _Record:
+    lang: str | None = None
+    quality: str | None = None
+    bitrate: int | None = None
+    history: list[dict[str, str]] = field(default_factory=list)
+    favourites: list[dict[str, str]] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "l": self.lang,
+            "q": self.quality,
+            "b": self.bitrate,
+            "h": self.history,
+            "f": self.favourites,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: Any) -> "_Record":
+        if not isinstance(raw, dict):
+            return cls()
+
+        def pairs(key: str) -> list[dict[str, str]]:
+            items = raw.get(key)
+            out: list[dict[str, str]] = []
+            if isinstance(items, list):
+                for item in items:
+                    if (
+                        isinstance(item, dict)
+                        and isinstance(item.get("u"), str)
+                        and isinstance(item.get("t"), str)
+                    ):
+                        out.append({"u": item["u"], "t": item["t"]})
+            return out
+
+        lang = raw.get("l")
+        quality = raw.get("q")
+        bitrate = raw.get("b")
+        return cls(
+            lang=lang if isinstance(lang, str) else None,
+            quality=quality if isinstance(quality, str) else None,
+            bitrate=bitrate if isinstance(bitrate, int) else None,
+            history=pairs("h")[:MAX_HISTORY],
+            favourites=pairs("f")[:MAX_FAVOURITES],
+        )
+
+
+def _encode(record: _Record) -> str:
+    raw = json.dumps(
+        record.as_dict(), ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+    return base64.urlsafe_b64encode(zlib.compress(raw, 9)).decode("ascii")
+
+
+def _decode(payload: str) -> _Record:
+    try:
+        packed = base64.urlsafe_b64decode(payload.encode("ascii"))
+        raw = json.loads(zlib.decompress(packed).decode("utf-8"))
+    except Exception:
+        return _Record()
+    return _Record.from_dict(raw)
+
+
+class ChatNotes:
+    """Per-user data kept in a single editable note message in the user's chat."""
+
+    def __init__(self, bot: Bot | None = None) -> None:
+        self._bot = bot
+        self._records: dict[int, _Record] = {}
+        self._note_ids: dict[int, int] = {}
+        self._versions: dict[int, int] = {}
+        self._tasks: dict[int, asyncio.Task] = {}
+        self._locks: dict[int, asyncio.Lock] = {}
+
+    def set_bot(self, bot: Bot) -> None:
+        self._bot = bot
+
+    def _record(self, user_id: int) -> _Record:
+        return self._records.setdefault(user_id, _Record())
+
+    # ------------------------------------------------------------- loading
+
+    async def ensure(self, user_id: int) -> None:
+        """Load the user's data from their chat note the first time we see them."""
+        if user_id in self._records:
+            return
+        record = _Record()
+        note_id: int | None = None
+        if self._bot is not None:
+            try:
+                chat = await self._bot.get_chat(user_id)
+                pinned = getattr(chat, "pinned_message", None)
+                text = getattr(pinned, "text", None) if pinned is not None else None
+                if isinstance(text, str) and NOTE_MARKER in text:
+                    payload = text.split(NOTE_MARKER, 1)[1].strip().split()[0]
+                    record = _decode(payload)
+                    note_id = getattr(pinned, "message_id", None)
+            except TelegramAPIError as exc:
+                log.info("could not read chat note for %s: %s", user_id, exc)
+            except Exception:
+                log.exception("reading chat note failed for %s", user_id)
+        self._records[user_id] = record
+        if isinstance(note_id, int):
+            self._note_ids[user_id] = note_id
+
+    # ------------------------------------------------------------- getters
+
+    def language(self, user_id: int) -> str | None:
+        value = self._record(user_id).lang
+        return value if isinstance(value, str) else None
+
+    def quality(self, user_id: int) -> str | None:
+        value = self._record(user_id).quality
+        return value if value in ("360", "720", "1080", "best") else None
+
+    def bitrate(self, user_id: int) -> int | None:
+        value = self._record(user_id).bitrate
+        return value if value in (128, 192, 320) else None
+
+    def recent(self, user_id: int) -> list[Entry]:
+        return [
+            Entry(url=item["u"], title=item["t"])
+            for item in self._record(user_id).history
+        ]
+
+    def favourites(self, user_id: int) -> list[tuple[str, str]]:
+        return [
+            (item["t"], item["u"]) for item in self._record(user_id).favourites
+        ]
+
+    # ------------------------------------------------------------- setters
+
+    def set_language(self, user_id: int, lang: str) -> None:
+        self._record(user_id).lang = lang
+        self._touch(user_id)
+
+    def set_quality(self, user_id: int, quality: str) -> None:
+        self._record(user_id).quality = quality
+        self._touch(user_id)
+
+    def set_bitrate(self, user_id: int, bitrate: int) -> None:
+        self._record(user_id).bitrate = bitrate
+        self._touch(user_id)
+
+    def add_history(self, user_id: int, url: str, title: str) -> None:
+        record = self._record(user_id)
+        items = [item for item in record.history if item["u"] != url]
+        items.insert(0, {"u": url, "t": title})
+        record.history = items[:MAX_HISTORY]
+        self._touch(user_id)
+
+    def add_favourite(self, user_id: int, url: str, title: str) -> None:
+        record = self._record(user_id)
+        items = [item for item in record.favourites if item["u"] != url]
+        items.insert(0, {"u": url, "t": title})
+        record.favourites = items[:MAX_FAVOURITES]
+        self._touch(user_id)
+
+    # ------------------------------------------------------------- saving
+
+    def _touch(self, user_id: int) -> None:
+        self._versions[user_id] = self._versions.get(user_id, 0) + 1
+        if self._bot is None:
+            return
+        task = self._tasks.get(user_id)
+        if task is not None and not task.done():
+            return
+        with contextlib.suppress(RuntimeError):
+            self._tasks[user_id] = asyncio.get_running_loop().create_task(
+                self._save_loop(user_id)
+            )
+
+    async def _save_loop(self, user_id: int) -> None:
+        try:
+            while True:
+                await asyncio.sleep(SAVE_DELAY_SECONDS)
+                version = self._versions.get(user_id, 0)
+                await self._save(user_id)
+                if self._versions.get(user_id, 0) == version:
+                    return
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("saving chat note failed for %s", user_id)
+        finally:
+            if self._tasks.get(user_id) is asyncio.current_task():
+                self._tasks.pop(user_id, None)
+
+    async def _save(self, user_id: int) -> None:
+        if self._bot is None:
+            return
+        lock = self._locks.setdefault(user_id, asyncio.Lock())
+        async with lock:
+            record = self._record(user_id)
+            lang = record.lang if record.lang in i18n.LANGS else i18n.DEFAULT
+            text = i18n.t(
+                lang,
+                "chat_note",
+                quality=record.quality or "best",
+                bitrate=record.bitrate or 192,
+                history=len(record.history),
+                favourites=len(record.favourites),
+                marker=NOTE_MARKER,
+                payload=_encode(record),
+            )
+            note_id = self._note_ids.get(user_id)
+            if note_id is not None:
+                try:
+                    await self._bot.edit_message_text(
+                        text=text, chat_id=user_id, message_id=note_id
+                    )
+                    return
+                except TelegramAPIError as exc:
+                    if "message is not modified" in str(exc).lower():
+                        return
+                    log.info("note edit failed for %s: %s", user_id, exc)
+                    self._note_ids.pop(user_id, None)
+            try:
+                sent = await self._bot.send_message(
+                    user_id, text, disable_web_page_preview=True
+                )
+            except TelegramAPIError as exc:
+                log.info("could not send chat note to %s: %s", user_id, exc)
+                return
+            self._note_ids[user_id] = sent.message_id
+            with contextlib.suppress(TelegramAPIError):
+                await self._bot.pin_chat_message(
+                    chat_id=user_id,
+                    message_id=sent.message_id,
+                    disable_notification=True,
+                )
