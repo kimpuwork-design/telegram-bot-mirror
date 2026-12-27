@@ -899,6 +899,34 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "⚠️ ဒေါင်းလုဒ် မလုပ်နိုင်ပါဘူး။ ခဏနေပြီး ပြန်စမ်းပါ။",
         "en": "⚠️ Could not download this post. Please try again in a moment.",
     },
+    "tgchats_need_login": {
+        "my": "🔑 /tglogin နဲ့ ကိုယ်ပိုင် account ချိတ်ထားမှ /tgchats ကို သုံးလို့ရပါမယ်။",
+        "en": "🔑 Link your own account with /tglogin first, then /tgchats works.",
+    },
+    "tgchats_empty": {
+        "my": "📭 ဒီ account ဝင်ထားတဲ့ ချန်နယ်/ဂရုပ် မတွေ့ပါဘူး။",
+        "en": "📭 This account is not in any channel or group yet.",
+    },
+    "tgchats_failed": {
+        "my": "⚠️ စာရင်း မရနိုင်ပါဘူး။ ခဏနေပြီး ပြန်စမ်းပါ။",
+        "en": "⚠️ Could not load the list. Please try again in a moment.",
+    },
+    "tgchats_page": {
+        "my": "📋 <b>ချန်နယ်/ဂရုပ် {total} ခု — စာမျက်နှာ {page}/{pages}</b>",
+        "en": "📋 <b>{total} channels and groups — page {page}/{pages}</b>",
+    },
+    "tgchats_pick": {
+        "my": "နောက်ဆုံး ဗီဒီယို/မီဒီယာ ကြည့်ချင်တာကို ရွေးပါ။",
+        "en": "Pick one to see its latest videos and media.",
+    },
+    "tgchat_media_header": {
+        "my": "🎬 <b>{title}</b>\nနောက်ဆုံး မီဒီယာ {count} ခု",
+        "en": "🎬 <b>{title}</b>\nLatest {count} media posts",
+    },
+    "tgchat_media_empty": {
+        "my": "📭 <b>{title}</b> မှာ မီဒီယာ မတွေ့ပါဘူး။",
+        "en": "📭 No media found in <b>{title}</b>.",
+    },
 }
 
 

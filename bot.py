@@ -125,6 +125,8 @@ _accounts: telegram_user.SessionStore | None = None
 _login_state: dict[int, dict[str, str]] = {}
 _tg_api_id: int | None = None
 _tg_api_hash: str | None = None
+_tgchats: dict[str, list[telegram_user.ChatInfo]] = {}
+_tgchat_media: dict[str, list[tuple[str, telegram_user.MediaItem]]] = {}
 
 
 # --------------------------------------------------------------------- helpers
@@ -1217,6 +1219,7 @@ ACCOUNT_ERROR_KEYS = {
     "login_again": "tg_account_login_again",
     "flood": "tg_account_flood",
     "download": "tg_account_download_failed",
+    "dialogs": "tgchats_failed",
 }
 
 
@@ -1628,7 +1631,7 @@ async def _start_telegram_posts(
                 )
             return
         chat_ref: str | int = (
-            int(source) if source.startswith("-100") else source.lstrip("@")
+            int(source) if re.fullmatch(r"-\d+", source) else source.lstrip("@")
         )
         await _session_flow(
             bot=bot,
@@ -1660,6 +1663,293 @@ async def handle_telegram_posts(
         lang=lang,
         urls=urls,
         posts=posts,
+    )
+
+
+TGCHATS_PAGE = 10
+
+
+def remember_tgchats(chats: list[telegram_user.ChatInfo]) -> str:
+    key = secrets.token_hex(6)
+    _tgchats[key] = chats
+    while len(_tgchats) > 200:
+        _tgchats.pop(next(iter(_tgchats)), None)
+    return key
+
+
+def remember_tgchat_media(
+    items: list[tuple[str, telegram_user.MediaItem]],
+) -> str:
+    key = secrets.token_hex(6)
+    _tgchat_media[key] = items
+    while len(_tgchat_media) > 200:
+        _tgchat_media.pop(next(iter(_tgchat_media)), None)
+    return key
+
+
+def tg_post_url(source: str, message_id: int) -> str:
+    """A t.me link the bot can parse again for history and favourites."""
+    if source.startswith("-100") and source[4:].isdigit():
+        return f"https://t.me/c/{source[4:]}/{message_id}"
+    name = source.lstrip("@")
+    if name:
+        return f"https://t.me/{name}/{message_id}"
+    return ""
+
+
+def tgchats_page_slice(
+    items: list[telegram_user.ChatInfo], page: int
+) -> list[telegram_user.ChatInfo]:
+    start = page * TGCHATS_PAGE
+    return items[start : start + TGCHATS_PAGE]
+
+
+def tgchats_page_count(items: list[telegram_user.ChatInfo]) -> int:
+    return max(1, (len(items) + TGCHATS_PAGE - 1) // TGCHATS_PAGE)
+
+
+def tgchats_text(
+    items: list[telegram_user.ChatInfo], page: int, lang: str
+) -> str:
+    pages = tgchats_page_count(items)
+    start = page * TGCHATS_PAGE
+    lines = [
+        i18n.t(lang, "tgchats_page", total=len(items), page=page + 1, pages=pages),
+        "",
+    ]
+    for index in range(start, min(start + TGCHATS_PAGE, len(items))):
+        chat = items[index]
+        icon = "📢" if chat.kind == "channel" else "👥"
+        title = re.sub(r"\s+", " ", chat.title).strip() or i18n.t(
+            lang, "item_n", n=index + 1
+        )
+        lines.append(f"{index + 1}. {icon} {html.escape(title[:70])}")
+    lines += ["", i18n.t(lang, "tgchats_pick")]
+    return "\n".join(lines)
+
+
+def tgchats_keyboard(
+    token: str, items: list[telegram_user.ChatInfo], lang: str, page: int = 0
+) -> InlineKeyboardMarkup:
+    pages = tgchats_page_count(items)
+    start = page * TGCHATS_PAGE
+    shown = tgchats_page_slice(items, page)
+    rows: list[list[InlineKeyboardButton]] = []
+    for offset, chat in enumerate(shown):
+        index = start + offset
+        title = re.sub(r"\s+", " ", chat.title).strip()[:40] or i18n.t(
+            lang, "item_n", n=index + 1
+        )
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{index + 1}. {title}",
+                    callback_data=f"tc:{token}:{page}:{index}",
+                )
+            ]
+        )
+    nav: list[InlineKeyboardButton] = []
+    if page > 0:
+        nav.append(
+            InlineKeyboardButton(
+                text=i18n.t(lang, "playlist_prev"),
+                callback_data=f"tcp:{token}:{page - 1}",
+            )
+        )
+    if page + 1 < pages:
+        nav.append(
+            InlineKeyboardButton(
+                text=i18n.t(lang, "playlist_next"),
+                callback_data=f"tcp:{token}:{page + 1}",
+            )
+        )
+    if nav:
+        rows.append(nav)
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def tgmedia_keyboard(
+    token: str,
+    items: list[tuple[str, telegram_user.MediaItem]],
+    lang: str,
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for index, (_, item) in enumerate(items):
+        title = re.sub(r"\s+", " ", item.title).strip()[:40] or i18n.t(
+            lang, "item_n", n=index + 1
+        )
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{index + 1}. {title}",
+                    callback_data=f"tm:{token}:{index}",
+                )
+            ]
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def show_tgchats(message: Message, lang: str) -> None:
+    """List the channels and groups the linked account is in."""
+    user_id = message.from_user.id
+    account = _accounts.get(user_id) if _accounts is not None else None
+    if account is None:
+        await message.reply(i18n.t(lang, "tgchats_need_login"))
+        return
+    status = await message.reply(i18n.t(lang, "status_checking"))
+    try:
+        chats = await telegram_user.list_chats(account)
+    except AccountError as exc:
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(account_error_text(lang, exc))
+        return
+    except Exception:
+        log.exception("listing account chats failed")
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "tgchats_failed"))
+        return
+    if not chats:
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "tgchats_empty"))
+        return
+    token = remember_tgchats(chats)
+    with contextlib.suppress(TelegramAPIError):
+        await status.edit_text(
+            tgchats_text(chats, 0, lang),
+            reply_markup=tgchats_keyboard(token, chats, lang, 0),
+            disable_web_page_preview=True,
+        )
+
+
+@router.callback_query(F.data.startswith("tcp:"))
+async def on_tgchats_page(callback: CallbackQuery) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    if len(parts) != 3:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+    token = parts[1]
+    try:
+        page = int(parts[2])
+    except ValueError:
+        page = 0
+    chats = _tgchats.get(token)
+    if not chats:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+    page = max(0, min(tgchats_page_count(chats) - 1, page))
+    await callback.answer()
+    with contextlib.suppress(TelegramAPIError):
+        await callback.message.edit_text(
+            tgchats_text(chats, page, lang),
+            reply_markup=tgchats_keyboard(token, chats, lang, page),
+            disable_web_page_preview=True,
+        )
+
+
+@router.callback_query(F.data.startswith("tc:"))
+async def on_tgchat_pick(callback: CallbackQuery) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    if len(parts) != 4:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+    token = parts[1]
+    try:
+        index = int(parts[3])
+    except ValueError:
+        index = -1
+    chats = _tgchats.get(token)
+    if not chats or not 0 <= index < len(chats):
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+    chat = chats[index]
+    account = _accounts.get(callback.from_user.id) if _accounts is not None else None
+    if account is None:
+        await callback.answer(i18n.t(lang, "tgchats_need_login"), show_alert=True)
+        return
+    await callback.answer()
+    status = callback.message
+    chat_ref: str | int = (
+        int(chat.source) if re.fullmatch(r"-\d+", chat.source) else chat.source.lstrip("@")
+    )
+    try:
+        items = await telegram_user.list_media(account, chat_ref)
+    except AccountError as exc:
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(account_error_text(lang, exc))
+        return
+    except Exception:
+        log.exception("listing media for chat %s failed", chat.source)
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "tgchats_failed"))
+        return
+    safe_title = html.escape(chat.title[:70])
+    if not items:
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "tgchat_media_empty", title=safe_title))
+        return
+    entries = [(chat.source, item) for item in items]
+    media_token = remember_tgchat_media(entries)
+    lines = [
+        i18n.t(lang, "tgchat_media_header", title=safe_title, count=len(items)),
+        "",
+    ]
+    for number, item in enumerate(items, 1):
+        clean = re.sub(r"\s+", " ", item.title).strip() or i18n.t(
+            lang, "item_n", n=number
+        )
+        lines.append(f"{number}. {html.escape(clean[:70])}")
+    lines += ["", i18n.t(lang, "playlist_pick")]
+    with contextlib.suppress(TelegramAPIError):
+        await status.edit_text(
+            "\n".join(lines),
+            reply_markup=tgmedia_keyboard(media_token, entries, lang),
+            disable_web_page_preview=True,
+        )
+
+
+@router.callback_query(F.data.startswith("tm:"))
+async def on_tgchat_media(callback: CallbackQuery, bot: Bot) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    if len(parts) != 3:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+    token = parts[1]
+    try:
+        index = int(parts[2])
+    except ValueError:
+        index = -1
+    entries = _tgchat_media.get(token)
+    if not entries or not 0 <= index < len(entries):
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+    source, item = entries[index]
+    status = callback.message
+    user_id = callback.from_user.id
+    blocked = quota_exhausted(user_id, lang)
+    if blocked:
+        await callback.answer()
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(blocked, reply_markup=None)
+        return
+    await callback.answer(i18n.t(lang, "started"))
+    with contextlib.suppress(TelegramAPIError):
+        await status.edit_text(progress_text(Progress(), lang), reply_markup=None)
+    asyncio.create_task(
+        _start_telegram_posts(
+            bot=bot,
+            chat_id=status.chat.id,
+            status_id=status.message_id,
+            user_id=user_id,
+            lang=lang,
+            urls=[tg_post_url(source, item.message_id)],
+            posts=[(source, item.message_id)],
+        )
     )
 
 
@@ -1708,6 +1998,10 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if command == "/tglogout":
         await logout_account(message, user_lang(message.from_user.id))
+        return
+
+    if command == "/tgchats":
+        await show_tgchats(message, user_lang(message.from_user.id))
         return
 
     if command == "/history":
@@ -3801,6 +4095,10 @@ async def main() -> None:
                 BotCommand(
                     command="tglogin",
                     description="ကိုယ်ပိုင် Telegram account ချိတ်ရန်",
+                ),
+                BotCommand(
+                    command="tgchats",
+                    description="ချန်နယ်/ဂရုပ် စာရင်းနဲ့ ဗီဒီယိုတွေ",
                 ),
             ]
         )

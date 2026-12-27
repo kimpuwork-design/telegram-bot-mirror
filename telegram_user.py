@@ -14,7 +14,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from telethon import TelegramClient
+from telethon import TelegramClient, utils
 from telethon.errors import (
     AuthKeyUnregisteredError,
     ChannelPrivateError,
@@ -31,6 +31,7 @@ from telethon.tl import types
 
 DEFAULT_PATH = Path("tg_sessions.json")
 ALBUM_SPAN = 20
+MEDIA_SCAN_LIMIT = 100
 
 KIND_SUFFIX = {
     "video": ".mp4",
@@ -75,6 +76,20 @@ class Post:
     title: str
     kind: str
     size: int
+
+
+@dataclass(frozen=True)
+class ChatInfo:
+    source: str
+    title: str
+    kind: str
+
+
+@dataclass(frozen=True)
+class MediaItem:
+    message_id: int
+    title: str
+    kind: str
 
 
 class SessionStore:
@@ -244,6 +259,103 @@ async def revoke(account: Account) -> None:
         await client.log_out()
     except Exception:
         pass
+    finally:
+        await _close(client)
+
+
+async def _connected(account: Account) -> TelegramClient:
+    """A connected client for the account, checked to still be signed in."""
+    client = _new_client(account.session, account.api_id, account.api_hash)
+    await client.connect()
+    try:
+        if not await client.is_user_authorized():
+            raise AccountError("login_again")
+    except AuthKeyUnregisteredError as exc:
+        await _close(client)
+        raise AccountError("login_again") from exc
+    except BaseException:
+        await _close(client)
+        raise
+    return client
+
+
+async def _entity_for(client: TelegramClient, chat_ref: str | int):
+    try:
+        return await client.get_entity(chat_ref)
+    except (
+        ChannelPrivateError,
+        UsernameInvalidError,
+        UsernameNotOccupiedError,
+        ValueError,
+    ) as exc:
+        raise AccountError("no_access") from exc
+    except FloodWaitError as exc:
+        raise AccountError("flood") from exc
+    except Exception as exc:
+        raise AccountError("no_access") from exc
+
+
+async def list_chats(account: Account) -> list[ChatInfo]:
+    """Every channel and group the account is in, newest first."""
+    client = await _connected(account)
+    try:
+        try:
+            dialogs = await client.get_dialogs()
+        except FloodWaitError as exc:
+            raise AccountError("flood") from exc
+        except Exception as exc:
+            raise AccountError("dialogs") from exc
+        chats: list[ChatInfo] = []
+        for dialog in dialogs:
+            entity = getattr(dialog, "entity", None)
+            if not isinstance(entity, types.Channel):
+                continue
+            title = getattr(entity, "title", None) or getattr(dialog, "name", None)
+            if not title:
+                continue
+            kind = "channel" if getattr(entity, "broadcast", False) else "group"
+            try:
+                source = str(utils.get_peer_id(entity))
+            except Exception:
+                continue
+            chats.append(ChatInfo(source=source, title=title, kind=kind))
+        return chats
+    finally:
+        await _close(client)
+
+
+async def list_media(
+    account: Account,
+    chat_ref: str | int,
+    limit: int = 10,
+) -> list[MediaItem]:
+    """The latest media posts of one chat, newest first."""
+    client = await _connected(account)
+    try:
+        entity = await _entity_for(client, chat_ref)
+        items: list[MediaItem] = []
+        try:
+            async for message in client.iter_messages(
+                entity, limit=MEDIA_SCAN_LIMIT
+            ):
+                kind = _kind_of(message)
+                message_id = getattr(message, "id", 0)
+                if kind is None or not message_id:
+                    continue
+                items.append(
+                    MediaItem(
+                        message_id=message_id,
+                        title=_post_title(message, f"{kind}-{message_id}"),
+                        kind=kind,
+                    )
+                )
+                if len(items) >= limit:
+                    break
+        except FloodWaitError as exc:
+            raise AccountError("flood") from exc
+        except Exception as exc:
+            raise AccountError("no_access") from exc
+        return items
     finally:
         await _close(client)
 
