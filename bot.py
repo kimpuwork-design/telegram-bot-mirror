@@ -33,6 +33,8 @@ from aiogram.types import (
 
 import config
 import i18n
+import telegram_user
+from telegram_user import Account, AccountError, PasswordNeeded
 from bans import BanStore
 from favourites import FavouriteStore
 from history import Entry, HistoryStore
@@ -119,6 +121,10 @@ _trim_waiting: dict[tuple[int, int], tuple[str, str]] = {}
 _autodelete_minutes = 0
 _group_auto = False
 _maintenance = False
+_accounts: telegram_user.SessionStore | None = None
+_login_state: dict[int, dict[str, str]] = {}
+_tg_api_id: int | None = None
+_tg_api_hash: str | None = None
 
 
 # --------------------------------------------------------------------- helpers
@@ -1196,28 +1202,343 @@ async def start_media_save(
 
 # -------------------------------------------------------------------- handlers
 
+LOGIN_ERROR_KEYS = {
+    "phone": "tglogin_error_phone",
+    "code": "tglogin_error_code",
+    "password": "tglogin_error_password",
+    "flood": "tglogin_error_flood",
+    "expired": "tglogin_error_expired",
+    "login": "tglogin_error_login",
+}
+ACCOUNT_ERROR_KEYS = {
+    "no_media": "tg_account_no_media",
+    "not_found": "tg_account_not_found",
+    "no_access": "tg_account_no_access",
+    "login_again": "tg_account_login_again",
+    "flood": "tg_account_flood",
+    "download": "tg_account_download_failed",
+}
 
-async def handle_telegram_posts(
+
+def login_error_text(lang: str, exc: AccountError) -> str:
+    return i18n.t(lang, LOGIN_ERROR_KEYS.get(exc.reason, "tglogin_error_login"))
+
+
+def account_error_text(lang: str, exc: AccountError) -> str:
+    key = ACCOUNT_ERROR_KEYS.get(exc.reason)
+    if key is None:
+        key = LOGIN_ERROR_KEYS.get(exc.reason, "tg_account_download_failed")
+    return i18n.t(lang, key)
+
+
+async def hide_message(message: Message) -> None:
+    """Remove a message that held a code or password once it has been read."""
+    with contextlib.suppress(TelegramAPIError):
+        await message.delete()
+
+
+async def start_login(message: Message, lang: str) -> None:
+    user_id = message.from_user.id
+    state: dict[str, str] = {"step": "api_id"}
+    if _tg_api_id is not None and _tg_api_hash:
+        state["api_id"] = str(_tg_api_id)
+        state["api_hash"] = _tg_api_hash
+        state["step"] = "phone"
+    _login_state[user_id] = state
+    await message.reply(i18n.t(lang, f"tglogin_ask_{state['step']}"))
+
+
+async def logout_account(message: Message, lang: str) -> None:
+    user_id = message.from_user.id
+    account = _accounts.get(user_id) if _accounts is not None else None
+    if account is None or _accounts is None:
+        await message.reply(i18n.t(lang, "tglogout_none"))
+        return
+    _accounts.remove(user_id)
+    with contextlib.suppress(Exception):
+        await telegram_user.revoke(account)
+    await message.reply(i18n.t(lang, "tglogout_done"))
+
+
+async def continue_login(message: Message, text: str, lang: str) -> None:
+    """One step of the /tglogin conversation."""
+    user_id = message.from_user.id
+    state = _login_state.get(user_id)
+    if state is None:
+        return
+    step = state.get("step", "api_id")
+    value = text.strip()
+
+    if step == "api_id":
+        if not value.isdigit():
+            await message.reply(i18n.t(lang, "tglogin_bad_api_id"))
+            return
+        state["api_id"] = value
+        state["step"] = "api_hash"
+        await message.reply(i18n.t(lang, "tglogin_ask_api_hash"))
+        return
+
+    if step == "api_hash":
+        if len(value) < 16 or not re.fullmatch(r"[0-9a-fA-F]+", value):
+            await message.reply(i18n.t(lang, "tglogin_bad_api_hash"))
+            return
+        state["api_hash"] = value
+        state["step"] = "phone"
+        await message.reply(i18n.t(lang, "tglogin_ask_phone"))
+        return
+
+    if step == "phone":
+        phone = re.sub(r"[^\d+]", "", value)
+        if not phone.startswith("+") or len(phone) < 8:
+            await message.reply(i18n.t(lang, "tglogin_bad_phone"))
+            return
+        try:
+            await telegram_user.request_code(
+                user_id, int(state["api_id"]), state["api_hash"], phone
+            )
+        except AccountError as exc:
+            await message.reply(i18n.t(lang, "tglogin_bad_phone"))
+            log.info("login code request failed: %s", exc)
+            return
+        state["phone"] = phone
+        state["step"] = "code"
+        await message.reply(i18n.t(lang, "tglogin_ask_code"))
+        await hide_message(message)
+        return
+
+    if step == "code":
+        code = re.sub(r"\D", "", value)
+        if not code:
+            await message.reply(i18n.t(lang, "tglogin_ask_code"))
+            return
+        try:
+            account = await telegram_user.submit_code(user_id, code)
+        except PasswordNeeded:
+            state["step"] = "password"
+            await message.reply(i18n.t(lang, "tglogin_ask_password"))
+            await hide_message(message)
+            return
+        except AccountError as exc:
+            await message.reply(login_error_text(lang, exc))
+            return
+        _login_state.pop(user_id, None)
+        if _accounts is not None:
+            _accounts.save(user_id, account)
+        await hide_message(message)
+        await message.answer(i18n.t(lang, "tglogin_done"))
+        return
+
+    if step == "password":
+        if not value:
+            await message.reply(i18n.t(lang, "tglogin_ask_password"))
+            return
+        try:
+            account = await telegram_user.submit_password(user_id, value)
+        except AccountError as exc:
+            await message.reply(login_error_text(lang, exc))
+            return
+        _login_state.pop(user_id, None)
+        if _accounts is not None:
+            _accounts.save(user_id, account)
+        await hide_message(message)
+        await message.answer(i18n.t(lang, "tglogin_done"))
+
+
+async def _send_account_post(
     bot: Bot,
-    message: Message,
+    chat_id: int,
+    lang: str,
+    url: str,
+    post: telegram_user.Post,
+    workdir: Path,
+    progress: Progress,
+    cancel: threading.Event,
+) -> int:
+    """Send a file the linked account downloaded; split videos that are too big."""
+    title = post.title or post.path.name
+    safe_title = html.escape(title[:120])
+    caption = f"<b>{safe_title}</b>"
+    fav_markup = favourite_keyboard(url, title, lang)
+
+    if post.size > _upload_limit:
+        if post.kind not in ("video", "video_note", "animation"):
+            raise TooLarge(post.size, _upload_limit)
+        part_bytes = min(SPLIT_PART_BYTES, max(1024 * 1024, _upload_limit // 2))
+        progress.stage = "converting"
+        parts = await asyncio.to_thread(
+            split_video, post.path, workdir, part_bytes, cancel
+        )
+        total = len(parts)
+        for index, part in enumerate(parts, 1):
+            if cancel.is_set():
+                raise telegram_user.Cancelled()
+            progress.label = i18n.t(lang, "part_progress", index=index, total=total)
+            progress.stage = "uploading"
+            size = part.stat().st_size
+            part_caption = (
+                f"<b>{html.escape(title[:100])}</b>\n"
+                + i18n.t(lang, "part_caption", index=index, total=total)
+            )
+            sent = await bot.send_video(
+                chat_id,
+                FSInputFile(part, filename=part.name),
+                caption=part_caption,
+                supports_streaming=True,
+                request_timeout=upload_timeout(size),
+            )
+            schedule_auto_delete(bot, chat_id, sent.message_id, lang)
+        return total
+
+    file = FSInputFile(post.path, filename=post.path.name)
+    timeout = upload_timeout(post.size)
+    if post.kind in ("video", "video_note", "animation"):
+        sent = await bot.send_video(
+            chat_id,
+            file,
+            caption=caption,
+            supports_streaming=True,
+            request_timeout=timeout,
+            reply_markup=fav_markup,
+        )
+    elif post.kind == "photo":
+        sent = await bot.send_photo(
+            chat_id,
+            file,
+            caption=caption,
+            request_timeout=timeout,
+            reply_markup=fav_markup,
+        )
+    elif post.kind in ("audio", "voice"):
+        sent = await bot.send_audio(
+            chat_id,
+            file,
+            caption=caption,
+            title=post.path.stem[:64],
+            request_timeout=timeout,
+            reply_markup=fav_markup,
+        )
+    else:
+        sent = await bot.send_document(
+            chat_id,
+            file,
+            caption=caption,
+            request_timeout=timeout,
+            reply_markup=fav_markup,
+        )
+    schedule_auto_delete(bot, chat_id, sent.message_id, lang)
+    return 1
+
+
+async def _session_flow(
+    bot: Bot,
+    chat_id: int,
+    status_id: int,
+    user_id: int,
+    lang: str,
+    url: str,
+    chat_ref: str | int,
+    message_id: int,
+    account: Account,
+) -> None:
+    """Download one post with the user's own Telegram account and send the file."""
+    assert _slots is not None
+    progress = Progress()
+    cancel = threading.Event()
+    key = job_key(chat_id, status_id)
+    _jobs[key] = cancel
+    workdir = Path(tempfile.mkdtemp(prefix="tgacct-"))
+    pumper = asyncio.create_task(
+        pump_progress(bot, chat_id, status_id, progress, lang, stop_keyboard(lang))
+    )
+    typer = asyncio.create_task(keep_uploading(bot, chat_id))
+    final_text = ""
+
+    try:
+        async with _slots.hold(progress):
+            post = await telegram_user.download_post(
+                account, chat_ref, message_id, workdir, progress, cancel
+            )
+            if cancel.is_set():
+                raise telegram_user.Cancelled()
+            progress.stage = "uploading"
+            progress.downloaded = post.size
+            progress.total = post.size
+            parts = await _send_account_post(
+                bot, chat_id, lang, url, post, workdir, progress, cancel
+            )
+
+        if _quota is not None:
+            _quota.add(user_id, post.size)
+        if _stats is not None:
+            _stats.add_download()
+        if _history is not None:
+            _history.add(user_id, url, post.title)
+        if parts > 1:
+            final_text = i18n.t(
+                lang,
+                "done_split",
+                size=human_bytes(post.size),
+                parts=parts,
+            )
+        else:
+            final_text = i18n.t(lang, "done", size=human_bytes(post.size))
+    except telegram_user.Cancelled:
+        final_text = i18n.t(lang, "stopped_text")
+    except TooLarge as exc:
+        remember_failed(user_id, url)
+        final_text = i18n.t(
+            lang,
+            "too_large",
+            best=human_bytes(exc.best_bytes),
+            limit=human_bytes(exc.limit_bytes),
+        )
+    except AccountError as exc:
+        remember_failed(user_id, url)
+        if _stats is not None:
+            _stats.add_failed_link()
+        log.info("account download failed for %s: %s", url, exc)
+        final_text = account_error_text(lang, exc)
+    except Exception:
+        remember_failed(user_id, url)
+        if _stats is not None:
+            _stats.add_failed_link()
+        log.exception("account download error for %s", url)
+        final_text = i18n.t(lang, "error_generic")
+    finally:
+        _jobs.pop(key, None)
+        await stop_task(pumper)
+        await stop_task(typer)
+        shutil.rmtree(workdir, ignore_errors=True)
+        if final_text:
+            with contextlib.suppress(TelegramAPIError):
+                await bot.edit_message_text(
+                    text=final_text, chat_id=chat_id, message_id=status_id
+                )
+
+
+async def _copy_posts_task(
+    bot: Bot,
+    chat_id: int,
+    status_id: int,
+    user_id: int,
     lang: str,
     urls: list[str],
     posts: list[tuple[str, int]],
 ) -> None:
-    """Copy Telegram posts straight into the chat when the bot can read them."""
-    user_id = message.from_user.id
-    status = await message.reply(i18n.t(lang, "status_checking"))
+    """Copy Telegram posts with the Bot API when the bot itself can read them."""
     sent = 0
     error_text = ""
     for url, (source, message_id) in zip(urls, posts):
         blocked = quota_exhausted(user_id, lang)
         if blocked:
             with contextlib.suppress(TelegramAPIError):
-                await status.edit_text(blocked)
+                await bot.edit_message_text(
+                    text=blocked, chat_id=chat_id, message_id=status_id
+                )
             return
         try:
             copied = await bot.copy_message(
-                chat_id=message.chat.id,
+                chat_id=chat_id,
                 from_chat_id=source,
                 message_id=message_id,
             )
@@ -1229,21 +1550,87 @@ async def handle_telegram_posts(
                 _stats.add_failed_link()
             continue
         sent += 1
-        schedule_auto_delete(bot, message.chat.id, copied.message_id, lang)
+        schedule_auto_delete(bot, chat_id, copied.message_id, lang)
         if _stats is not None:
             _stats.add_download()
         if _history is not None:
             _history.add(user_id, url, url)
     if sent:
         with contextlib.suppress(TelegramAPIError):
-            await status.edit_text(i18n.t(lang, "tg_post_sent"))
+            await bot.edit_message_text(
+                text=i18n.t(lang, "tg_post_sent"), chat_id=chat_id, message_id=status_id
+            )
         return
     if error_text:
         log.info("no Telegram post could be copied: %s", error_text)
     with contextlib.suppress(TelegramAPIError):
-        await status.edit_text(
-            i18n.t(lang, "tg_post_failed"), disable_web_page_preview=True
+        await bot.edit_message_text(
+            text=i18n.t(lang, "tg_post_failed"),
+            chat_id=chat_id,
+            message_id=status_id,
+            disable_web_page_preview=True,
         )
+
+
+async def _start_telegram_posts(
+    bot: Bot,
+    chat_id: int,
+    status_id: int,
+    user_id: int,
+    lang: str,
+    urls: list[str],
+    posts: list[tuple[str, int]],
+) -> None:
+    """Download the requested Telegram posts with the linked account, else copy them."""
+    account = _accounts.get(user_id) if _accounts is not None else None
+    if account is None:
+        await _copy_posts_task(bot, chat_id, status_id, user_id, lang, urls, posts)
+        return
+    for url, (source, message_id) in zip(urls, posts):
+        blocked = quota_exhausted(user_id, lang)
+        if blocked:
+            with contextlib.suppress(TelegramAPIError):
+                await bot.edit_message_text(
+                    text=blocked,
+                    chat_id=chat_id,
+                    message_id=status_id,
+                    reply_markup=None,
+                )
+            return
+        chat_ref: str | int = (
+            int(source) if source.startswith("-100") else source.lstrip("@")
+        )
+        await _session_flow(
+            bot=bot,
+            chat_id=chat_id,
+            status_id=status_id,
+            user_id=user_id,
+            lang=lang,
+            url=url,
+            chat_ref=chat_ref,
+            message_id=message_id,
+            account=account,
+        )
+
+
+async def handle_telegram_posts(
+    bot: Bot,
+    message: Message,
+    lang: str,
+    urls: list[str],
+    posts: list[tuple[str, int]],
+) -> None:
+    """Download or copy Telegram posts the requester is allowed to read."""
+    status = await message.reply(i18n.t(lang, "status_checking"))
+    await _start_telegram_posts(
+        bot=bot,
+        chat_id=status.chat.id,
+        status_id=status.message_id,
+        user_id=message.from_user.id,
+        lang=lang,
+        urls=urls,
+        posts=posts,
+    )
 
 
 @router.message(F.text)
@@ -1263,6 +1650,13 @@ async def on_message(message: Message, bot: Bot) -> None:
         if command != "/announce":
             _announce_pending.discard(message.from_user.id)
 
+    if message.from_user is not None and message.from_user.id in _login_state:
+        if not text.startswith("/"):
+            await continue_login(message, text, user_lang(message.from_user.id))
+            return
+        _login_state.pop(message.from_user.id, None)
+        await telegram_user.cancel(message.from_user.id)
+
     if command == "/keimah":
         lang = user_lang(message.from_user.id)
         if _owner_id is None or message.from_user.id != _owner_id:
@@ -1276,6 +1670,14 @@ async def on_message(message: Message, bot: Bot) -> None:
         await message.answer(
             i18n.t(lang, "choose_lang"), reply_markup=language_keyboard()
         )
+        return
+
+    if command == "/tglogin":
+        await start_login(message, user_lang(message.from_user.id))
+        return
+
+    if command == "/tglogout":
+        await logout_account(message, user_lang(message.from_user.id))
         return
 
     if command == "/history":
@@ -2267,6 +2669,20 @@ async def on_playlist(callback: CallbackQuery, bot: Bot) -> None:
         await callback.answer(i18n.t(lang, "started"))
         with contextlib.suppress(TelegramAPIError):
             await status.edit_text(progress_text(Progress(), lang), reply_markup=None)
+        post = parse_telegram_post_link(url)
+        if post is not None:
+            asyncio.create_task(
+                _start_telegram_posts(
+                    bot=bot,
+                    chat_id=status.chat.id,
+                    status_id=status.message_id,
+                    user_id=callback.from_user.id,
+                    lang=lang,
+                    urls=[url],
+                    posts=[post],
+                )
+            )
+            return
         asyncio.create_task(
             _download_flow(
                 bot=bot,
@@ -3293,6 +3709,7 @@ async def main() -> None:
     global _slots, _downloader, _quota, _users, _history, _bans
     global _favourites, _quota_overrides
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
+    global _accounts, _tg_api_id, _tg_api_hash
 
     cfg = config.load()
     _slots = DownloadSlots(cfg.max_concurrent)
@@ -3314,6 +3731,9 @@ async def main() -> None:
     _cookies_path = Path(cfg.cookies_file or DEFAULT_COOKIES_FILE)
     if _cookies_path.exists():
         _downloader.set_cookies_file(str(_cookies_path))
+    _accounts = telegram_user.SessionStore()
+    _tg_api_id = cfg.tg_api_id
+    _tg_api_hash = cfg.tg_api_hash
 
     if not shutil.which("ffmpeg"):
         log.warning("ffmpeg not found: merging and MP3 conversion will fail")
@@ -3348,6 +3768,10 @@ async def main() -> None:
             [
                 BotCommand(command="start", description="အစပြုရန်"),
                 BotCommand(command="help", description="အသုံးပြုနည်း"),
+                BotCommand(
+                    command="tglogin",
+                    description="ကိုယ်ပိုင် Telegram account ချိတ်ရန်",
+                ),
             ]
         )
 

@@ -2,3 +2,5 @@ aiogram>=3.13,<4
 httpx>=0.27
 # yt-dlp goes unpinned on purpose: extractors break often and only the latest works.
 yt-dlp
+# Signs in with the user's own Telegram account for private/paid channels.
+telethon>=1.36

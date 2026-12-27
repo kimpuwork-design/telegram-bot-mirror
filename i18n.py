@@ -22,7 +22,9 @@ _STRINGS: dict[str, dict[str, str]] = {
             "ပို့လိုက်ရုံနဲ့ ပြန်ပို့ပေးမယ် ({media_limit} အထိ)။ "
             "အဖွဲ့ထဲမှာတော့ ဖိုင်ကို reply လုပ်ပြီး /save ပို့ပါ။\n"
             "• Telegram post လင့် (t.me/… ဒါမှမဟုတ် t.me/c/…) ကိုလည်း "
-            "ဘော့ အဲဒီချန်နယ်/ဂရုပ်ထဲ ရှိရင် ပို့ပေးမယ်။\n\n"
+            "ဘော့ အဲဒီချန်နယ်/ဂရုပ်ထဲ ရှိရင် ပို့ပေးမယ်။\n"
+            "• ပိုက်ဆံပေးဝင်ထားတဲ့ ချန်နယ်/ဂရုပ် တွေအတွက် ကိုယ်ပိုင် account ကို "
+            "/tglogin နဲ့ ချိတ်ထားလို့ရတယ်။\n\n"
             "⚠️ ဖိုင်အများဆုံး {upload_limit} အထိ ပို့နိုင်တယ်။ "
             "ကြီးလွန်းရင် ဗော့က အရည်အသွေး အလိုအလျောက် လျှော့ပြီး ကြိုးစားပေးမယ်။\n\n"
             "ကော်မန့်: /start  /help"
@@ -40,7 +42,8 @@ _STRINGS: dict[str, dict[str, str]] = {
             "back as a clean copy (up to {media_limit}). In groups, reply to the file with "
             "/save.\n"
             "• Telegram post links (t.me/… or t.me/c/…) work too when the bot is in that "
-            "channel or group.\n\n"
+            "channel or group.\n"
+            "• For paid or private channels, link your own account with /tglogin.\n\n"
             "⚠️ Files up to {upload_limit} can be delivered. "
             "If a file is too large, the bot retries at a lower quality automatically.\n\n"
             "Commands: /start  /help"
@@ -732,7 +735,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": (
             "🔒 <b>ဒီလင့်ကို ဖွင့်လို့ မရပါဘူး</b>\n\n"
             "ပုဂ္ဂလိက ချန်နယ်/ဂရုပ် လင့်ကို ဖွင့်ဖို့ ဘော့က အဲဒီချန်နယ်/ဂရုပ်ထဲ "
-            "ရှိဖို့ လိုပါတယ် (admin ပေးထားရင် ပိုကောင်းတယ်)။\n\n"
+            "ရှိဖို့ လိုပါတယ် (admin ပေးထားရင် ပိုကောင်းတယ်)။ "
+            "ကိုယ်ပိုင် account ကို /tglogin နဲ့ ချိတ်ထားရင်တော့ "
+            "paid/private ချန်နယ်တွေကိုလည်း ဖတ်နိုင်ပါပြီ။\n\n"
             "ဒါမှမဟုတ် ဒီလိုလည်း ရပါတယ် —\n"
             "• ဗီဒီယို/ဖိုင်ကို ဒီဘော့ဆီ တိုက်ရိုက် forward ပို့ပါ\n"
             "• ဂရုပ်ထဲမှာ ဘော့ကို ထည့်ပြီး အဲဒီစာကို reply လုပ်ကာ /save ပို့ပါ\n"
@@ -741,12 +746,150 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": (
             "🔒 <b>Could not open this link</b>\n\n"
             "A private channel or group link only works when the bot is a member "
-            "of that chat (admin is best).\n\n"
+            "of that chat (admin is best) — or link your own account with /tglogin "
+            "to reach paid/private channels you joined.\n\n"
             "Or do one of these:\n"
             "• Forward the video or file straight to this bot\n"
             "• In the group, reply to that message with /save\n"
             "• To save group files automatically, turn on /groupauto on"
         ),
+    },
+    "tglogin_ask_api_id": {
+        "my": (
+            "🔑 <b>ကိုယ်ပိုင် Telegram account ချိတ်ခြင်း (1/4)</b>\n\n"
+            "ပထမဆုံး <b>api_id</b> ကို ပို့ပါ။\n"
+            "my.telegram.org → ဖုန်းနံပါတ်နဲ့ ဝင်ပါ → API development tools → "
+            "App တစ်ခုဖန်တီးပြီး api_id နဲ့ api_hash ကို ယူပါ။\n"
+            "ဗီဒီယိုတွေ ဒေါင်းလုဒ်လုပ်ဖို့ ဒါကို ဘော့ဆီ ပို့ပေးရုံပါပဲ။"
+        ),
+        "en": (
+            "🔑 <b>Link your own Telegram account (1/4)</b>\n\n"
+            "First send your <b>api_id</b>.\n"
+            "Open my.telegram.org → log in with your phone number → "
+            "API development tools → create an app and copy api_id and api_hash."
+        ),
+    },
+    "tglogin_ask_api_hash": {
+        "my": "🔑 <b>အဆင့် 2/4</b> — အခု <b>api_hash</b> ကို ပို့ပါ။",
+        "en": "🔑 <b>Step 2/4</b> — now send your <b>api_hash</b>.",
+    },
+    "tglogin_ask_phone": {
+        "my": (
+            "📱 <b>အဆင့် 3/4</b> — account ရဲ့ ဖုန်းနံပါတ်ကို နိုင်ငံကုဒ်ပါ ပို့ပါ။\n"
+            "ဥပမာ +959xxxxxxxxx"
+        ),
+        "en": (
+            "📱 <b>Step 3/4</b> — send the phone number of the account, "
+            "with the country code.\nExample: +959xxxxxxxxx"
+        ),
+    },
+    "tglogin_ask_code": {
+        "my": (
+            "💬 <b>အဆင့် 4/4</b> — Telegram က ဖုန်းဆီ ပို့လိုက်တဲ့ login code ကို "
+            "ပို့ပါ။\n(Telegram app ရဲ့ chat ထဲမှာ ပေါ်လာတဲ့ ကုဒ်ပါ)"
+        ),
+        "en": (
+            "💬 <b>Step 4/4</b> — send the login code Telegram just sent to your "
+            "phone.\n(It also shows up in the Telegram app's chat list.)"
+        ),
+    },
+    "tglogin_ask_password": {
+        "my": (
+            "🔐 account မှာ 2FA ဖွင့်ထားတယ်။ <b>password</b> ကို ပို့ပါ။\n"
+            "ပို့ပြီးရင် ဘော့က ဖျက်ပေးပါလိမ့်မယ်။"
+        ),
+        "en": (
+            "🔐 This account has two-step verification on. Send its "
+            "<b>password</b>.\nThe bot deletes your message right after reading it."
+        ),
+    },
+    "tglogin_bad_api_id": {
+        "my": "api_id က နံပါတ်ဖြစ်ရပါမယ်။ ပြန်ပို့ပါ။",
+        "en": "api_id must be a whole number. Send it again.",
+    },
+    "tglogin_bad_api_hash": {
+        "my": "api_hash က စာလုံး ၃၂ လုံးလောက်ရှိတဲ့ hex ဖြစ်ရပါမယ်။ ပြန်ပို့ပါ။",
+        "en": "api_hash should be a 32 character hex string. Send it again.",
+    },
+    "tglogin_bad_phone": {
+        "my": "ဖုန်းနံပါတ် မှားနေတယ် ဒါမှမဟုတ် Telegram က ခဏစောင့်ခိုင်းထားတယ်။ + နဲ့စပြီး ပြန်ပို့ပါ။",
+        "en": "That phone number did not work (or Telegram asked to wait a bit). Send it with + and the country code.",
+    },
+    "tglogin_bad_code": {
+        "my": "ကုဒ် မှားနေတယ် ဒါမှမဟုတ် သက်တမ်းကုန်သွားပြီ။ ပြန်ပို့ပါ (ဒါမှမဟုတ် /tglogin ပြန်စပါ)။",
+        "en": "The code is wrong or expired. Send it again (or restart with /tglogin).",
+    },
+    "tglogin_bad_password": {
+        "my": "password မှားနေတယ်။ ပြန်ပို့ပါ။",
+        "en": "That password is wrong. Send it again.",
+    },
+    "tglogin_error_phone": {
+        "my": "ဒီဖုန်းနံပါတ်နဲ့ ကုဒ်မပို့နိုင်ပါဘူး။ နိုင်ငံကုဒ်ပါ သေချာထည့်ပြီး ပြန်စမ်းပါ။",
+        "en": "Could not send a code to that number. Check the country code and try again.",
+    },
+    "tglogin_error_code": {
+        "my": "ကုဒ်ကို လက်မခံပါဘူး။ ပြန်စမ်းပါ။",
+        "en": "The code was not accepted. Try again.",
+    },
+    "tglogin_error_password": {
+        "my": "password ကို လက်မခံပါဘူး။ ပြန်စမ်းပါ။",
+        "en": "The password was not accepted. Try again.",
+    },
+    "tglogin_error_flood": {
+        "my": "Telegram က ခဏစောင့်ခိုင်းထားတယ်။ မိနစ်အနည်းငယ်နေပြီး /tglogin ပြန်စပါ။",
+        "en": "Telegram asked to wait a while. Try /tglogin again in a few minutes.",
+    },
+    "tglogin_error_expired": {
+        "my": "အချိန်ကုန်သွားပြီ။ /tglogin ပြန်စပါ။",
+        "en": "That login timed out. Start again with /tglogin.",
+    },
+    "tglogin_error_login": {
+        "my": "ဝင်လို့ မရပါဘူး။ /tglogin ပြန်စမ်းပါ။",
+        "en": "Could not sign in. Try /tglogin again.",
+    },
+    "tglogin_done": {
+        "my": (
+            "✅ <b>account ချိတ်ပြီးပါပြီ</b>\n\n"
+            "အခုဆို t.me/c/… လင့်တွေကို ဒီ account နဲ့ ဖတ်ပြီး ဒေါင်းလုဒ်လုပ်ပေးမယ်။\n"
+            "ဖြုတ်ချင်ရင် /tglogout ပို့ပါ။"
+        ),
+        "en": (
+            "✅ <b>Account linked</b>\n\n"
+            "t.me/c/… links are now read with this account and downloaded for you.\n"
+            "Send /tglogout to unlink it."
+        ),
+    },
+    "tglogout_done": {
+        "my": "✅ account ဖြုတ်ပြီးပါပြီ။ ပြန်ချိတ်ချင်ရင် /tglogin ပို့ပါ။",
+        "en": "✅ Account unlinked. Send /tglogin to link one again.",
+    },
+    "tglogout_none": {
+        "my": "ချိတ်ထားတဲ့ account မရှိပါဘူး။ /tglogin နဲ့ ချိတ်နိုင်ပါတယ်။",
+        "en": "No account is linked yet. Link one with /tglogin.",
+    },
+    "tg_account_no_media": {
+        "my": "📄 ဒီစာမှာ ဗီဒီယို/ဖိုင်/ဓာတ်ပုံ မပါပါဘူး။",
+        "en": "📄 That post has no video, file or photo in it.",
+    },
+    "tg_account_not_found": {
+        "my": "❓ ဒီစာကို ရှာမတွေ့ပါဘူး။ ဖျက်လိုက်ပြီး ဖြစ်နိုင်တယ်။",
+        "en": "❓ That post could not be found. It may have been deleted.",
+    },
+    "tg_account_no_access": {
+        "my": "🔒 ဒီချန်နယ်/ဂရုပ်ကို ဖတ်လို့ မရပါဘူး။ account က အဖွဲ့ဝင် မဟုတ်တာ ဒါမှမဟုတ် လင့် မှားနေတာ ဖြစ်နိုင်တယ်။",
+        "en": "🔒 This channel or group cannot be read. The account may not be a member, or the link is wrong.",
+    },
+    "tg_account_login_again": {
+        "my": "🔑 account session သက်တမ်းကုန်သွားပြီ။ /tglogin နဲ့ ပြန်ချိတ်ပါ။",
+        "en": "🔑 The linked account session has expired. Link it again with /tglogin.",
+    },
+    "tg_account_flood": {
+        "my": "⏳ Telegram က ခဏစောင့်ခိုင်းထားတယ်။ ခဏနေပြီး ပြန်စမ်းပါ။",
+        "en": "⏳ Telegram asked to wait a little. Try again in a moment.",
+    },
+    "tg_account_download_failed": {
+        "my": "⚠️ ဒေါင်းလုဒ် မလုပ်နိုင်ပါဘူး။ ခဏနေပြီး ပြန်စမ်းပါ။",
+        "en": "⚠️ Could not download this post. Please try again in a moment.",
     },
 }
 

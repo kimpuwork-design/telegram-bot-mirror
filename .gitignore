@@ -11,5 +11,6 @@ history.json
 bans.json
 favourites.json
 quota_overrides.json
+tg_sessions.json
 *.session
 .DS_Store

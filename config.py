@@ -21,6 +21,8 @@ class Config:
     daily_max_bytes: int
     quota_file: str
     owner_id: int | None
+    tg_api_id: int | None
+    tg_api_hash: str | None
 
 
 def _int_env(name: str, default: int) -> int:
@@ -72,6 +74,19 @@ def load() -> Config:
     except ValueError as exc:
         raise ConfigError(f"OWNER_ID must be a whole number, got {owner_raw!r}") from exc
 
+    tg_api_raw = os.getenv("TG_API_ID", "").strip()
+    try:
+        tg_api_id = int(tg_api_raw) if tg_api_raw else None
+    except ValueError as exc:
+        raise ConfigError(
+            f"TG_API_ID must be a whole number, got {tg_api_raw!r}"
+        ) from exc
+    tg_api_hash = os.getenv("TG_API_HASH", "").strip() or None
+    if tg_api_id is not None and not tg_api_hash:
+        raise ConfigError("TG_API_HASH is missing while TG_API_ID is set")
+    if tg_api_id is None:
+        tg_api_hash = None
+
     return Config(
         bot_token=token,
         api_base_url=api_base_url,
@@ -82,4 +97,6 @@ def load() -> Config:
         daily_max_bytes=daily_mb * 1024 * 1024,
         quota_file=quota_file,
         owner_id=owner_id,
+        tg_api_id=tg_api_id,
+        tg_api_hash=tg_api_hash,
     )
