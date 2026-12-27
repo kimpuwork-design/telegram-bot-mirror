@@ -57,6 +57,8 @@ from downloader import (
     fetch_image,
     filename_from_url,
     human_bytes,
+    is_direct_file,
+    resolve_direct_filename,
     split_file,
     split_video,
 )
@@ -2613,8 +2615,8 @@ async def on_message(message: Message, bot: Bot) -> None:
         i18n.t(lang, "ask_format"),
     ]
 
-    name = filename_from_url(url).lower()
     direct = info.is_direct_file
+    name = (info.title if direct else filename_from_url(url)).lower()
     direct_audio = direct and name.endswith(tuple(AUDIO_EXT))
 
     markup = keyboard(
@@ -3672,21 +3674,23 @@ async def _send_direct_single(
     path: Path,
     title: str,
     cancel: threading.Event,
+    filename: str | None = None,
 ) -> None:
     """Send a direct-link file that fits in one upload."""
     if cancel.is_set():
         raise Stopped("stopped by user")
     size = path.stat().st_size
     caption = f"<b>{html.escape(title[:120])}</b>"
-    suffix = path.suffix.lower()
-    file = FSInputFile(path, filename=path.name)
+    display = filename or path.name
+    suffix = Path(display).suffix.lower()
+    file = FSInputFile(path, filename=display)
     timeout = upload_timeout(size)
     if suffix in AUDIO_EXT:
         sent = await bot.send_audio(
             chat_id,
             file,
             caption=caption,
-            title=path.stem[:64],
+            title=Path(display).stem[:64],
             request_timeout=timeout,
         )
     elif suffix == ".mp4":
@@ -3726,8 +3730,8 @@ async def _split_direct_flow(
     total_bytes = 0
     held: tuple[Path, int] | None = None
     index = 0
-    target = workdir / f"{name}.part-01"
-    handle = target.open("wb")
+    target: Path | None = None
+    handle = None
     written = 0
 
     async def flush(path: Path, number: int, total: int) -> None:
@@ -3765,6 +3769,14 @@ async def _split_direct_flow(
         ) as client:
             async with client.stream("GET", url) as response:
                 response.raise_for_status()
+                name = resolve_direct_filename(
+                    url,
+                    response.headers.get("content-disposition"),
+                    response.headers.get("content-type"),
+                )
+                target = workdir / f"{name}.part-01"
+                handle = target.open("wb")
+                written = 0
                 declared = int(response.headers.get("content-length") or 0)
                 expected = (
                     (declared + part_bytes - 1) // part_bytes if declared else 0
@@ -3820,7 +3832,9 @@ async def _split_direct_flow(
             size = path.stat().st_size
             progress.downloaded = size
             progress.total = size
-            await _send_direct_single(bot, chat_id, lang, path, title, cancel)
+            await _send_direct_single(
+                bot, chat_id, lang, path, title, cancel, name
+            )
             with contextlib.suppress(OSError):
                 path.unlink(missing_ok=True)
             return size, 1, name
@@ -3950,8 +3964,8 @@ async def _download_flow(
                     compress,
                     info,
                 )
-            except TooLarge:
-                if is_direct_file(url):
+            except TooLarge as exc:
+                if exc.direct or is_direct_file(url):
                     size, split_parts, byte_split_name = await _split_direct_flow(
                         bot=bot,
                         chat_id=chat_id,

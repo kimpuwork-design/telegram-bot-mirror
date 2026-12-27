@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import re
 import shutil
 import subprocess
 import time
@@ -25,14 +26,101 @@ USER_AGENT = (
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 )
 
-VIDEO_EXT = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".flv", ".m4v", ".ts", ".3gp"}
-AUDIO_EXT = {".mp3", ".m4a", ".opus", ".ogg", ".oga", ".wav", ".flac", ".aac"}
+VIDEO_EXT = {
+    ".mp4", ".mkv", ".webm", ".mov", ".avi", ".flv", ".m4v", ".ts", ".3gp",
+    ".mpg", ".mpeg", ".wmv", ".m2ts",
+}
+AUDIO_EXT = {
+    ".mp3", ".m4a", ".opus", ".ogg", ".oga", ".wav", ".flac", ".aac", ".wma",
+    ".mid", ".amr",
+}
 OTHER_EXT = {
-    ".pdf", ".zip", ".rar", ".7z", ".apk", ".jpg", ".jpeg", ".png", ".gif",
-    ".webp", ".txt", ".csv", ".doc", ".docx", ".xls", ".xlsx", ".ppt",
-    ".pptx", ".epub", ".srt", ".json",
+    # documents
+    ".pdf", ".txt", ".csv", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+    ".epub", ".mobi", ".srt", ".vtt", ".ass", ".json", ".xml", ".rtf", ".odt",
+    # archives and disk images
+    ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".iso", ".img",
+    ".dmg", ".jar", ".apk", ".xapk", ".ipa", ".msi", ".pkg", ".deb", ".rpm",
+    ".exe", ".bin", ".torrent",
+    # pictures and fonts
+    ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic",
+    ".svg", ".psd", ".ttf", ".otf",
 }
 DIRECT_EXT = VIDEO_EXT | AUDIO_EXT | OTHER_EXT
+
+# What a file's type looks like in HTTP headers, for links without an extension.
+MIME_EXT = {
+    "application/pdf": ".pdf",
+    "application/zip": ".zip",
+    "application/x-zip-compressed": ".zip",
+    "application/vnd.rar": ".rar",
+    "application/x-rar-compressed": ".rar",
+    "application/x-7z-compressed": ".7z",
+    "application/x-tar": ".tar",
+    "application/gzip": ".gz",
+    "application/x-gzip": ".gz",
+    "application/x-bzip2": ".bz2",
+    "application/x-xz": ".xz",
+    "application/vnd.microsoft.portable-executable": ".exe",
+    "application/x-msdownload": ".exe",
+    "application/x-msdos-program": ".exe",
+    "application/vnd.android.package-archive": ".apk",
+    "application/x-apple-diskimage": ".dmg",
+    "application/x-iso9660-image": ".iso",
+    "application/vnd.ms-iso": ".iso",
+    "application/x-msi": ".msi",
+    "application/x-xpinstall": ".xpi",
+    "application/java-archive": ".jar",
+    "application/x-debian-package": ".deb",
+    "application/x-rpm": ".rpm",
+    "application/x-bittorrent": ".torrent",
+    "application/octet-stream": ".bin",
+    "application/msword": ".doc",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+    "application/vnd.ms-excel": ".xls",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+    "application/vnd.ms-powerpoint": ".ppt",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
+    "application/epub+zip": ".epub",
+    "application/x-mobipocket-ebook": ".mobi",
+    "application/json": ".json",
+    "application/xml": ".xml",
+    "text/xml": ".xml",
+    "text/plain": ".txt",
+    "text/csv": ".csv",
+    "text/vtt": ".vtt",
+    "application/x-subrip": ".srt",
+    "audio/mpeg": ".mp3",
+    "audio/mp4": ".m4a",
+    "audio/x-m4a": ".m4a",
+    "audio/ogg": ".ogg",
+    "audio/opus": ".opus",
+    "audio/wav": ".wav",
+    "audio/x-wav": ".wav",
+    "audio/flac": ".flac",
+    "audio/aac": ".aac",
+    "video/mp4": ".mp4",
+    "video/quicktime": ".mov",
+    "video/x-matroska": ".mkv",
+    "video/webm": ".webm",
+    "video/x-msvideo": ".avi",
+    "video/mpeg": ".mpg",
+    "video/mp2t": ".ts",
+    "video/3gpp": ".3gp",
+    "video/x-flv": ".flv",
+    "video/x-m4v": ".m4v",
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/gif": ".gif",
+    "image/webp": ".webp",
+    "image/bmp": ".bmp",
+    "image/tiff": ".tiff",
+    "image/heic": ".heic",
+    "image/svg+xml": ".svg",
+    "font/ttf": ".ttf",
+    "font/otf": ".otf",
+    "application/vnd.rar; charset=binary": ".rar",
+}
 
 SUBTITLE_EXT = {".srt", ".vtt", ".ass", ".ssa"}
 # Subtitle languages the bot offers, best first.
@@ -68,10 +156,13 @@ def video_tiers(quality: str) -> tuple[str, ...]:
 class TooLarge(Exception):
     """The media is bigger than Telegram's bot upload limit."""
 
-    def __init__(self, best_bytes: int, limit_bytes: int) -> None:
+    def __init__(
+        self, best_bytes: int, limit_bytes: int, direct: bool = False
+    ) -> None:
         super().__init__(f"{best_bytes} bytes > limit {limit_bytes} bytes")
         self.best_bytes = best_bytes
         self.limit_bytes = limit_bytes
+        self.direct = direct
 
 
 class Unsupported(Exception):
@@ -145,6 +236,94 @@ def is_direct_file(url: str) -> bool:
 def filename_from_url(url: str) -> str:
     name = unquote(Path(urlparse(url).path).name) or "download"
     return name[:120]
+
+
+def _clean_filename(name: str) -> str:
+    """A safe single path component, keeping the file's own name."""
+    name = name.replace("\\", "/").rsplit("/", 1)[-1]
+    name = re.sub(r"[\x00-\x1f\x7f]", "", name).strip().strip(". ")
+    if not name:
+        return ""
+    stem = Path(name).stem or name
+    suffix = Path(name).suffix
+    if len(stem) > 80:
+        stem = stem[:80].rstrip()
+    return (stem + suffix)[:120]
+
+
+def _disposition_name(disposition: str | None) -> str:
+    """The file name a server suggests in a Content-Disposition header."""
+    if not disposition:
+        return ""
+    match = re.search(r"filename\*\s*=\s*([^;]+)", disposition, re.IGNORECASE)
+    if match:
+        value = match.group(1).strip().strip('"')
+        charset, separator, encoded = value.partition("''")
+        if separator:
+            try:
+                value = unquote(encoded, encoding=charset or "utf-8", errors="replace")
+            except LookupError:
+                value = unquote(encoded)
+        else:
+            value = unquote(value)
+        cleaned = _clean_filename(value)
+        if cleaned:
+            return cleaned
+    match = re.search(r'filename\s*=\s*"((?:\\.|[^"])*)"', disposition, re.IGNORECASE)
+    if match:
+        value = match.group(1).replace('\\"', '"').replace("\\\\", "\\")
+    else:
+        match = re.search(r"filename\s*=\s*([^;]+)", disposition, re.IGNORECASE)
+        value = match.group(1).strip() if match else ""
+    if re.search(r"%[0-9A-Fa-f]{2}", value):
+        value = unquote(value)
+    return _clean_filename(value)
+
+
+def _mime_extension(content_type: str | None) -> str:
+    """The extension that fits a Content-Type header, when we know one."""
+    header = (content_type or "").strip().lower()
+    if not header:
+        return ""
+    if header in MIME_EXT:
+        return MIME_EXT[header]
+    return MIME_EXT.get(header.split(";", 1)[0].strip(), "")
+
+
+def _looks_like_file_header(
+    disposition: str | None, content_type: str | None
+) -> bool:
+    """Whether response headers describe a file rather than a web page."""
+    header = (disposition or "").lower()
+    if "attachment" in header or "filename" in header:
+        return True
+    mime = (content_type or "").split(";", 1)[0].strip().lower()
+    if not mime:
+        return False
+    if mime in ("text/html", "application/xhtml+xml") or mime.startswith("multipart/"):
+        return False
+    return True
+
+
+def resolve_direct_filename(
+    url: str,
+    disposition: str | None = None,
+    content_type: str | None = None,
+) -> str:
+    """The name to save a direct link under, guessing from headers without one."""
+    suggested = _disposition_name(disposition)
+    if suggested:
+        return suggested
+    raw = _clean_filename(unquote(Path(urlparse(url).path).name))
+    extension = _mime_extension(content_type)
+    if not raw:
+        return "file" + (extension or ".bin")
+    suffix = Path(raw).suffix
+    if suffix.lower() in DIRECT_EXT:
+        return raw
+    if extension:
+        return _clean_filename((Path(raw).stem or raw) + extension)
+    return raw
 
 
 def human_bytes(size: float | int | None) -> str:
@@ -448,13 +627,56 @@ def _setup_ytdlp_plugins() -> None:
 class Downloader:
     def __init__(self, config: Config) -> None:
         self.config = config
+        self._direct_urls: dict[str, None] = {}
         _setup_ytdlp_plugins()
+
+    def _remember_direct(self, url: str) -> None:
+        self._direct_urls[url] = None
+        while len(self._direct_urls) > 500:
+            self._direct_urls.pop(next(iter(self._direct_urls)))
+
+    def is_direct_url(self, url: str) -> bool:
+        """Whether this link serves a file directly (by extension or by headers)."""
+        return is_direct_file(url) or url in self._direct_urls
 
     def set_cookies_file(self, path: str | None) -> None:
         """Point yt-dlp at a cookies file (or none) without rebuilding the bot."""
         self.config = replace(self.config, cookies_file=path)
 
     # ---------------------------------------------------------------- probing
+
+    async def probe_direct_headers(self, url: str) -> MediaInfo | None:
+        """Read the response headers of a link that has no file extension."""
+        timeout = httpx.Timeout(8.0, connect=5.0)
+        headers: httpx.Headers | None = None
+        try:
+            async with httpx.AsyncClient(
+                follow_redirects=True,
+                timeout=timeout,
+                headers={"User-Agent": USER_AGENT},
+            ) as client:
+                try:
+                    head = await client.head(url)
+                except httpx.HTTPError:
+                    head = None
+                if head is not None and head.status_code < 400:
+                    headers = head.headers
+                else:
+                    async with client.stream("GET", url) as response:
+                        if response.status_code >= 400:
+                            return None
+                        headers = response.headers
+        except httpx.HTTPError:
+            return None
+        disposition = headers.get("content-disposition")
+        content_type = headers.get("content-type")
+        if not _looks_like_file_header(disposition, content_type):
+            return None
+        return MediaInfo(
+            title=resolve_direct_filename(url, disposition, content_type),
+            webpage_url=url,
+            is_direct_file=True,
+        )
 
     async def probe(self, url: str) -> MediaInfo:
         if is_direct_file(url):
@@ -463,6 +685,10 @@ class Downloader:
                 webpage_url=url,
                 is_direct_file=True,
             )
+        direct = await self.probe_direct_headers(url)
+        if direct is not None:
+            self._remember_direct(url)
+            return direct
         try:
             return await asyncio.to_thread(self._probe_sync, url)
         except DownloadError as exc:
@@ -531,7 +757,7 @@ class Downloader:
         clip: tuple[float, float] | None = None,
         oversize: bool = False,
     ) -> DownloadResult:
-        if is_direct_file(url) or mode == "direct":
+        if self.is_direct_url(url) or mode == "direct":
             return DownloadResult(
                 await self._fetch_direct(url, workdir, progress, stop)
             )
@@ -584,7 +810,6 @@ class Downloader:
         self, url: str, workdir: Path, progress: Progress, stop=None
     ) -> Path:
         limit = self.config.max_upload_bytes
-        target = workdir / filename_from_url(url)
         progress.stage = "downloading"
 
         timeout = httpx.Timeout(30.0, read=60.0)
@@ -593,9 +818,14 @@ class Downloader:
         ) as client:
             async with client.stream("GET", url) as response:
                 response.raise_for_status()
+                target = workdir / resolve_direct_filename(
+                    url,
+                    response.headers.get("content-disposition"),
+                    response.headers.get("content-type"),
+                )
                 declared = int(response.headers.get("content-length") or 0)
                 if declared > limit:
-                    raise TooLarge(declared, limit)
+                    raise TooLarge(declared, limit, direct=True)
                 progress.total = declared or None
                 with target.open("wb") as handle:
                     async for chunk in response.aiter_bytes(64 * 1024):
@@ -603,7 +833,7 @@ class Downloader:
                             raise Stopped("stopped by user")
                         progress.downloaded += len(chunk)
                         if progress.downloaded > limit:
-                            raise TooLarge(progress.downloaded, limit)
+                            raise TooLarge(progress.downloaded, limit, direct=True)
                         handle.write(chunk)
 
         progress.total = progress.downloaded
