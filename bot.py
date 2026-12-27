@@ -4074,41 +4074,6 @@ async def main() -> None:
     _tg_api_id = cfg.tg_api_id
     _tg_api_hash = cfg.tg_api_hash
 
-    async def _selftest() -> None:
-        await asyncio.sleep(3)
-        try:
-            info = await _downloader.probe("https://youtu.be/1vtqpEegnfk")
-            log.info("SELFTEST youtube ok: %s", info.title)
-        except Exception as err:
-            log.info("SELFTEST youtube failed: %s", err)
-        import httpx
-
-        for host in (
-            "yewtu.be",
-            "inv.nadeko.net",
-            "invidious.nerdvpn.de",
-            "invidious.privacyredirect.com",
-            "iv.melmac.space",
-            "invidious.f5.si",
-            "invidious.jing.rocks",
-            "invidious.einfachzocken.eu",
-        ):
-            try:
-                async with httpx.AsyncClient(timeout=10) as client:
-                    resp = await client.get(
-                        f"https://{host}/api/v1/videos/9xmxqiTRu2M?fields=title"
-                    )
-                    log.info(
-                        "SELFTEST inv %s -> %s %s",
-                        host,
-                        resp.status_code,
-                        resp.text[:80],
-                    )
-            except Exception as err:
-                log.info("SELFTEST inv %s err %s", host, err)
-
-    asyncio.create_task(_selftest())
-
     if not shutil.which("ffmpeg"):
         log.warning("ffmpeg not found: merging and MP3 conversion will fail")
 
