@@ -77,6 +77,21 @@ _STRINGS: dict[str, dict[str, str]] = {
             "Private or login-only links are not supported."
         ),
     },
+    "probe_youtube_signin": {
+        "my": (
+            "🤖 <b>YouTube က အတည်ပြုချက် တောင်းနေတယ်</b>\n\n"
+            "YouTube က \"bot မဟုတ်ကြောင်း အတည်ပြုပါ\" လို့ တောင်းနေတာပါ။ "
+            "ခဏနေပြီး ပြန်စမ်းကြည့်ပါ။\n\n"
+            "ပိုင်ရှင်ဆိုရင် YouTube cookie ဖိုင် (cookies.txt) ကို ဘော့ဆီ ပို့ပြီး "
+            "/setcookies နဲ့ သိမ်းထားရင် ပိုသေချာပါတယ်။"
+        ),
+        "en": (
+            "🤖 <b>YouTube asked to confirm you're not a bot</b>\n\n"
+            "Please try again in a little while.\n\n"
+            "The bot owner can also send a YouTube cookies.txt to the bot and save it "
+            "with /setcookies — that makes it much more reliable."
+        ),
+    },
     "probe_error": {
         "my": "⚠️ လင့်ကို စစ်လို့ မရဖြစ်နေတယ်။ ခဏနေပြီး ပြန်ကြိုးစားပါ။",
         "en": "⚠️ Could not check the link. Please try again in a moment.",

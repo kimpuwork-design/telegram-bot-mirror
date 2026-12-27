@@ -598,9 +598,10 @@ async def handle_trim(
     status = await message.reply(i18n.t(lang, "status_checking"))
     try:
         info = await _downloader.probe(url)
-    except Unsupported:
+    except Unsupported as exc:
+        log.info("trim probe failed for %s: %s", url, exc)
         with contextlib.suppress(TelegramAPIError):
-            await status.edit_text(i18n.t(lang, "probe_failed"))
+            await status.edit_text(probe_error_text(lang, exc))
         return
     except Exception:
         log.exception("trim probe error for %s", url)
@@ -818,6 +819,17 @@ def admin_panel_text(lang: str) -> str:
         failed=counts.failed_links,
         memory=memory_text,
     )
+
+
+def yt_signin_problem(exc: Exception) -> bool:
+    """YouTube sometimes asks a datacenter IP to confirm it is not a bot."""
+    text = str(exc).lower()
+    return "not a bot" in text or "sign in to confirm" in text
+
+
+def probe_error_text(lang: str, exc: Exception) -> str:
+    key = "probe_youtube_signin" if yt_signin_problem(exc) else "probe_failed"
+    return i18n.t(lang, key)
 
 
 def extract_urls(text: str) -> list[str]:
@@ -2320,7 +2332,7 @@ async def on_message(message: Message, bot: Bot) -> None:
         if _stats is not None:
             _stats.add_failed_link()
         remember_failed(message.from_user.id, url)
-        await status.edit_text(i18n.t(lang, "probe_failed"))
+        await status.edit_text(probe_error_text(lang, exc))
         return
     except Exception:
         log.exception("probe error for %s", url)
@@ -3513,7 +3525,10 @@ async def _download_flow(
         )
     except Unsupported as exc:
         remember_failed(user_id, url)
-        final_text = i18n.t(lang, "unsupported")
+        final_text = i18n.t(
+            lang,
+            "probe_youtube_signin" if yt_signin_problem(exc) else "unsupported",
+        )
         if _stats is not None:
             _stats.add_failed_link()
         log.info("download unsupported for %s: %s", url, exc)
