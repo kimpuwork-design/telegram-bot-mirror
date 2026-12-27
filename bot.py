@@ -1,0 +1,3260 @@
+"""Telegram File / Video Downloader Bot — entry point."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import csv
+import html
+import logging
+import re
+import secrets
+import shutil
+import tempfile
+import threading
+import zipfile
+from pathlib import Path
+
+from aiogram import Bot, Dispatcher, F, Router
+from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.client.telegram import TelegramAPIServer
+from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramAPIError
+from aiogram.types import (
+    BotCommand,
+    BufferedInputFile,
+    CallbackQuery,
+    FSInputFile,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
+
+import config
+import i18n
+from bans import BanStore
+from favourites import FavouriteStore
+from history import Entry, HistoryStore
+from quota import DailyQuota, QuotaOverrides, Usage
+from stats import StatsStore, memory_free
+from userstore import UserStore
+from downloader import (
+    AUDIO_EXT,
+    PLAYLIST_PREVIEW,
+    SUBTITLE_LANGS,
+    Downloader,
+    Progress,
+    Stopped,
+    TooLarge,
+    Unsupported,
+    burn_subtitles,
+    compress_video,
+    fetch_image,
+    filename_from_url,
+    human_bytes,
+    split_video,
+)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
+)
+log = logging.getLogger("bot")
+
+URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+MAX_URL_LEN = 2048
+MAX_VIDEO_SECONDS = 2 * 60 * 60
+CLOUD_MEDIA_DOWNLOAD_LIMIT = 20 * 1024 * 1024
+LOCAL_MEDIA_DOWNLOAD_LIMIT = 2000 * 1024 * 1024
+DEFAULT_COOKIES_FILE = "cookies.txt"
+
+router = Router()
+_pending: dict[str, str] = {}
+_thumbnails: dict[str, str] = {}
+_playlists: dict[str, list[tuple[str, str]]] = {}
+_playlist_totals: dict[str, int] = {}
+_playlist_selected: dict[str, set[int]] = {}
+_jobs: dict[str, threading.Event] = {}
+_slots: DownloadSlots | None = None
+_downloader: Downloader | None = None
+_quota: DailyQuota | None = None
+_users: UserStore | None = None
+_history: HistoryStore | None = None
+_bans: BanStore | None = None
+_favourites: FavouriteStore | None = None
+_quota_overrides: QuotaOverrides | None = None
+_fav_tokens: dict[str, tuple[str, str]] = {}
+_failed_links: dict[int, list[str]] = {}
+_stats: StatsStore | None = None
+_owner_id: int | None = None
+_upload_limit = 49 * 1024 * 1024
+_media_download_limit = CLOUD_MEDIA_DOWNLOAD_LIMIT
+_cookies_path = Path(DEFAULT_COOKIES_FILE)
+_announce_pending: set[int] = set()
+_trim_waiting: dict[tuple[int, int], tuple[str, str]] = {}
+_autodelete_minutes = 0
+_group_auto = False
+_maintenance = False
+
+
+# --------------------------------------------------------------------- helpers
+
+
+def user_lang(user_id: int) -> str:
+    """The language the user picked on their first /start, else the default."""
+    if _users is not None:
+        stored = _users.language(user_id)
+        if stored in i18n.LANGS:
+            return stored
+    return i18n.DEFAULT
+
+
+def language_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="မြန်မာ", callback_data="lang:my"),
+                InlineKeyboardButton(text="English", callback_data="lang:en"),
+            ]
+        ]
+    )
+
+
+QUALITY_CHOICES = (("360p", "360"), ("720p", "720"), ("1080p", "1080"))
+BITRATES = ("128", "192", "320")
+
+
+def bitrate_keyboard(url_key: str, preferred: int | None = None) -> InlineKeyboardMarkup:
+    buttons = []
+    for kbps in BITRATES:
+        label = f"{kbps} kbps"
+        if preferred is not None and int(kbps) == preferred:
+            label = f"✅ {label}"
+        buttons.append(
+            InlineKeyboardButton(text=label, callback_data=f"mb:{kbps}:{url_key}")
+        )
+    return InlineKeyboardMarkup(inline_keyboard=[buttons])
+
+
+def user_quality(user_id: int) -> str:
+    if _users is not None:
+        stored = _users.quality(user_id)
+        if stored in ("360", "720", "1080", "best"):
+            return stored
+    return "best"
+
+
+def user_bitrate(user_id: int) -> int:
+    if _users is not None:
+        stored = _users.bitrate(user_id)
+        if stored is not None:
+            return stored
+    return 192
+
+
+def quality_label(lang: str, code: str) -> str:
+    if code == "best":
+        return i18n.t(lang, "quality_best")
+    return f"{code}p"
+
+
+def settings_text(user_id: int, lang: str) -> str:
+    return i18n.t(
+        lang,
+        "settings_text",
+        quality=quality_label(lang, user_quality(user_id)),
+        bitrate=user_bitrate(user_id),
+    )
+
+
+def settings_keyboard(user_id: int, lang: str) -> InlineKeyboardMarkup:
+    current_quality = user_quality(user_id)
+    current_bitrate = user_bitrate(user_id)
+    quality_row = []
+    for label, code in QUALITY_CHOICES:
+        text = label
+        if code == current_quality:
+            text = f"✅ {label}"
+        quality_row.append(
+            InlineKeyboardButton(text=text, callback_data=f"st:q:{code}")
+        )
+    quality_row.append(
+        InlineKeyboardButton(
+            text=f"✅ {i18n.t(lang, 'quality_best')}"
+            if current_quality == "best"
+            else i18n.t(lang, "quality_best"),
+            callback_data="st:q:best",
+        )
+    )
+    bitrate_row = []
+    for kbps in BITRATES:
+        text = f"{kbps} kbps"
+        if int(kbps) == current_bitrate:
+            text = f"✅ {text}"
+        bitrate_row.append(
+            InlineKeyboardButton(text=text, callback_data=f"st:b:{kbps}")
+        )
+    return InlineKeyboardMarkup(inline_keyboard=[quality_row, bitrate_row])
+
+
+def subtitle_mode_keyboard(
+    subcode: str, url_key: str, lang: str
+) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=i18n.t(lang, "button_subs_file"),
+                    callback_data=f"sb:file:{subcode}:{url_key}",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text=i18n.t(lang, "button_subs_burn"),
+                    callback_data=f"sb:burn:{subcode}:{url_key}",
+                )
+            ],
+        ]
+    )
+
+
+def choice_title(status: Message) -> str:
+    """The heading of the choice message, whether it is text or a photo caption."""
+    if status.text is not None:
+        lines = (status.html_text or "").splitlines()
+        return re.sub(r"<[^>]+>", "", lines[0]).strip() if lines else ""
+    lines = (status.caption or "").splitlines()
+    return lines[0].strip() if lines else ""
+
+
+def job_key(chat_id: int, message_id: int) -> str:
+    return f"{chat_id}:{message_id}"
+
+
+def upload_timeout(size: int) -> int:
+    """Seconds to allow for uploading a file of this size (at least 512 KB/s)."""
+    return max(120, size // (512 * 1024))
+
+
+def help_text(lang: str) -> str:
+    return i18n.t(
+        lang,
+        "help",
+        upload_limit=human_bytes(_upload_limit),
+        media_limit=human_bytes(_media_download_limit),
+    )
+
+
+def stop_keyboard(lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=i18n.t(lang, "stop_button"), callback_data="stop"
+                )
+            ]
+        ]
+    )
+
+
+def keyboard(
+    url_key: str,
+    *,
+    lang: str,
+    video: bool = True,
+    audio: bool = True,
+    qualities: bool = False,
+    subs: list[str] | None = None,
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    if video and qualities:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=label, callback_data=f"dl:video:{code}:none:{url_key}"
+                )
+                for label, code in QUALITY_CHOICES
+            ]
+        )
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=i18n.t(lang, "button_best"),
+                    callback_data=f"dl:video:best:none:{url_key}",
+                )
+            ]
+        )
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=i18n.t(lang, "button_trim"),
+                    callback_data=f"tr:{url_key}",
+                )
+            ]
+        )
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=i18n.t(lang, "button_auto"),
+                    callback_data=f"dl:auto:best:none:{url_key}",
+                )
+            ]
+        )
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=i18n.t(lang, "button_thumbnail"),
+                    callback_data=f"tn:{url_key}",
+                ),
+                InlineKeyboardButton(
+                    text=i18n.t(lang, "button_compress"),
+                    callback_data=f"cp:{url_key}",
+                ),
+            ]
+        )
+    elif video:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=i18n.t(lang, "button_video"),
+                    callback_data=f"dl:video:best:none:{url_key}",
+                )
+            ]
+        )
+    for code in subs or ():
+        if code in SUBTITLE_LANGS:
+            sub_name = i18n.t(lang, f"subtitle_lang_{code}")
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text=i18n.t(lang, "button_subs", lang=sub_name),
+                        callback_data=f"dl:video:best:{code}:{url_key}",
+                    )
+                ]
+            )
+    if audio:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=i18n.t(lang, "button_audio"),
+                    callback_data=f"dl:audio:best:none:{url_key}",
+                )
+            ]
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def remember(url: str, thumbnail: str | None = None) -> str:
+    key = secrets.token_hex(6)
+    _pending[key] = url
+    if thumbnail:
+        _thumbnails[key] = thumbnail
+    while len(_pending) > 500:
+        oldest = next(iter(_pending))
+        _pending.pop(oldest, None)
+        _thumbnails.pop(oldest, None)
+    return key
+
+
+def remember_playlist(
+    items: list[tuple[str, str]], total: int | None = None
+) -> str:
+    key = secrets.token_hex(6)
+    _playlists[key] = items
+    _playlist_totals[key] = total or len(items)
+    while len(_playlists) > 200:
+        oldest = next(iter(_playlists))
+        _playlists.pop(oldest, None)
+        _playlist_totals.pop(oldest, None)
+        _playlist_selected.pop(oldest, None)
+    return key
+
+
+def playlist_page(items: list[tuple[str, str]], page: int) -> list[tuple[str, str]]:
+    start = page * PLAYLIST_PREVIEW
+    return items[start : start + PLAYLIST_PREVIEW]
+
+
+def playlist_page_count(items: list[tuple[str, str]]) -> int:
+    return max(1, (len(items) + PLAYLIST_PREVIEW - 1) // PLAYLIST_PREVIEW)
+
+
+def playlist_page_text(
+    items: list[tuple[str, str]], page: int, total: int, lang: str
+) -> str:
+    pages = playlist_page_count(items)
+    start = page * PLAYLIST_PREVIEW
+    lines = [
+        i18n.t(lang, "playlist_page", total=total, page=page + 1, pages=pages),
+        "",
+    ]
+    for index in range(start, min(start + PLAYLIST_PREVIEW, len(items))):
+        title = re.sub(r"\s+", " ", items[index][0]).strip() or i18n.t(
+            lang, "item_n", n=index + 1
+        )
+        lines.append(f"{index + 1}. {html.escape(title[:70])}")
+    lines += ["", i18n.t(lang, "playlist_pick")]
+    return "\n".join(lines)
+
+
+def playlist_keyboard(
+    playlist_key: str, items: list[tuple[str, str]], lang: str, page: int = 0
+) -> InlineKeyboardMarkup:
+    pages = playlist_page_count(items)
+    start = page * PLAYLIST_PREVIEW
+    shown = playlist_page(items, page)
+    selected = _playlist_selected.get(playlist_key, set())
+    rows: list[list[InlineKeyboardButton]] = []
+    for offset, (title, _) in enumerate(shown):
+        index = start + offset
+        label = re.sub(r"\s+", " ", title).strip()[:40] or i18n.t(
+            lang, "item_n", n=index + 1
+        )
+        if index in selected:
+            label = f"✅ {label}"
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{index + 1}. {label}",
+                    callback_data=f"pl:tog:{playlist_key}:{index}",
+                )
+            ]
+        )
+    if selected:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=i18n.t(lang, "playlist_selected_button", count=len(selected)),
+                    callback_data=f"pl:dl:{playlist_key}:{page}",
+                ),
+                InlineKeyboardButton(
+                    text=i18n.t(lang, "playlist_selected_mp3_button"),
+                    callback_data=f"pl:smp3:{playlist_key}:{page}",
+                ),
+            ]
+        )
+    nav: list[InlineKeyboardButton] = []
+    if page > 0:
+        nav.append(
+            InlineKeyboardButton(
+                text=i18n.t(lang, "playlist_prev"),
+                callback_data=f"pl:page:{playlist_key}:{page - 1}",
+            )
+        )
+    if page + 1 < pages:
+        nav.append(
+            InlineKeyboardButton(
+                text=i18n.t(lang, "playlist_next"),
+                callback_data=f"pl:page:{playlist_key}:{page + 1}",
+            )
+        )
+    if nav:
+        rows.append(nav)
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text=i18n.t(lang, "playlist_all_button", total=len(shown)),
+                callback_data=f"pl:all:{playlist_key}:{page}",
+            )
+        ]
+    )
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text=i18n.t(lang, "playlist_mp3_button"),
+                callback_data=f"pl:mp3:{playlist_key}:{page}",
+            )
+        ]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def playlist_mp3_keyboard(
+    playlist_key: str, page: int, lang: str, preferred: int | None = None
+) -> InlineKeyboardMarkup:
+    buttons = []
+    for kbps in BITRATES:
+        label = f"{kbps} kbps"
+        if preferred is not None and int(kbps) == preferred:
+            label = f"✅ {label}"
+        buttons.append(
+            InlineKeyboardButton(
+                text=label, callback_data=f"pm:{kbps}:{playlist_key}:{page}"
+            )
+        )
+    return InlineKeyboardMarkup(inline_keyboard=[buttons])
+
+
+def playlist_selected_mp3_keyboard(
+    playlist_key: str, lang: str, preferred: int | None = None
+) -> InlineKeyboardMarkup:
+    buttons = []
+    for kbps in BITRATES:
+        label = f"{kbps} kbps"
+        if preferred is not None and int(kbps) == preferred:
+            label = f"✅ {label}"
+        buttons.append(
+            InlineKeyboardButton(
+                text=label, callback_data=f"ps:{kbps}:{playlist_key}"
+            )
+        )
+    return InlineKeyboardMarkup(inline_keyboard=[buttons])
+
+
+def history_keyboard(
+    playlist_key: str, entries: list[Entry], lang: str
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for index, entry in enumerate(entries):
+        label = re.sub(r"\s+", " ", entry.title).strip()[:40] or i18n.t(
+            lang, "item_n", n=index + 1
+        )
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{index + 1}. {label}",
+                    callback_data=f"pl:one:{playlist_key}:{index}",
+                )
+            ]
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def format_duration(seconds: float) -> str:
+    hours, rem = divmod(int(seconds), 3600)
+    minutes, secs = divmod(rem, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    return f"{minutes}:{secs:02d}"
+
+
+def parse_seconds(part: str) -> float | None:
+    piece = part.strip()
+    if not re.fullmatch(r"\d+(?::\d{1,2}){0,2}(?:\.\d+)?", piece):
+        return None
+    total = 0.0
+    for chunk in piece.split(":"):
+        total = total * 60 + float(chunk)
+    return total
+
+
+def parse_time_range(text: str) -> tuple[float, float] | None:
+    """Read a range like '1:20-2:45' or '80-165' (seconds)."""
+    cleaned = text.strip().replace("–", "-").replace("—", "-")
+    cleaned = re.sub(r"\s+to\s+", "-", cleaned, flags=re.IGNORECASE)
+    parts = cleaned.split("-")
+    if len(parts) != 2:
+        return None
+    start = parse_seconds(parts[0])
+    end = parse_seconds(parts[1])
+    if start is None or end is None or end <= start:
+        return None
+    return start, end
+
+
+async def handle_trim(
+    bot: Bot, message: Message, url: str, title: str, text: str, lang: str
+) -> None:
+    """Start downloading only the part of the video the user asked for."""
+    assert _downloader is not None
+    parsed = parse_time_range(text)
+    if parsed is None:
+        await message.reply(i18n.t(lang, "trim_invalid"))
+        return
+    start, end = parsed
+
+    status = await message.reply(i18n.t(lang, "status_checking"))
+    try:
+        info = await _downloader.probe(url)
+    except Unsupported:
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "probe_failed"))
+        return
+    except Exception:
+        log.exception("trim probe error for %s", url)
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "probe_error"))
+        return
+
+    if info.duration and (start >= info.duration or end > info.duration + 1):
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(
+                i18n.t(
+                    lang,
+                    "trim_out_of_range",
+                    duration=format_duration(info.duration),
+                )
+            )
+        return
+
+    user_id = message.from_user.id
+    blocked = quota_exhausted(user_id, lang)
+    if blocked:
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(blocked, reply_markup=None)
+        return
+
+    status_id = await start_progress(bot, status, progress_text(Progress(), lang))
+    asyncio.create_task(
+        _download_flow(
+            bot=bot,
+            chat_id=status.chat.id,
+            status_id=status_id,
+            user_id=user_id,
+            lang=lang,
+            url=url,
+            mode="video",
+            quality="best",
+            subtitle=None,
+            title=title or filename_from_url(url),
+            clip=(start, end),
+        )
+    )
+
+
+async def send_backup(bot: Bot, message: Message, lang: str) -> None:
+    """Send the bot's data files to the owner as one ZIP archive."""
+    stores = (_users, _quota, _stats, _history, _bans)
+    files: list[Path] = []
+    for store in stores:
+        path = getattr(store, "path", None) if store is not None else None
+        if path is not None and Path(path).is_file():
+            files.append(Path(path))
+    if not files:
+        await message.reply(i18n.t(lang, "backup_empty"))
+        return
+
+    workdir = Path(tempfile.mkdtemp(prefix="tgbackup-"))
+    try:
+        archive = workdir / "backup.zip"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
+            for path in files:
+                bundle.write(path, arcname=path.name)
+        await bot.send_document(
+            message.chat.id,
+            FSInputFile(archive, filename="backup.zip"),
+            caption=i18n.t(lang, "backup_caption", count=len(files)),
+        )
+    except (OSError, zipfile.BadZipFile, TelegramAPIError):
+        log.exception("backup failed")
+        await message.reply(i18n.t(lang, "backup_error"))
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def favourite_keyboard(url: str, title: str, lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=i18n.t(lang, "fav_button"),
+                    callback_data=f"fv:{remember_favourite(url, title)}",
+                )
+            ]
+        ]
+    )
+
+
+async def show_favorites(message: Message, lang: str) -> None:
+    user_id = message.from_user.id
+    items = _favourites.list_for(user_id) if _favourites is not None else []
+    if not items:
+        await message.answer(i18n.t(lang, "favorites_empty"))
+        return
+    lines = [i18n.t(lang, "favorites_header")]
+    entries: list[Entry] = []
+    for index, (title, url) in enumerate(items, 1):
+        clean = re.sub(r"\s+", " ", title).strip() or url
+        lines.append(f"{index}. {html.escape(clean[:70])}")
+        entries.append(Entry(url=url, title=title))
+    await message.answer(
+        "\n".join(lines),
+        reply_markup=history_keyboard(remember_playlist(items), entries, lang),
+        disable_web_page_preview=True,
+    )
+
+
+async def show_history(message: Message, lang: str) -> None:
+    user_id = message.from_user.id
+    entries = _history.recent(user_id) if _history is not None else []
+    if not entries:
+        await message.answer(i18n.t(lang, "history_empty"))
+        return
+    lines = [i18n.t(lang, "history_header")]
+    for index, entry in enumerate(entries, 1):
+        title = re.sub(r"\s+", " ", entry.title).strip() or entry.url
+        lines.append(f"{index}. {html.escape(title[:70])}")
+    items = [(entry.title, entry.url) for entry in entries]
+    await message.answer(
+        "\n".join(lines),
+        reply_markup=history_keyboard(remember_playlist(items), entries, lang),
+        disable_web_page_preview=True,
+    )
+
+
+async def export_history(bot: Bot, message: Message, lang: str) -> None:
+    """Send the user's /history records as a CSV file."""
+    user_id = message.from_user.id
+    entries = _history.recent(user_id) if _history is not None else []
+    if not entries:
+        await message.answer(i18n.t(lang, "history_empty"))
+        return
+    workdir = Path(tempfile.mkdtemp(prefix="tgexport-"))
+    try:
+        path = workdir / "history.csv"
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(
+                [
+                    i18n.t(lang, "export_col_no"),
+                    i18n.t(lang, "export_col_title"),
+                    i18n.t(lang, "export_col_url"),
+                ]
+            )
+            for index, entry in enumerate(entries, 1):
+                writer.writerow([index, entry.title, entry.url])
+        await bot.send_document(
+            message.chat.id,
+            FSInputFile(path, filename="history.csv"),
+            caption=i18n.t(lang, "export_caption", count=len(entries)),
+        )
+    except TelegramAPIError:
+        log.exception("sending history CSV failed")
+        await message.reply(i18n.t(lang, "export_error"))
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def quota_text(usage: Usage, lang: str) -> str:
+    return i18n.t(
+        lang,
+        "quota_full",
+        remaining_count=usage.remaining_count,
+        count=usage.count,
+        remaining_mb=f"{usage.remaining_bytes / (1024 * 1024):.1f}",
+        used_mb=f"{usage.bytes_used / (1024 * 1024):.1f}",
+    )
+
+
+def quota_exhausted(user_id: int, lang: str) -> str | None:
+    """Returns the message to show when this user is out of quota today."""
+    assert _quota is not None
+    usage = _quota.usage(user_id)
+    override = (
+        _quota_overrides.get(user_id) if _quota_overrides is not None else None
+    )
+    if override is not None:
+        max_count, max_bytes = override
+        usage = Usage(
+            count=usage.count,
+            bytes_used=usage.bytes_used,
+            remaining_count=max(0, max_count - usage.count),
+            remaining_bytes=max(0, max_bytes - usage.bytes_used),
+        )
+    if usage.allowed:
+        return None
+    return quota_text(usage, lang)
+
+
+def remember_favourite(url: str, title: str) -> str:
+    token = secrets.token_hex(6)
+    _fav_tokens[token] = (url, title)
+    while len(_fav_tokens) > 500:
+        _fav_tokens.pop(next(iter(_fav_tokens)), None)
+    return token
+
+
+def remember_failed(user_id: int, url: str) -> None:
+    items = _failed_links.setdefault(user_id, [])
+    if url in items:
+        items.remove(url)
+    items.append(url)
+    while len(items) > 5:
+        items.pop(0)
+
+
+def admin_panel_text(lang: str) -> str:
+    assert _stats is not None
+    counts = _stats.read()
+    memory = memory_free()
+    memory_text = f"{memory[0]:.0f} MB / {memory[1]:.0f} MB" if memory else "?"
+    return i18n.t(
+        lang,
+        "admin_panel",
+        downloads=counts.downloads,
+        users=counts.users,
+        failed=counts.failed_links,
+        memory=memory_text,
+    )
+
+
+def extract_urls(text: str) -> list[str]:
+    """Every link in the message, in order and without duplicates."""
+    urls: list[str] = []
+    for match in URL_RE.findall(text or ""):
+        url = match.rstrip(".,;:!?)]}>\"'")
+        if len(url) <= MAX_URL_LEN and url not in urls:
+            urls.append(url)
+    return urls
+
+
+def progress_text(progress: Progress, lang: str) -> str:
+    prefix = f"{progress.label}\n" if progress.label else ""
+    if progress.attempt >= 2:
+        prefix += (
+            i18n.t(
+                lang,
+                "retrying",
+                attempt=progress.attempt,
+                total=progress.max_attempts,
+            )
+            + "\n"
+        )
+    if progress.queue > 0:
+        return prefix + i18n.t(lang, "queue_waiting", position=progress.queue)
+    if progress.stage == "downloading":
+        lines = [i18n.t(lang, "progress_downloading")]
+        percent = progress.percent
+        if percent is not None:
+            filled = int(percent // 10)
+            lines.append(f"{percent:.0f}% {'█' * filled}{'░' * (10 - filled)}")
+        parts = [f"{human_bytes(progress.downloaded)} / {human_bytes(progress.total)}"]
+        if progress.speed:
+            parts.append(f"{human_bytes(progress.speed)}/s")
+        if progress.eta:
+            parts.append(i18n.t(lang, "eta_left", eta=progress.eta))
+        lines.append(" • ".join(parts))
+        return prefix + "\n".join(lines)
+    if progress.stage == "converting":
+        return prefix + i18n.t(lang, "progress_converting")
+    if progress.stage == "uploading":
+        return prefix + i18n.t(lang, "progress_uploading")
+    return prefix + i18n.t(lang, "status_checking")
+
+
+async def pump_progress(
+    bot: Bot,
+    chat_id: int,
+    message_id: int,
+    progress: Progress,
+    lang: str,
+    reply_markup: InlineKeyboardMarkup | None = None,
+) -> None:
+    """Keep the status message alive; edit at most every 3 seconds."""
+    last = ""
+    while True:
+        text = progress_text(progress, lang)
+        if text != last:
+            last = text
+            with contextlib.suppress(TelegramAPIError):
+                await bot.edit_message_text(
+                    text=text,
+                    chat_id=chat_id,
+                    message_id=message_id,
+                    reply_markup=reply_markup,
+                )
+        await asyncio.sleep(3)
+
+
+async def keep_uploading(bot: Bot, chat_id: int) -> None:
+    """Tell Telegram the chat is busy while the download runs."""
+    while True:
+        with contextlib.suppress(TelegramAPIError):
+            await bot.send_chat_action(chat_id, "upload_video")
+        await asyncio.sleep(4)
+
+
+class DownloadSlots:
+    """Limits how many downloads run at once and numbers those waiting."""
+
+    def __init__(self, size: int) -> None:
+        self.limit = max(1, size)
+        self._free = self.limit
+        self._waiters: list[asyncio.Future[None]] = []
+
+    def _release(self) -> None:
+        while self._waiters:
+            waiter = self._waiters.pop(0)
+            if not waiter.done():
+                waiter.set_result(None)
+                return
+        self._free += 1
+
+    @contextlib.asynccontextmanager
+    async def hold(self, progress: Progress):
+        if self._free > 0:
+            self._free -= 1
+        else:
+            ticket: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+            self._waiters.append(ticket)
+            try:
+                while True:
+                    progress.queue = self._waiters.index(ticket) + 1
+                    try:
+                        await asyncio.wait_for(asyncio.shield(ticket), 1.0)
+                        break
+                    except asyncio.TimeoutError:
+                        if ticket.done():
+                            break
+            except BaseException:
+                with contextlib.suppress(ValueError):
+                    self._waiters.remove(ticket)
+                if ticket.done() and not ticket.cancelled():
+                    self._release()
+                progress.queue = 0
+                raise
+            with contextlib.suppress(ValueError):
+                self._waiters.remove(ticket)
+            progress.queue = 0
+        try:
+            yield
+        finally:
+            self._release()
+
+
+async def stop_task(task: asyncio.Task) -> None:
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError, Exception):
+        await task
+
+
+async def start_progress(bot: Bot, status: Message, text: str) -> int:
+    """Turn the choice message into an editable progress message; returns its id.
+
+    A photo message has no text to edit, so it is replaced by a new text one.
+    """
+    if status.text is not None:
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(text, reply_markup=None)
+        return status.message_id
+
+    sent = await bot.send_message(status.chat.id, text)
+    with contextlib.suppress(TelegramAPIError):
+        await status.delete()
+    return sent.message_id
+
+
+async def replace_with_text(bot: Bot, message: Message, text: str) -> None:
+    """Show a short notice instead of the choice message (text or photo)."""
+    if message.text is not None:
+        with contextlib.suppress(TelegramAPIError):
+            await message.edit_text(text, reply_markup=None)
+        return
+    with contextlib.suppress(TelegramAPIError):
+        await bot.send_message(message.chat.id, text)
+        await message.delete()
+
+
+def media_from(message: Message) -> tuple[str, int | None, str, str] | None:
+    """(file_id, file_size, file_name, kind) of the media in a message, if any."""
+    if message.video is not None:
+        return (
+            message.video.file_id,
+            message.video.file_size,
+            message.video.file_name or "",
+            "video",
+        )
+    if message.animation is not None:
+        return (
+            message.animation.file_id,
+            message.animation.file_size,
+            message.animation.file_name or "",
+            "animation",
+        )
+    if message.video_note is not None:
+        return (
+            message.video_note.file_id,
+            message.video_note.file_size,
+            "",
+            "video_note",
+        )
+    if message.audio is not None:
+        name = message.audio.file_name or (
+            f"{message.audio.title}.mp3" if message.audio.title else ""
+        )
+        return message.audio.file_id, message.audio.file_size, name, "audio"
+    if message.voice is not None:
+        return message.voice.file_id, message.voice.file_size, "", "voice"
+    if message.document is not None:
+        return (
+            message.document.file_id,
+            message.document.file_size,
+            message.document.file_name or "",
+            "document",
+        )
+    if message.photo:
+        return message.photo[-1].file_id, message.photo[-1].file_size, "", "photo"
+    return None
+
+
+MEDIA_SUFFIX = {
+    "video": ".mp4",
+    "animation": ".mp4",
+    "video_note": ".mp4",
+    "audio": ".mp3",
+    "voice": ".ogg",
+    "photo": ".jpg",
+}
+
+
+def media_filename(file_name: str, kind: str) -> str:
+    """A safe file name with the right suffix for a Telegram media file."""
+    name = Path(file_name).name if file_name else ""
+    suffix = Path(name).suffix or MEDIA_SUFFIX.get(kind, ".bin")
+    stem = Path(name).stem if name else ""
+    safe = re.sub(r"[^\w.\- ]+", "_", stem).strip() or f"{kind}-{secrets.token_hex(3)}"
+    return f"{safe[:80]}{suffix}"
+
+
+async def save_cookies(bot: Bot, request: Message, source: Message, lang: str) -> None:
+    """Store the cookies.txt document sent (or replied to) by the owner."""
+    document = source.document
+    if document is None:
+        await request.reply(i18n.t(lang, "cookies_usage"))
+        return
+    workdir = Path(tempfile.mkdtemp(prefix="tgcookie-"))
+    try:
+        target = workdir / "cookies.txt"
+        await bot.download(document.file_id, destination=str(target), timeout=120)
+        content = target.read_text(encoding="utf-8", errors="replace")
+        if not content.strip():
+            await request.reply(i18n.t(lang, "cookies_empty"))
+            return
+        _cookies_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _cookies_path.with_suffix(_cookies_path.suffix + ".tmp")
+        tmp.write_text(content, encoding="utf-8")
+        tmp.replace(_cookies_path)
+    except (TelegramAPIError, OSError):
+        log.exception("saving cookies failed")
+        await request.reply(i18n.t(lang, "cookies_error"))
+        return
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+    if _downloader is not None:
+        _downloader.set_cookies_file(str(_cookies_path))
+    await request.reply(i18n.t(lang, "cookies_saved"))
+
+
+async def delete_cookies(request: Message, lang: str) -> None:
+    if not _cookies_path.exists():
+        await request.reply(i18n.t(lang, "cookies_none"))
+        return
+    with contextlib.suppress(OSError):
+        _cookies_path.unlink()
+    if _downloader is not None:
+        _downloader.set_cookies_file(None)
+    await request.reply(i18n.t(lang, "cookies_deleted"))
+
+
+def schedule_auto_delete(bot: Bot, chat_id: int, message_id: int, lang: str) -> None:
+    """Delete a delivered file after the owner's delay, if one is set."""
+    minutes = _autodelete_minutes
+    if minutes <= 0:
+        return
+    asyncio.create_task(_auto_delete(bot, chat_id, message_id, lang, minutes))
+
+
+async def _auto_delete(
+    bot: Bot, chat_id: int, message_id: int, lang: str, minutes: int
+) -> None:
+    await asyncio.sleep(minutes * 60)
+    try:
+        await bot.delete_message(chat_id, message_id)
+    except TelegramAPIError:
+        log.info("could not auto-delete message %s in chat %s", message_id, chat_id)
+        return
+    with contextlib.suppress(TelegramAPIError):
+        await bot.send_message(chat_id, i18n.t(lang, "autodelete_notice"))
+
+
+async def start_media_announce(bot: Bot, request: Message, lang: str) -> None:
+    """Broadcast a photo or video sent by the owner to every known user."""
+    user_ids = _stats.user_ids() if _stats is not None else []
+    if not user_ids:
+        await request.reply(i18n.t(lang, "announce_no_users"))
+        return
+    if request.photo:
+        kind, file_id = "photo", request.photo[-1].file_id
+    elif request.video:
+        kind, file_id = "video", request.video.file_id
+    else:
+        await request.reply(i18n.t(lang, "announce_media_usage"))
+        return
+    caption = (request.caption or "").strip()
+    text = re.sub(r"^\s*\S+", "", caption, count=1).strip()
+    status = await request.reply(
+        i18n.t(lang, "announce_progress", done=0, total=len(user_ids))
+    )
+    asyncio.create_task(
+        _announce_media_flow(
+            bot=bot,
+            chat_id=status.chat.id,
+            status_id=status.message_id,
+            user_ids=user_ids,
+            kind=kind,
+            file_id=file_id,
+            caption=text,
+            lang=lang,
+        )
+    )
+
+
+async def start_announce(bot: Bot, request: Message, text: str, lang: str) -> None:
+    """Broadcast the owner's text to everyone who has used the bot."""
+    user_ids = _stats.user_ids() if _stats is not None else []
+    if not user_ids:
+        await request.reply(i18n.t(lang, "announce_no_users"))
+        return
+    status = await request.reply(
+        i18n.t(lang, "announce_progress", done=0, total=len(user_ids))
+    )
+    asyncio.create_task(
+        _announce_flow(
+            bot=bot,
+            chat_id=status.chat.id,
+            status_id=status.message_id,
+            user_ids=user_ids,
+            text=text,
+            lang=lang,
+        )
+    )
+
+
+async def start_media_save(
+    bot: Bot, request: Message, source: Message, lang: str, user_id: int
+) -> None:
+    """Save the media of source (a Telegram video, file or audio) and send it back."""
+    found = media_from(source)
+    if found is None:
+        await request.reply(i18n.t(lang, "media_usage"))
+        return
+    blocked = quota_exhausted(user_id, lang)
+    if blocked:
+        await request.reply(blocked)
+        return
+    file_id, file_size, file_name, kind = found
+    if file_size and file_size > _media_download_limit:
+        await request.reply(
+            i18n.t(lang, "media_too_big", limit=human_bytes(_media_download_limit))
+        )
+        return
+    status = await request.reply(
+        i18n.t(lang, "media_downloading"), reply_markup=stop_keyboard(lang)
+    )
+    asyncio.create_task(
+        _media_flow(
+            bot=bot,
+            chat_id=status.chat.id,
+            status_id=status.message_id,
+            user_id=user_id,
+            lang=lang,
+            file_id=file_id,
+            file_name=file_name,
+            kind=kind,
+        )
+    )
+
+
+# -------------------------------------------------------------------- handlers
+
+
+@router.message(F.text)
+async def on_message(message: Message, bot: Bot) -> None:
+    global _autodelete_minutes, _group_auto, _maintenance
+    text = (message.text or "").strip()
+    if _stats is not None and message.from_user is not None:
+        _stats.see_user(message.from_user.id)
+
+    command = (text.split()[0].split("@")[0].lower() if text else "")
+    if message.from_user is not None and message.from_user.id in _announce_pending:
+        lang = user_lang(message.from_user.id)
+        if not text.startswith("/"):
+            _announce_pending.discard(message.from_user.id)
+            await start_announce(bot, message, text, lang)
+            return
+        if command != "/announce":
+            _announce_pending.discard(message.from_user.id)
+
+    if command == "/keimah":
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id:
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        await message.answer(admin_panel_text(lang))
+        return
+
+    if command == "/language":
+        lang = user_lang(message.from_user.id)
+        await message.answer(
+            i18n.t(lang, "choose_lang"), reply_markup=language_keyboard()
+        )
+        return
+
+    if command == "/history":
+        await show_history(message, user_lang(message.from_user.id))
+        return
+
+    if command == "/favorites":
+        await show_favorites(message, user_lang(message.from_user.id))
+        return
+
+    if command == "/retry":
+        lang = user_lang(message.from_user.id)
+        urls = list(_failed_links.get(message.from_user.id) or [])
+        if not urls:
+            await message.reply(i18n.t(lang, "retry_empty"))
+            return
+        _failed_links.pop(message.from_user.id, None)
+        blocked = quota_exhausted(message.from_user.id, lang)
+        if blocked:
+            await message.reply(blocked)
+            return
+        status = await message.reply(
+            progress_text(
+                Progress(label=i18n.t(lang, "progress_label_initial", total=len(urls))),
+                lang,
+            ),
+            reply_markup=stop_keyboard(lang),
+        )
+        asyncio.create_task(
+            _queue_flow(
+                bot=bot,
+                chat_id=status.chat.id,
+                status_id=status.message_id,
+                user_id=message.from_user.id,
+                lang=lang,
+                urls=urls,
+            )
+        )
+        return
+
+    if command in ("/setquota", "/delquota"):
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id:
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        pieces = text.split()
+        if command == "/setquota":
+            if len(pieces) != 4 or _quota_overrides is None:
+                await message.reply(i18n.t(lang, "quota_override_usage"))
+                return
+            try:
+                target_id = int(pieces[1])
+                count = int(pieces[2])
+                mb = int(pieces[3])
+            except ValueError:
+                await message.reply(i18n.t(lang, "quota_override_usage"))
+                return
+            if target_id <= 0 or count <= 0 or mb <= 0:
+                await message.reply(i18n.t(lang, "quota_override_usage"))
+                return
+            _quota_overrides.set(target_id, count, mb * 1024 * 1024)
+            await message.reply(
+                i18n.t(lang, "quota_override_set", user_id=target_id, count=count, mb=mb)
+            )
+            return
+        if len(pieces) != 2 or _quota_overrides is None:
+            await message.reply(i18n.t(lang, "quota_override_usage"))
+            return
+        try:
+            target_id = int(pieces[1])
+        except ValueError:
+            await message.reply(i18n.t(lang, "quota_override_usage"))
+            return
+        if _quota_overrides.remove(target_id):
+            await message.reply(
+                i18n.t(lang, "quota_override_removed", user_id=target_id)
+            )
+        else:
+            await message.reply(
+                i18n.t(lang, "quota_override_missing", user_id=target_id)
+            )
+        return
+
+    if command == "/export":
+        await export_history(bot, message, user_lang(message.from_user.id))
+        return
+
+    if command == "/settings":
+        lang = user_lang(message.from_user.id)
+        await message.answer(
+            settings_text(message.from_user.id, lang),
+            reply_markup=settings_keyboard(message.from_user.id, lang),
+        )
+        return
+
+    if command == "/backup":
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id:
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        await send_backup(bot, message, lang)
+        return
+
+    if command == "/groupauto":
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id:
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        pieces = text.split(None, 1)
+        raw = pieces[1].strip().lower() if len(pieces) > 1 else ""
+        if raw == "on":
+            _group_auto = True
+        elif raw == "off":
+            _group_auto = False
+        elif raw:
+            await message.reply(i18n.t(lang, "groupauto_usage"))
+            return
+        await message.reply(
+            i18n.t(lang, "groupauto_on" if _group_auto else "groupauto_off_msg")
+        )
+        return
+
+    if command == "/maintenance":
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id:
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        pieces = text.split(None, 1)
+        raw = pieces[1].strip().lower() if len(pieces) > 1 else ""
+        if raw == "on":
+            _maintenance = True
+        elif raw == "off":
+            _maintenance = False
+        elif raw:
+            await message.reply(i18n.t(lang, "maintenance_usage"))
+            return
+        await message.reply(
+            i18n.t(lang, "maintenance_on_msg" if _maintenance else "maintenance_off_msg")
+        )
+        return
+
+    if (
+        message.from_user is not None
+        and not text.startswith("/")
+        and (message.chat.id, message.from_user.id) in _trim_waiting
+    ):
+        trim_url, trim_title = _trim_waiting.pop(
+            (message.chat.id, message.from_user.id)
+        )
+        await handle_trim(
+            bot,
+            message,
+            trim_url,
+            trim_title,
+            text,
+            user_lang(message.from_user.id),
+        )
+        return
+
+    if command == "/save":
+        lang = user_lang(message.from_user.id)
+        target = message.reply_to_message
+        if target is None or media_from(target) is None:
+            await message.reply(i18n.t(lang, "media_usage"))
+            return
+        await start_media_save(bot, message, target, lang, message.from_user.id)
+        return
+
+    if command in ("/setcookies", "/delcookies"):
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id:
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        if command == "/setcookies":
+            target = message.reply_to_message
+            await save_cookies(bot, message, target or message, lang)
+        else:
+            await delete_cookies(message, lang)
+        return
+
+    if command == "/announce":
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id:
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        pieces = text.split(None, 1)
+        payload = pieces[1].strip() if len(pieces) > 1 else ""
+        if not payload:
+            _announce_pending.add(message.from_user.id)
+            await message.answer(i18n.t(lang, "announce_prompt"))
+            return
+        _announce_pending.discard(message.from_user.id)
+        await start_announce(bot, message, payload, lang)
+        return
+
+    if command == "/autodelete":
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id:
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        pieces = text.split(None, 1)
+        raw = pieces[1].strip() if len(pieces) > 1 else ""
+        try:
+            minutes = int(raw)
+        except ValueError:
+            minutes = -1
+        if minutes < 0:
+            await message.reply(
+                i18n.t(lang, "autodelete_usage", minutes=_autodelete_minutes)
+            )
+            return
+        _autodelete_minutes = minutes
+        if minutes == 0:
+            await message.reply(i18n.t(lang, "autodelete_off"))
+        else:
+            await message.reply(i18n.t(lang, "autodelete_on", minutes=minutes))
+        return
+
+    if command in ("/ban", "/unban"):
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id:
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        pieces = text.split(None, 1)
+        raw = pieces[1].strip() if len(pieces) > 1 else ""
+        try:
+            target_id = int(raw)
+        except ValueError:
+            target_id = 0
+        if target_id <= 0 or _bans is None:
+            await message.reply(i18n.t(lang, "ban_usage"))
+            return
+        if command == "/ban":
+            _bans.add(target_id)
+            await message.reply(i18n.t(lang, "ban_done", user_id=target_id))
+        elif _bans.remove(target_id):
+            await message.reply(i18n.t(lang, "unban_done", user_id=target_id))
+        else:
+            await message.reply(i18n.t(lang, "unban_missing", user_id=target_id))
+        return
+
+    if text.startswith(("/start", "/help")):
+        if _users is not None and _users.language(message.from_user.id) is None:
+            await message.answer(
+                i18n.t(i18n.DEFAULT, "choose_lang"), reply_markup=language_keyboard()
+            )
+            return
+        await message.answer(help_text(user_lang(message.from_user.id)))
+        return
+
+    lang = user_lang(message.from_user.id)
+    blocked_urls = extract_urls(text)
+    if blocked_urls and _maintenance:
+        await message.reply(i18n.t(lang, "maintenance_text"))
+        return
+    if (
+        blocked_urls
+        and _bans is not None
+        and message.from_user is not None
+        and _bans.is_banned(message.from_user.id)
+    ):
+        await message.reply(i18n.t(lang, "banned_text"))
+        return
+    urls = blocked_urls
+    if not urls:
+        await message.reply(i18n.t(lang, "need_link"))
+        return
+
+    assert _downloader is not None
+    status = await message.reply(i18n.t(lang, "status_checking"))
+
+    if len(urls) > 1:
+        blocked = quota_exhausted(message.from_user.id, lang)
+        if blocked:
+            with contextlib.suppress(TelegramAPIError):
+                await status.edit_text(blocked)
+            return
+        asyncio.create_task(
+            _queue_flow(
+                bot=bot,
+                chat_id=status.chat.id,
+                status_id=status.message_id,
+                user_id=message.from_user.id,
+                lang=lang,
+                urls=urls,
+            )
+        )
+        return
+
+    url = urls[0]
+    try:
+        info = await _downloader.probe(url)
+    except Unsupported as exc:
+        log.info("probe failed for %s: %s", url, exc)
+        if _stats is not None:
+            _stats.add_failed_link()
+        remember_failed(message.from_user.id, url)
+        await status.edit_text(i18n.t(lang, "probe_failed"))
+        return
+    except Exception:
+        log.exception("probe error for %s", url)
+        if _stats is not None:
+            _stats.add_failed_link()
+        remember_failed(message.from_user.id, url)
+        await status.edit_text(i18n.t(lang, "probe_error"))
+        return
+
+    if info.is_playlist:
+        total = info.playlist_total or len(info.entries)
+        all_items = [(entry.title, entry.url) for entry in info.entries]
+        shown = info.entries[:PLAYLIST_PREVIEW]
+        header = i18n.t(lang, "playlist_count", total=total)
+        if total > len(all_items):
+            header += i18n.t(lang, "playlist_partial", shown=len(all_items))
+        lines = [f"<b>{html.escape(info.title)}</b>", header, ""]
+        for index, entry in enumerate(shown, 1):
+            duration = ""
+            if entry.duration:
+                minutes, seconds = divmod(int(entry.duration), 60)
+                duration = f" ({minutes}:{seconds:02d})"
+            lines.append(f"{index}. {html.escape(entry.title[:70])}{duration}")
+        lines += ["", i18n.t(lang, "playlist_pick")]
+        await status.edit_text(
+            "\n".join(lines),
+            reply_markup=playlist_keyboard(
+                remember_playlist(all_items, total), all_items, lang
+            ),
+            disable_web_page_preview=True,
+        )
+        return
+
+    if info.duration and info.duration > MAX_VIDEO_SECONDS:
+        await status.edit_text(i18n.t(lang, "too_long"))
+        return
+
+    lines = [f"<b>{html.escape(info.title)}</b>"]
+    meta = []
+    if info.uploader:
+        meta.append(html.escape(info.uploader[:60]))
+    if info.duration:
+        minutes, seconds = divmod(int(info.duration), 60)
+        meta.append(f"{minutes}:{seconds:02d}")
+    if info.approx_bytes:
+        meta.append("~" + human_bytes(info.approx_bytes))
+    if meta:
+        lines.append(" • ".join(meta))
+    lines += [
+        "",
+        i18n.t(lang, "limit_line", limit=human_bytes(_upload_limit)),
+        i18n.t(lang, "ask_format"),
+    ]
+
+    name = filename_from_url(url).lower()
+    direct = info.is_direct_file
+    direct_audio = direct and name.endswith(tuple(AUDIO_EXT))
+
+    markup = keyboard(
+        remember(info.webpage_url or url, info.thumbnail),
+        lang=lang,
+        video=not direct or not direct_audio,
+        audio=not direct or direct_audio,
+        qualities=not direct,
+        subs=info.subtitle_langs,
+    )
+    caption = "\n".join(lines)
+
+    thumbnail = info.thumbnail or ""
+    if thumbnail.startswith("http") and len(caption) <= 1024:
+        try:
+            await bot.send_photo(
+                status.chat.id,
+                photo=thumbnail,
+                caption=caption,
+                reply_markup=markup,
+            )
+        except TelegramAPIError:
+            log.info("thumbnail rejected for %s, falling back to text", url)
+        else:
+            with contextlib.suppress(TelegramAPIError):
+                await status.delete()
+            return
+
+    await status.edit_text(
+        caption,
+        reply_markup=markup,
+        disable_web_page_preview=True,
+    )
+
+
+@router.message(
+    F.video | F.animation | F.video_note | F.document | F.audio | F.voice | F.photo
+)
+async def on_media(message: Message, bot: Bot) -> None:
+    """A Telegram video, file or audio: save it and send back a clean copy."""
+    if message.from_user is None:
+        return
+    caption = (message.caption or "").strip()
+    caption_command = caption.split()[0].split("@")[0].lower() if caption else ""
+    if caption_command == "/announce":
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id:
+            await message.reply(i18n.t(lang, "admin_denied"))
+            return
+        _announce_pending.discard(message.from_user.id)
+        await start_media_announce(bot, message, lang)
+        return
+    if caption_command in ("/setcookies", "/delcookies"):
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id:
+            await message.reply(i18n.t(lang, "admin_denied"))
+            return
+        if caption_command == "/setcookies":
+            await save_cookies(bot, message, message, lang)
+        else:
+            await delete_cookies(message, lang)
+        return
+    if (
+        message.chat.type != "private"
+        and caption_command != "/save"
+        and not _group_auto
+    ):
+        return
+    await start_media_save(
+        bot,
+        message,
+        message,
+        user_lang(message.from_user.id),
+        message.from_user.id,
+    )
+
+
+@router.callback_query(F.data.startswith("lang:"))
+async def on_language(callback: CallbackQuery) -> None:
+    assert callback.data is not None and callback.message is not None
+    code = callback.data.split(":", 1)[1]
+    if code not in i18n.LANGS or _users is None:
+        await callback.answer(i18n.t(i18n.DEFAULT, "bad_choice"), show_alert=True)
+        return
+    _users.set_language(callback.from_user.id, code)
+    await callback.answer(i18n.t(code, "lang_saved"))
+    with contextlib.suppress(TelegramAPIError):
+        await callback.message.edit_text(help_text(code))
+
+
+@router.callback_query(F.data.startswith("st:"))
+async def on_settings(callback: CallbackQuery) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    if len(parts) != 3 or _users is None:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+    kind, value = parts[1], parts[2]
+    if kind == "q" and value in ("360", "720", "1080", "best"):
+        _users.set_quality(callback.from_user.id, value)
+    elif kind == "b" and value in BITRATES:
+        _users.set_bitrate(callback.from_user.id, int(value))
+    else:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+    await callback.answer(i18n.t(lang, "settings_saved"))
+    with contextlib.suppress(TelegramAPIError):
+        await callback.message.edit_text(
+            settings_text(callback.from_user.id, lang),
+            reply_markup=settings_keyboard(callback.from_user.id, lang),
+        )
+
+
+@router.callback_query(F.data.startswith("dl:"))
+async def on_choice(callback: CallbackQuery, bot: Bot) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    if len(parts) != 5:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+
+    _, mode, quality, subcode, url_key = parts
+    if mode == "auto":
+        mode = "video"
+        quality = user_quality(callback.from_user.id)
+    if mode not in ("video", "audio") or quality not in ("best", "1080", "720", "360"):
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+    if subcode != "none" and (subcode not in SUBTITLE_LANGS or mode != "video"):
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+    subtitle = None if subcode == "none" else subcode
+
+    url = _pending.get(url_key)
+    if not url:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+
+    blocked = quota_exhausted(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer()
+        await replace_with_text(bot, callback.message, blocked)
+        return
+
+    status = callback.message
+    if mode == "audio":
+        await callback.answer()
+        title = choice_title(status)
+        prompt = "\n\n".join(
+            part
+            for part in (
+                f"<b>{html.escape(title)}</b>" if title else "",
+                i18n.t(lang, "bitrate_prompt"),
+            )
+            if part
+        )
+        markup = bitrate_keyboard(url_key, user_bitrate(callback.from_user.id))
+        if status.text is not None:
+            with contextlib.suppress(TelegramAPIError):
+                await status.edit_text(prompt, reply_markup=markup)
+        else:
+            with contextlib.suppress(TelegramAPIError):
+                await status.edit_caption(caption=prompt, reply_markup=markup)
+        return
+
+    if subtitle is not None:
+        await callback.answer()
+        title = choice_title(status)
+        prompt = "\n\n".join(
+            part
+            for part in (
+                f"<b>{html.escape(title)}</b>" if title else "",
+                i18n.t(lang, "subtitle_prompt"),
+            )
+            if part
+        )
+        markup = subtitle_mode_keyboard(subcode, url_key, lang)
+        if status.text is not None:
+            with contextlib.suppress(TelegramAPIError):
+                await status.edit_text(prompt, reply_markup=markup)
+        else:
+            with contextlib.suppress(TelegramAPIError):
+                await status.edit_caption(caption=prompt, reply_markup=markup)
+        return
+
+    await callback.answer(i18n.t(lang, "started"))
+    title = choice_title(status)
+
+    status_id = await start_progress(bot, status, progress_text(Progress(), lang))
+
+    asyncio.create_task(
+        _download_flow(
+            bot=bot,
+            chat_id=status.chat.id,
+            status_id=status_id,
+            user_id=callback.from_user.id,
+            lang=lang,
+            url=url,
+            mode=mode,
+            quality=quality,
+            subtitle=subtitle,
+            title=title or filename_from_url(url),
+        )
+    )
+
+
+@router.callback_query(F.data.startswith("fv:"))
+async def on_favourite(callback: CallbackQuery) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    token = callback.data.split(":", 1)[1]
+    item = _fav_tokens.get(token)
+    if item is None or _favourites is None:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+    url, title = item
+    _favourites.add(callback.from_user.id, url, title)
+    await callback.answer(i18n.t(lang, "fav_saved"))
+    markup = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=i18n.t(lang, "fav_saved_button"),
+                    callback_data=f"fv:{token}",
+                )
+            ]
+        ]
+    )
+    with contextlib.suppress(TelegramAPIError):
+        await callback.message.edit_reply_markup(reply_markup=markup)
+
+
+@router.callback_query(F.data.startswith("cp:"))
+async def on_compress(callback: CallbackQuery, bot: Bot) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    url_key = callback.data.split(":", 1)[1]
+    url = _pending.get(url_key)
+    if not url:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+
+    blocked = quota_exhausted(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer()
+        await replace_with_text(bot, callback.message, blocked)
+        return
+
+    await callback.answer(i18n.t(lang, "started"))
+    status = callback.message
+    title = choice_title(status)
+    status_id = await start_progress(bot, status, progress_text(Progress(), lang))
+    asyncio.create_task(
+        _download_flow(
+            bot=bot,
+            chat_id=status.chat.id,
+            status_id=status_id,
+            user_id=callback.from_user.id,
+            lang=lang,
+            url=url,
+            mode="video",
+            quality="best",
+            subtitle=None,
+            title=title or filename_from_url(url),
+            compress=True,
+        )
+    )
+
+
+@router.callback_query(F.data.startswith("tn:"))
+async def on_thumbnail(callback: CallbackQuery, bot: Bot) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    url_key = callback.data.split(":", 1)[1]
+    url = _pending.get(url_key)
+    if not url:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+    thumbnail = _thumbnails.get(url_key)
+    if not thumbnail:
+        await callback.answer(i18n.t(lang, "no_thumbnail"), show_alert=True)
+        return
+
+    blocked = quota_exhausted(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer()
+        await replace_with_text(bot, callback.message, blocked)
+        return
+
+    await callback.answer(i18n.t(lang, "started"))
+    try:
+        data = await fetch_image(thumbnail)
+    except Exception:
+        log.info("thumbnail download failed for %s", thumbnail)
+        data = b""
+    if not data:
+        await callback.message.reply(i18n.t(lang, "no_thumbnail"))
+        return
+
+    title = choice_title(callback.message) or filename_from_url(url)
+    caption = i18n.t(lang, "thumbnail_caption", title=html.escape(title[:120]))
+    chat_id = callback.message.chat.id
+    try:
+        sent = await bot.send_photo(
+            chat_id,
+            BufferedInputFile(data, filename="thumbnail.jpg"),
+            caption=caption,
+        )
+    except TelegramAPIError:
+        sent = await bot.send_document(
+            chat_id,
+            BufferedInputFile(data, filename="thumbnail.jpg"),
+            caption=caption,
+        )
+    schedule_auto_delete(bot, chat_id, sent.message_id, lang)
+    if _quota is not None:
+        _quota.add(callback.from_user.id, len(data))
+    if _stats is not None:
+        _stats.add_download()
+
+
+@router.callback_query(F.data.startswith("tr:"))
+async def on_trim(callback: CallbackQuery) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    url_key = callback.data.split(":", 1)[1]
+    url = _pending.get(url_key)
+    if not url:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+
+    await callback.answer()
+    status = callback.message
+    title = choice_title(status)
+    prompt = "\n\n".join(
+        part
+        for part in (
+            f"<b>{html.escape(title)}</b>" if title else "",
+            i18n.t(lang, "trim_prompt"),
+        )
+        if part
+    )
+    _trim_waiting[(status.chat.id, callback.from_user.id)] = (url, title)
+    if status.text is not None:
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(prompt, reply_markup=None)
+    else:
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_caption(caption=prompt, reply_markup=None)
+
+
+@router.callback_query(F.data.startswith("sb:"))
+async def on_subtitle_mode(callback: CallbackQuery, bot: Bot) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    if (
+        len(parts) != 4
+        or parts[1] not in ("file", "burn")
+        or parts[2] not in SUBTITLE_LANGS
+    ):
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+
+    choice, subcode, url_key = parts[1], parts[2], parts[3]
+    url = _pending.get(url_key)
+    if not url:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+
+    blocked = quota_exhausted(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer()
+        await replace_with_text(bot, callback.message, blocked)
+        return
+
+    await callback.answer(i18n.t(lang, "started"))
+    status = callback.message
+    title = choice_title(status)
+    status_id = await start_progress(bot, status, progress_text(Progress(), lang))
+
+    asyncio.create_task(
+        _download_flow(
+            bot=bot,
+            chat_id=status.chat.id,
+            status_id=status_id,
+            user_id=callback.from_user.id,
+            lang=lang,
+            url=url,
+            mode="video",
+            quality="best",
+            subtitle=subcode,
+            title=title or filename_from_url(url),
+            burn=choice == "burn",
+        )
+    )
+
+
+@router.callback_query(F.data == "stop")
+async def on_stop(callback: CallbackQuery) -> None:
+    assert callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    cancel = _jobs.get(job_key(callback.message.chat.id, callback.message.message_id))
+    if cancel is None:
+        await callback.answer(i18n.t(lang, "nothing_to_stop"), show_alert=True)
+        return
+    cancel.set()
+    await callback.answer(i18n.t(lang, "stopping"))
+
+
+@router.callback_query(F.data.startswith("mb:"))
+async def on_bitrate(callback: CallbackQuery, bot: Bot) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    if len(parts) != 3 or parts[1] not in BITRATES:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+
+    bitrate = int(parts[1])
+    url_key = parts[2]
+    url = _pending.get(url_key)
+    if not url:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+
+    blocked = quota_exhausted(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer()
+        await replace_with_text(bot, callback.message, blocked)
+        return
+
+    await callback.answer(i18n.t(lang, "started"))
+    status = callback.message
+    title = choice_title(status)
+
+    status_id = await start_progress(bot, status, progress_text(Progress(), lang))
+
+    asyncio.create_task(
+        _download_flow(
+            bot=bot,
+            chat_id=status.chat.id,
+            status_id=status_id,
+            user_id=callback.from_user.id,
+            lang=lang,
+            url=url,
+            mode="audio",
+            quality="best",
+            subtitle=None,
+            title=title or filename_from_url(url),
+            bitrate=bitrate,
+        )
+    )
+
+
+@router.callback_query(F.data.startswith("pl:"))
+async def on_playlist(callback: CallbackQuery, bot: Bot) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    if len(parts) not in (3, 4):
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+
+    action, playlist_key = parts[1], parts[2]
+    items = _playlists.get(playlist_key)
+    if not items:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+
+    status = callback.message
+
+    if action == "page":
+        try:
+            page = int(parts[3]) if len(parts) > 3 else -1
+        except ValueError:
+            page = -1
+        if not 0 <= page < playlist_page_count(items):
+            await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+            return
+        await callback.answer()
+        total = _playlist_totals.get(playlist_key, len(items))
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(
+                playlist_page_text(items, page, total, lang),
+                reply_markup=playlist_keyboard(playlist_key, items, lang, page),
+                disable_web_page_preview=True,
+            )
+        return
+
+    if action == "tog":
+        try:
+            index = int(parts[3]) if len(parts) > 3 else -1
+        except ValueError:
+            index = -1
+        if not 0 <= index < len(items):
+            await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+            return
+        chosen = _playlist_selected.setdefault(playlist_key, set())
+        if index in chosen:
+            chosen.discard(index)
+        else:
+            chosen.add(index)
+        await callback.answer()
+        page = index // PLAYLIST_PREVIEW
+        total = _playlist_totals.get(playlist_key, len(items))
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(
+                playlist_page_text(items, page, total, lang),
+                reply_markup=playlist_keyboard(playlist_key, items, lang, page),
+                disable_web_page_preview=True,
+            )
+        return
+
+    if action == "dl":
+        chosen = sorted(_playlist_selected.get(playlist_key, set()))
+        if not chosen:
+            await callback.answer(i18n.t(lang, "nothing_selected"), show_alert=True)
+            return
+        page = 0
+        if len(parts) == 4:
+            try:
+                page = max(0, int(parts[3]))
+            except ValueError:
+                page = 0
+        selected_items = [items[index] for index in chosen if 0 <= index < len(items)]
+        if not selected_items:
+            await callback.answer(i18n.t(lang, "nothing_selected"), show_alert=True)
+            return
+        blocked = quota_exhausted(callback.from_user.id, lang)
+        if blocked:
+            await callback.answer()
+            with contextlib.suppress(TelegramAPIError):
+                await status.edit_text(blocked, reply_markup=None)
+            return
+        _playlist_selected.pop(playlist_key, None)
+        await callback.answer(i18n.t(lang, "started"))
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(
+                progress_text(
+                    Progress(
+                        label=i18n.t(
+                            lang,
+                            "progress_label_initial",
+                            total=len(selected_items),
+                        )
+                    ),
+                    lang,
+                ),
+                reply_markup=None,
+            )
+        asyncio.create_task(
+            _playlist_flow(
+                bot=bot,
+                chat_id=status.chat.id,
+                status_id=status.message_id,
+                user_id=callback.from_user.id,
+                lang=lang,
+                items=selected_items,
+            )
+        )
+        return
+
+    if action == "smp3":
+        if not _playlist_selected.get(playlist_key):
+            await callback.answer(i18n.t(lang, "nothing_selected"), show_alert=True)
+            return
+        await callback.answer()
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(
+                i18n.t(lang, "bitrate_prompt"),
+                reply_markup=playlist_selected_mp3_keyboard(
+                    playlist_key, lang, user_bitrate(callback.from_user.id)
+                ),
+            )
+        return
+
+    if action == "mp3":
+        try:
+            page = int(parts[3]) if len(parts) > 3 else -1
+        except ValueError:
+            page = -1
+        if not 0 <= page < playlist_page_count(items):
+            await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+            return
+        await callback.answer()
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(
+                i18n.t(lang, "bitrate_prompt"),
+                reply_markup=playlist_mp3_keyboard(
+                    playlist_key, page, lang, user_bitrate(callback.from_user.id)
+                ),
+            )
+        return
+
+    blocked = quota_exhausted(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer()
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(blocked, reply_markup=None)
+        return
+
+    if action == "one" and len(parts) == 4:
+        try:
+            index = int(parts[3])
+        except ValueError:
+            index = -1
+        if not 0 <= index < len(items):
+            await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+            return
+        title, url = items[index]
+        await callback.answer(i18n.t(lang, "started"))
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(progress_text(Progress(), lang), reply_markup=None)
+        asyncio.create_task(
+            _download_flow(
+                bot=bot,
+                chat_id=status.chat.id,
+                status_id=status.message_id,
+                user_id=callback.from_user.id,
+                lang=lang,
+                url=url,
+                mode="video",
+                quality="best",
+                subtitle=None,
+                title=title,
+            )
+        )
+        return
+
+    if action == "all" and len(parts) in (3, 4):
+        page = 0
+        if len(parts) == 4:
+            try:
+                page = max(0, int(parts[3]))
+            except ValueError:
+                page = 0
+        page_items = playlist_page(items, page) or list(items)
+        await callback.answer(i18n.t(lang, "started"))
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(
+                progress_text(
+                    Progress(
+                        label=i18n.t(
+                            lang, "progress_label_initial", total=len(page_items)
+                        )
+                    ),
+                    lang,
+                ),
+                reply_markup=None,
+            )
+        asyncio.create_task(
+            _playlist_flow(
+                bot=bot,
+                chat_id=status.chat.id,
+                status_id=status.message_id,
+                user_id=callback.from_user.id,
+                lang=lang,
+                items=list(page_items),
+            )
+        )
+        return
+
+    await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+
+
+@router.callback_query(F.data.startswith("ps:"))
+async def on_playlist_selected_mp3(callback: CallbackQuery, bot: Bot) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    if len(parts) != 3 or parts[1] not in BITRATES:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+
+    bitrate = int(parts[1])
+    playlist_key = parts[2]
+    items = _playlists.get(playlist_key)
+    if not items:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+    chosen = sorted(_playlist_selected.get(playlist_key, set()))
+    selected_items = [items[index] for index in chosen if 0 <= index < len(items)]
+    if not selected_items:
+        await callback.answer(i18n.t(lang, "nothing_selected"), show_alert=True)
+        return
+
+    status = callback.message
+    blocked = quota_exhausted(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer()
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(blocked, reply_markup=None)
+        return
+
+    _playlist_selected.pop(playlist_key, None)
+    await callback.answer(i18n.t(lang, "started"))
+    with contextlib.suppress(TelegramAPIError):
+        await status.edit_text(
+            progress_text(
+                Progress(
+                    label=i18n.t(
+                        lang, "progress_label_initial", total=len(selected_items)
+                    )
+                ),
+                lang,
+            ),
+            reply_markup=None,
+        )
+    asyncio.create_task(
+        _playlist_flow(
+            bot=bot,
+            chat_id=status.chat.id,
+            status_id=status.message_id,
+            user_id=callback.from_user.id,
+            lang=lang,
+            items=selected_items,
+            mode="audio",
+            bitrate=bitrate,
+        )
+    )
+
+
+@router.callback_query(F.data.startswith("pm:"))
+async def on_playlist_mp3(callback: CallbackQuery, bot: Bot) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    if len(parts) != 4 or parts[1] not in BITRATES:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+
+    bitrate = int(parts[1])
+    playlist_key = parts[2]
+    items = _playlists.get(playlist_key)
+    if not items:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+    try:
+        page = max(0, int(parts[3]))
+    except ValueError:
+        page = 0
+    page_items = playlist_page(items, page) or list(items)
+
+    status = callback.message
+    blocked = quota_exhausted(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer()
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(blocked, reply_markup=None)
+        return
+
+    await callback.answer(i18n.t(lang, "started"))
+    with contextlib.suppress(TelegramAPIError):
+        await status.edit_text(
+            progress_text(
+                Progress(
+                    label=i18n.t(lang, "progress_label_initial", total=len(page_items))
+                ),
+                lang,
+            ),
+            reply_markup=None,
+        )
+    asyncio.create_task(
+        _playlist_flow(
+            bot=bot,
+            chat_id=status.chat.id,
+            status_id=status.message_id,
+            user_id=callback.from_user.id,
+            lang=lang,
+            items=list(page_items),
+            mode="audio",
+            bitrate=bitrate,
+        )
+    )
+
+
+async def _send_one(
+    bot: Bot,
+    chat_id: int,
+    lang: str,
+    url: str,
+    mode: str,
+    workdir: Path,
+    progress: Progress,
+    quality: str,
+    subtitle: str | None,
+    title: str,
+    bitrate: int = 192,
+    stop: threading.Event | None = None,
+    burn: bool = False,
+    clip: tuple[float, float] | None = None,
+    compress: bool = False,
+    info: dict | None = None,
+) -> tuple[int, str]:
+    """Download one item and send it to the chat.
+
+    Returns (bytes, subtitle state): "burned", "sent", "missing" or "".
+    """
+    assert _downloader is not None
+    result = await _downloader.fetch(
+        url, mode, workdir, progress, quality, subtitle, bitrate, stop, clip
+    )
+    if stop is not None and stop.is_set():
+        raise Stopped("stopped by user")
+    path = result.media
+    burned = False
+
+    if burn and subtitle and result.subtitles and mode != "audio":
+        path = await asyncio.to_thread(
+            burn_subtitles, path, result.subtitles[0], workdir, progress, stop
+        )
+        if stop is not None and stop.is_set():
+            raise Stopped("stopped by user")
+        burned = True
+
+    if compress and mode != "audio" and path.suffix.lower() not in AUDIO_EXT:
+        original_size = path.stat().st_size
+        progress.stage = "converting"
+        path = await asyncio.to_thread(compress_video, path, workdir, stop)
+        if info is not None:
+            info["original_size"] = original_size
+        if stop is not None and stop.is_set():
+            raise Stopped("stopped by user")
+
+    progress.stage = "uploading"
+    progress.attempt = 0
+    size = path.stat().st_size
+    log.info("uploading %s (%s) to chat %s", path.name, human_bytes(size), chat_id)
+
+    suffix = path.suffix.lower()
+    caption = f"<b>{html.escape(title[:120])}</b>"
+    file = FSInputFile(path, filename=path.name)
+    timeout = upload_timeout(size)
+    fav_markup = favourite_keyboard(url, title, lang)
+
+    if suffix in AUDIO_EXT:
+        sent = await bot.send_audio(
+            chat_id,
+            file,
+            caption=caption,
+            title=path.stem[:64],
+            request_timeout=timeout,
+            reply_markup=fav_markup,
+        )
+    elif suffix == ".mp4":
+        sent = await bot.send_video(
+            chat_id,
+            file,
+            caption=caption,
+            supports_streaming=True,
+            request_timeout=timeout,
+            reply_markup=fav_markup,
+        )
+    else:
+        sent = await bot.send_document(
+            chat_id,
+            file,
+            caption=caption,
+            request_timeout=timeout,
+            reply_markup=fav_markup,
+        )
+    schedule_auto_delete(bot, chat_id, sent.message_id, lang)
+
+    if result.subtitles and subtitle in SUBTITLE_LANGS and not burned:
+        sub_caption = i18n.t(
+            lang,
+            "caption_subs",
+            lang=i18n.t(lang, f"subtitle_lang_{subtitle}"),
+        )
+        for sub in result.subtitles:
+            sub_sent = await bot.send_document(
+                chat_id, FSInputFile(sub, filename=sub.name), caption=sub_caption
+            )
+            schedule_auto_delete(bot, chat_id, sub_sent.message_id, lang)
+
+    if not subtitle:
+        return size, ""
+    if burned:
+        return size, "burned"
+    return size, "sent" if result.subtitles else "missing"
+
+
+RETRY_ATTEMPTS = 3
+RETRY_DELAY_SECONDS = 3
+SPLIT_PART_BYTES = 20 * 1024 * 1024
+
+
+async def _split_video_flow(
+    bot: Bot,
+    chat_id: int,
+    lang: str,
+    url: str,
+    workdir: Path,
+    progress: Progress,
+    title: str,
+    clip: tuple[float, float] | None,
+    stop: threading.Event | None,
+) -> tuple[int, int]:
+    """Download the smallest video, cut it into parts and send every part."""
+    assert _downloader is not None
+    progress.stage = "starting"
+    progress.downloaded = 0
+    progress.total = None
+    progress.speed = None
+    progress.eta = None
+    progress.attempt = 0
+    progress.label = ""
+
+    result = await _downloader.fetch(
+        url, "video", workdir, progress, "best", None, 192, stop, clip, True
+    )
+    if stop is not None and stop.is_set():
+        raise Stopped("stopped by user")
+
+    progress.stage = "converting"
+    part_bytes = min(SPLIT_PART_BYTES, max(1024 * 1024, _upload_limit // 2))
+    parts = await asyncio.to_thread(
+        split_video, result.media, workdir, part_bytes, stop
+    )
+    total = len(parts)
+    sent_bytes = 0
+
+    for index, part in enumerate(parts, 1):
+        if stop is not None and stop.is_set():
+            raise Stopped("stopped by user")
+        progress.label = i18n.t(lang, "part_progress", index=index, total=total)
+        progress.stage = "uploading"
+        size = part.stat().st_size
+        caption = (
+            f"<b>{html.escape(title[:100])}</b>\n"
+            + i18n.t(lang, "part_caption", index=index, total=total)
+        )
+        sent = await bot.send_video(
+            chat_id,
+            FSInputFile(part, filename=part.name),
+            caption=caption,
+            supports_streaming=True,
+            request_timeout=upload_timeout(size),
+        )
+        schedule_auto_delete(bot, chat_id, sent.message_id, lang)
+        sent_bytes += size
+
+    return sent_bytes, total
+
+
+async def _send_one_retrying(
+    bot: Bot,
+    chat_id: int,
+    lang: str,
+    url: str,
+    mode: str,
+    workdir: Path,
+    progress: Progress,
+    quality: str,
+    subtitle: str | None,
+    title: str,
+    bitrate: int = 192,
+    stop: threading.Event | None = None,
+    burn: bool = False,
+    clip: tuple[float, float] | None = None,
+    compress: bool = False,
+    info: dict | None = None,
+) -> tuple[int, str]:
+    """Run _send_one again up to two more times when it hits an error."""
+    last_error: Exception | None = None
+    for attempt in range(1, RETRY_ATTEMPTS + 1):
+        if stop is not None and stop.is_set():
+            raise Stopped("stopped by user")
+        progress.attempt = attempt
+        progress.max_attempts = RETRY_ATTEMPTS
+        try:
+            return await _send_one(
+                bot,
+                chat_id,
+                lang,
+                url,
+                mode,
+                workdir,
+                progress,
+                quality,
+                subtitle,
+                title,
+                bitrate,
+                stop,
+                burn,
+                clip,
+                compress,
+                info,
+            )
+        except (Stopped, TooLarge):
+            raise
+        except Exception as exc:
+            last_error = exc
+            log.info(
+                "attempt %d/%d failed for %s: %s", attempt, RETRY_ATTEMPTS, url, exc
+            )
+            if attempt >= RETRY_ATTEMPTS:
+                break
+            progress.stage = "starting"
+            progress.downloaded = 0
+            progress.total = None
+            progress.speed = None
+            progress.eta = None
+            progress.queue = 0
+            await asyncio.sleep(RETRY_DELAY_SECONDS)
+    assert last_error is not None
+    raise last_error
+
+
+async def _download_flow(
+    bot: Bot,
+    chat_id: int,
+    status_id: int,
+    user_id: int,
+    lang: str,
+    url: str,
+    mode: str,
+    quality: str,
+    subtitle: str | None,
+    title: str,
+    bitrate: int = 192,
+    burn: bool = False,
+    clip: tuple[float, float] | None = None,
+    compress: bool = False,
+) -> None:
+    assert _slots is not None
+    progress = Progress()
+    cancel = threading.Event()
+    key = job_key(chat_id, status_id)
+    _jobs[key] = cancel
+    workdir = Path(tempfile.mkdtemp(prefix="tgdl-"))
+    pumper = asyncio.create_task(
+        pump_progress(bot, chat_id, status_id, progress, lang, stop_keyboard(lang))
+    )
+    typer = asyncio.create_task(keep_uploading(bot, chat_id))
+    final_text = ""
+    info: dict = {}
+
+    try:
+        split_parts = 0
+        async with _slots.hold(progress):
+            try:
+                size, subs_state = await _send_one_retrying(
+                    bot,
+                    chat_id,
+                    lang,
+                    url,
+                    mode,
+                    workdir,
+                    progress,
+                    quality,
+                    subtitle,
+                    title,
+                    bitrate,
+                    cancel,
+                    burn,
+                    clip,
+                    compress,
+                    info,
+                )
+            except TooLarge:
+                if mode != "video":
+                    raise
+                size, split_parts = await _split_video_flow(
+                    bot=bot,
+                    chat_id=chat_id,
+                    lang=lang,
+                    url=url,
+                    workdir=workdir,
+                    progress=progress,
+                    title=title,
+                    clip=clip,
+                    stop=cancel,
+                )
+                subs_state = ""
+
+        if _quota is not None:
+            _quota.add(user_id, size)
+        if _stats is not None:
+            _stats.add_download()
+        if _history is not None:
+            _history.add(user_id, url, title)
+
+        if compress and info.get("original_size"):
+            final_text = i18n.t(
+                lang,
+                "done_compressed",
+                original=human_bytes(info["original_size"]),
+                size=human_bytes(size),
+            )
+        elif split_parts:
+            final_text = i18n.t(
+                lang, "done_split", size=human_bytes(size), parts=split_parts
+            )
+        else:
+            final_text = i18n.t(lang, "done", size=human_bytes(size))
+        if mode == "audio":
+            final_text += "\n" + i18n.t(lang, "bitrate_used", bitrate=bitrate)
+        if subtitle:
+            subs_key = {
+                "burned": "subs_burned",
+                "sent": "subs_sent",
+                "missing": "subs_missing",
+            }.get(subs_state)
+            if subs_key:
+                final_text += "\n" + i18n.t(lang, subs_key)
+
+    except Stopped:
+        final_text = i18n.t(lang, "stopped_text")
+    except TooLarge as exc:
+        remember_failed(user_id, url)
+        final_text = i18n.t(
+            lang,
+            "too_large",
+            best=human_bytes(exc.best_bytes),
+            limit=human_bytes(exc.limit_bytes),
+        )
+    except Unsupported as exc:
+        remember_failed(user_id, url)
+        final_text = i18n.t(lang, "unsupported")
+        if _stats is not None:
+            _stats.add_failed_link()
+        log.info("download unsupported for %s: %s", url, exc)
+    except Exception:
+        remember_failed(user_id, url)
+        log.exception("download failed for %s", url)
+        if _stats is not None:
+            _stats.add_failed_link()
+        final_text = i18n.t(lang, "error_generic")
+    finally:
+        _jobs.pop(key, None)
+        await stop_task(pumper)
+        await stop_task(typer)
+        shutil.rmtree(workdir, ignore_errors=True)
+        if final_text:
+            with contextlib.suppress(TelegramAPIError):
+                await bot.edit_message_text(
+                    text=final_text, chat_id=chat_id, message_id=status_id
+                )
+
+
+async def _playlist_flow(
+    bot: Bot,
+    chat_id: int,
+    status_id: int,
+    user_id: int,
+    lang: str,
+    items: list[tuple[str, str]],
+    mode: str = "video",
+    bitrate: int = 192,
+) -> None:
+    assert _slots is not None
+    progress = Progress()
+    cancel = threading.Event()
+    key = job_key(chat_id, status_id)
+    _jobs[key] = cancel
+    pumper = asyncio.create_task(
+        pump_progress(bot, chat_id, status_id, progress, lang, stop_keyboard(lang))
+    )
+    typer = asyncio.create_task(keep_uploading(bot, chat_id))
+    final_text = ""
+    done = 0
+    failures: list[str] = []
+    total = len(items)
+    stopped_by_quota: str | None = None
+    stopped_by_button = False
+
+    try:
+        for index, (title, url) in enumerate(items, 1):
+            if cancel.is_set():
+                stopped_by_button = True
+                break
+
+            stopped_by_quota = quota_exhausted(user_id, lang)
+            if stopped_by_quota:
+                break
+
+            clean = re.sub(r"<[^>]+>", "", title).strip() or i18n.t(
+                lang, "item_n", n=index
+            )
+            short = html.escape(clean[:60])
+            progress.stage = "starting"
+            progress.downloaded = 0
+            progress.total = None
+            progress.speed = None
+            progress.eta = None
+            progress.label = i18n.t(
+                lang, "progress_label", index=index, total=total, title=short
+            )
+
+            workdir = Path(tempfile.mkdtemp(prefix="tgpl-"))
+            try:
+                async with _slots.hold(progress):
+                    size, _ = await _send_one_retrying(
+                        bot,
+                        chat_id,
+                        lang,
+                        url,
+                        mode,
+                        workdir,
+                        progress,
+                        "best",
+                        None,
+                        title,
+                        bitrate=bitrate,
+                        stop=cancel,
+                    )
+                if _quota is not None:
+                    _quota.add(user_id, size)
+                if _stats is not None:
+                    _stats.add_download()
+                if _history is not None:
+                    _history.add(user_id, url, title)
+                done += 1
+            except Stopped:
+                stopped_by_button = True
+                break
+            except TooLarge:
+                failures.append(i18n.t(lang, "fail_too_large", n=index, title=short))
+            except Unsupported as exc:
+                log.info("playlist item unsupported %s: %s", url, exc)
+                if _stats is not None:
+                    _stats.add_failed_link()
+                failures.append(i18n.t(lang, "fail_unsupported", n=index, title=short))
+            except Exception:
+                log.exception("playlist item failed: %s", url)
+                if _stats is not None:
+                    _stats.add_failed_link()
+                failures.append(i18n.t(lang, "fail_error", n=index, title=short))
+            finally:
+                shutil.rmtree(workdir, ignore_errors=True)
+
+        if stopped_by_button:
+            final_text = i18n.t(lang, "stopped_text")
+        else:
+            header = i18n.t(
+                lang,
+                "playlist_stopped" if stopped_by_quota else "playlist_done",
+                done=done,
+                total=total,
+            )
+            lines = [header]
+            if failures:
+                lines += ["", i18n.t(lang, "playlist_failures")] + failures
+            if stopped_by_quota:
+                lines += ["", stopped_by_quota]
+            final_text = "\n".join(lines)
+    finally:
+        _jobs.pop(key, None)
+        await stop_task(pumper)
+        await stop_task(typer)
+        if final_text:
+            with contextlib.suppress(TelegramAPIError):
+                await bot.edit_message_text(
+                    text=final_text, chat_id=chat_id, message_id=status_id
+                )
+
+
+async def _queue_flow(
+    bot: Bot,
+    chat_id: int,
+    status_id: int,
+    user_id: int,
+    lang: str,
+    urls: list[str],
+) -> None:
+    """Download every link of one message in order, in a single status message."""
+    assert _slots is not None and _downloader is not None
+    progress = Progress()
+    cancel = threading.Event()
+    key = job_key(chat_id, status_id)
+    _jobs[key] = cancel
+    pumper = asyncio.create_task(
+        pump_progress(bot, chat_id, status_id, progress, lang, stop_keyboard(lang))
+    )
+    typer = asyncio.create_task(keep_uploading(bot, chat_id))
+    final_text = ""
+    done = 0
+    sent: list[str] = []
+    failed: list[str] = []
+    total = len(urls)
+    stopped_by_quota: str | None = None
+    stopped_by_button = False
+
+    def reset_progress(label: str) -> None:
+        progress.stage = "starting"
+        progress.downloaded = 0
+        progress.total = None
+        progress.speed = None
+        progress.eta = None
+        progress.label = label
+
+    try:
+        for index, url in enumerate(urls, 1):
+            if cancel.is_set():
+                stopped_by_button = True
+                break
+
+            stopped_by_quota = quota_exhausted(user_id, lang)
+            if stopped_by_quota:
+                break
+
+            short_url = url if len(url) <= 60 else url[:57] + "…"
+            shown_url = html.escape(short_url)
+            reset_progress(
+                i18n.t(
+                    lang, "progress_label", index=index, total=total, title=shown_url
+                )
+            )
+
+            try:
+                info = await _downloader.probe(url)
+            except Unsupported as exc:
+                log.info("queue item unsupported %s: %s", url, exc)
+                if _stats is not None:
+                    _stats.add_failed_link()
+                remember_failed(user_id, url)
+                failed.append(
+                    i18n.t(lang, "fail_unsupported", n=index, title=shown_url)
+                )
+                continue
+            except Exception:
+                log.exception("queue item probe failed: %s", url)
+                if _stats is not None:
+                    _stats.add_failed_link()
+                remember_failed(user_id, url)
+                failed.append(i18n.t(lang, "fail_error", n=index, title=shown_url))
+                continue
+
+            if info.is_playlist:
+                remember_failed(user_id, url)
+                failed.append(
+                    i18n.t(lang, "fail_unsupported", n=index, title=shown_url)
+                )
+                continue
+
+            if info.duration and info.duration > MAX_VIDEO_SECONDS:
+                remember_failed(user_id, url)
+                failed.append(
+                    i18n.t(
+                        lang,
+                        "fail_too_long",
+                        n=index,
+                        title=html.escape(info.title[:60]),
+                    )
+                )
+                continue
+
+            short_title = html.escape(info.title[:60])
+            reset_progress(
+                i18n.t(
+                    lang, "progress_label", index=index, total=total, title=short_title
+                )
+            )
+
+            workdir = Path(tempfile.mkdtemp(prefix="tgq-"))
+            try:
+                async with _slots.hold(progress):
+                    size, _ = await _send_one(
+                        bot,
+                        chat_id,
+                        lang,
+                        url,
+                        "video",
+                        workdir,
+                        progress,
+                        "best",
+                        None,
+                        info.title,
+                        stop=cancel,
+                    )
+                if _quota is not None:
+                    _quota.add(user_id, size)
+                if _stats is not None:
+                    _stats.add_download()
+                if _history is not None:
+                    _history.add(user_id, url, info.title)
+                done += 1
+                sent.append(f"{index}. {short_title}")
+            except Stopped:
+                stopped_by_button = True
+                break
+            except TooLarge:
+                remember_failed(user_id, url)
+                failed.append(i18n.t(lang, "fail_too_large", n=index, title=short_title))
+            except Unsupported as exc:
+                log.info("queue item unsupported %s: %s", url, exc)
+                if _stats is not None:
+                    _stats.add_failed_link()
+                remember_failed(user_id, url)
+                failed.append(
+                    i18n.t(lang, "fail_unsupported", n=index, title=short_title)
+                )
+            except Exception:
+                log.exception("queue item failed: %s", url)
+                if _stats is not None:
+                    _stats.add_failed_link()
+                remember_failed(user_id, url)
+                failed.append(i18n.t(lang, "fail_error", n=index, title=short_title))
+            finally:
+                shutil.rmtree(workdir, ignore_errors=True)
+
+        if stopped_by_button:
+            final_text = i18n.t(lang, "stopped_text")
+        else:
+            header = i18n.t(
+                lang,
+                "queue_stopped" if stopped_by_quota else "queue_done",
+                done=done,
+                total=total,
+            )
+            lines = [header]
+            if sent:
+                lines += ["", i18n.t(lang, "queue_sent_header")] + sent
+            if failed:
+                lines += ["", i18n.t(lang, "queue_failed_header")] + failed
+            if stopped_by_quota:
+                lines += ["", stopped_by_quota]
+            final_text = "\n".join(lines)
+    finally:
+        _jobs.pop(key, None)
+        await stop_task(pumper)
+        await stop_task(typer)
+        if final_text:
+            with contextlib.suppress(TelegramAPIError):
+                await bot.edit_message_text(
+                    text=final_text, chat_id=chat_id, message_id=status_id
+                )
+
+
+async def _media_flow(
+    bot: Bot,
+    chat_id: int,
+    status_id: int,
+    user_id: int,
+    lang: str,
+    file_id: str,
+    file_name: str,
+    kind: str,
+) -> None:
+    """Download a Telegram media file and send it back as a fresh copy."""
+    assert _slots is not None
+    progress = Progress()
+    cancel = threading.Event()
+    key = job_key(chat_id, status_id)
+    _jobs[key] = cancel
+    workdir = Path(tempfile.mkdtemp(prefix="tgmedia-"))
+    pumper = asyncio.create_task(
+        pump_progress(bot, chat_id, status_id, progress, lang, stop_keyboard(lang))
+    )
+    final_text = ""
+
+    try:
+        async with _slots.hold(progress):
+            path = workdir / media_filename(file_name, kind)
+            remote = await bot.get_file(file_id)
+            if not remote.file_path:
+                raise RuntimeError("Telegram returned no file path")
+            progress.stage = "downloading"
+            progress.total = remote.file_size
+            url = bot.session.api.file_url(bot.token, remote.file_path)
+            stream = bot.session.stream_content(
+                url=url,
+                timeout=7200,
+                chunk_size=512 * 1024,
+                raise_for_status=True,
+            )
+            try:
+                with path.open("wb") as handle:
+                    async for chunk in stream:
+                        if cancel.is_set():
+                            raise Stopped("stopped by user")
+                        handle.write(chunk)
+                        progress.downloaded += len(chunk)
+            finally:
+                await stream.aclose()
+            if cancel.is_set():
+                raise Stopped("stopped by user")
+            if not path.exists() or path.stat().st_size == 0:
+                raise RuntimeError("downloaded file is empty")
+            size = path.stat().st_size
+            log.info(
+                "uploading %s (%s) to chat %s",
+                path.name,
+                human_bytes(size),
+                chat_id,
+            )
+
+            progress.stage = "uploading"
+            progress.downloaded = size
+            progress.total = size
+            timeout = upload_timeout(size)
+            caption = (
+                f"<b>{html.escape(path.name[:120])}</b>\n"
+                + i18n.t(lang, "media_saved", size=human_bytes(size))
+            )
+            file = FSInputFile(path, filename=path.name)
+            if kind in ("video", "animation"):
+                sent = await bot.send_video(
+                    chat_id,
+                    file,
+                    caption=caption,
+                    supports_streaming=True,
+                    request_timeout=timeout,
+                )
+            elif kind in ("audio", "voice"):
+                sent = await bot.send_audio(
+                    chat_id,
+                    file,
+                    caption=caption,
+                    title=path.stem[:64],
+                    request_timeout=timeout,
+                )
+            else:
+                sent = await bot.send_document(
+                    chat_id, file, caption=caption, request_timeout=timeout
+                )
+            schedule_auto_delete(bot, chat_id, sent.message_id, lang)
+
+        if _quota is not None:
+            _quota.add(user_id, size)
+        if _stats is not None:
+            _stats.add_download()
+        final_text = i18n.t(lang, "media_saved", size=human_bytes(size))
+    except Stopped:
+        final_text = i18n.t(lang, "stopped_text")
+    except Exception:
+        log.exception("saving Telegram media failed")
+        final_text = i18n.t(lang, "error_generic")
+    finally:
+        _jobs.pop(key, None)
+        await stop_task(pumper)
+        shutil.rmtree(workdir, ignore_errors=True)
+        if final_text:
+            with contextlib.suppress(TelegramAPIError):
+                await bot.edit_message_text(
+                    text=final_text, chat_id=chat_id, message_id=status_id
+                )
+
+
+ANNOUNCE_PAUSE_SECONDS = 0.25
+
+
+async def _announce_flow(
+    bot: Bot,
+    chat_id: int,
+    status_id: int,
+    user_ids: list[int],
+    text: str,
+    lang: str,
+) -> None:
+    """Send the owner's message to each user, resting a little between sends."""
+    sent = 0
+    failed = 0
+    total = len(user_ids)
+
+    for index, user_id in enumerate(user_ids, 1):
+        try:
+            await bot.send_message(user_id, text)
+            sent += 1
+        except TelegramAPIError:
+            failed += 1
+
+        if index % 10 == 0 or index == total:
+            with contextlib.suppress(TelegramAPIError):
+                await bot.edit_message_text(
+                    text=i18n.t(lang, "announce_progress", done=index, total=total),
+                    chat_id=chat_id,
+                    message_id=status_id,
+                )
+        await asyncio.sleep(ANNOUNCE_PAUSE_SECONDS)
+
+    final_text = i18n.t(lang, "announce_done", sent=sent, total=total)
+    if failed:
+        final_text += "\n" + i18n.t(lang, "announce_failed", failed=failed)
+    with contextlib.suppress(TelegramAPIError):
+        await bot.edit_message_text(
+            text=final_text, chat_id=chat_id, message_id=status_id
+        )
+
+
+async def _announce_media_flow(
+    bot: Bot,
+    chat_id: int,
+    status_id: int,
+    user_ids: list[int],
+    kind: str,
+    file_id: str,
+    caption: str,
+    lang: str,
+) -> None:
+    """Send one photo or video to each user, resting a little between sends."""
+    sent = 0
+    failed = 0
+    total = len(user_ids)
+
+    for index, user_id in enumerate(user_ids, 1):
+        try:
+            if kind == "photo":
+                await bot.send_photo(
+                    user_id, file_id, caption=caption or None, parse_mode=None
+                )
+            else:
+                await bot.send_video(
+                    user_id,
+                    file_id,
+                    caption=caption or None,
+                    supports_streaming=True,
+                    parse_mode=None,
+                )
+            sent += 1
+        except TelegramAPIError:
+            failed += 1
+
+        if index % 10 == 0 or index == total:
+            with contextlib.suppress(TelegramAPIError):
+                await bot.edit_message_text(
+                    text=i18n.t(lang, "announce_progress", done=index, total=total),
+                    chat_id=chat_id,
+                    message_id=status_id,
+                )
+        await asyncio.sleep(ANNOUNCE_PAUSE_SECONDS)
+
+    final_text = i18n.t(lang, "announce_done", sent=sent, total=total)
+    if failed:
+        final_text += "\n" + i18n.t(lang, "announce_failed", failed=failed)
+    with contextlib.suppress(TelegramAPIError):
+        await bot.edit_message_text(
+            text=final_text, chat_id=chat_id, message_id=status_id
+        )
+
+
+# ------------------------------------------------------------------------ main
+
+
+async def main() -> None:
+    global _slots, _downloader, _quota, _users, _history, _bans
+    global _favourites, _quota_overrides
+    global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
+
+    cfg = config.load()
+    _slots = DownloadSlots(cfg.max_concurrent)
+    _downloader = Downloader(cfg)
+    _quota = DailyQuota(
+        Path(cfg.quota_file), cfg.daily_max_downloads, cfg.daily_max_bytes
+    )
+    _users = UserStore()
+    _history = HistoryStore()
+    _bans = BanStore()
+    _favourites = FavouriteStore()
+    _quota_overrides = QuotaOverrides()
+    _stats = StatsStore()
+    _owner_id = cfg.owner_id
+    _upload_limit = cfg.max_upload_bytes
+    _media_download_limit = (
+        LOCAL_MEDIA_DOWNLOAD_LIMIT if cfg.api_base_url else CLOUD_MEDIA_DOWNLOAD_LIMIT
+    )
+    _cookies_path = Path(cfg.cookies_file or DEFAULT_COOKIES_FILE)
+    if _cookies_path.exists():
+        _downloader.set_cookies_file(str(_cookies_path))
+
+    if not shutil.which("ffmpeg"):
+        log.warning("ffmpeg not found: merging and MP3 conversion will fail")
+
+    session = (
+        AiohttpSession(api=TelegramAPIServer.from_base(cfg.api_base_url))
+        if cfg.api_base_url
+        else None
+    )
+    bot = Bot(
+        cfg.bot_token,
+        session=session,
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
+    dispatcher = Dispatcher()
+    dispatcher.include_router(router)
+
+    me = await bot.get_me()
+    log.info(
+        "starting as @%s via %s, upload limit %s, %s download limit, "
+        "daily limit %d files / %d MB per user",
+        me.username,
+        cfg.api_base_url or "api.telegram.org",
+        human_bytes(cfg.max_upload_bytes),
+        human_bytes(_media_download_limit),
+        cfg.daily_max_downloads,
+        cfg.daily_max_bytes // (1024 * 1024),
+    )
+
+    with contextlib.suppress(TelegramAPIError):
+        await bot.set_my_commands(
+            [
+                BotCommand(command="start", description="အစပြုရန်"),
+                BotCommand(command="help", description="အသုံးပြုနည်း"),
+            ]
+        )
+
+    await bot.delete_webhook(drop_pending_updates=False)
+    await dispatcher.start_polling(
+        bot, allowed_updates=["message", "callback_query"]
+    )
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except config.ConfigError as error:
+        log.error("%s", error)
+        raise SystemExit(1) from error
+    except KeyboardInterrupt:
+        pass

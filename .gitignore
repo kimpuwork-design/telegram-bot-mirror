@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+cookies.txt
+quota.json
+users.json
+stats.json
+history.json
+bans.json
+favourites.json
+quota_overrides.json
+*.session
+.DS_Store

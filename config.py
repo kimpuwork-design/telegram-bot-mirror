@@ -1,0 +1,85 @@
+"""Environment driven settings for the bot."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+
+class ConfigError(RuntimeError):
+    """Raised when a required setting is missing or unusable."""
+
+
+@dataclass(frozen=True)
+class Config:
+    bot_token: str
+    api_base_url: str | None
+    max_upload_bytes: int
+    max_concurrent: int
+    cookies_file: str | None
+    daily_max_downloads: int
+    daily_max_bytes: int
+    quota_file: str
+    owner_id: int | None
+
+
+def _int_env(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{name} must be a whole number, got {raw!r}") from exc
+
+
+def load() -> Config:
+    token = os.getenv("BOT_TOKEN", "").strip()
+    if not token:
+        raise ConfigError(
+            "BOT_TOKEN is not set. Copy .env.example to .env and paste the token "
+            "@BotFather gave you, or set BOT_TOKEN in the Railway service variables."
+        )
+
+    # A self-hosted Bot API server raises the 50 MB upload / 20 MB download caps
+    # to 2000 MB, which is how files up to 2 GB get through.
+    api_base_url = os.getenv("BOT_API_URL", "").strip().rstrip("/") or None
+    if api_base_url and not api_base_url.startswith(("http://", "https://")):
+        raise ConfigError(
+            f"BOT_API_URL must start with http:// or https://, got {api_base_url!r}"
+        )
+
+    # Telegram's cloud Bot API refuses uploads above 50 MB, so stay just under it.
+    max_mb = _int_env("MAX_UPLOAD_MB", 1900 if api_base_url else 49)
+    upload_ceiling = 2000 if api_base_url else 50
+    if not 1 <= max_mb <= upload_ceiling:
+        note = "local Bot API limit" if api_base_url else "Bot API limit"
+        raise ConfigError(f"MAX_UPLOAD_MB must be between 1 and {upload_ceiling} ({note})")
+
+    cookies = os.getenv("COOKIES_FILE", "").strip() or None
+
+    daily_downloads = _int_env("DAILY_MAX_DOWNLOADS", 10)
+    if daily_downloads < 1:
+        raise ConfigError("DAILY_MAX_DOWNLOADS must be at least 1")
+    daily_mb = _int_env("DAILY_MAX_MB", 500)
+    if daily_mb < 1:
+        raise ConfigError("DAILY_MAX_MB must be at least 1")
+    quota_file = os.getenv("QUOTA_FILE", "").strip() or "quota.json"
+
+    owner_raw = os.getenv("OWNER_ID", "").strip()
+    try:
+        owner_id = int(owner_raw) if owner_raw else None
+    except ValueError as exc:
+        raise ConfigError(f"OWNER_ID must be a whole number, got {owner_raw!r}") from exc
+
+    return Config(
+        bot_token=token,
+        api_base_url=api_base_url,
+        max_upload_bytes=max_mb * 1024 * 1024,
+        max_concurrent=max(1, _int_env("MAX_CONCURRENT", 2)),
+        cookies_file=cookies,
+        daily_max_downloads=daily_downloads,
+        daily_max_bytes=daily_mb * 1024 * 1024,
+        quota_file=quota_file,
+        owner_id=owner_id,
+    )

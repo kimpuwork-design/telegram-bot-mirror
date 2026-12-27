@@ -1,0 +1,730 @@
+"""User-facing text in Myanmar ("my") and English ("en")."""
+
+from __future__ import annotations
+
+LANGS = ("my", "en")
+DEFAULT = "my"
+
+_STRINGS: dict[str, dict[str, str]] = {
+    "help": {
+        "my": (
+            "<b>📥 ဖိုင် / ဗီဒီယို ဒေါင်းလုဒ် ဘော့</b>\n\n"
+            "လင့်တစ်ခုကို ဒီ chat ထဲ ပို့လိုက်ရုံနဲ့ ရပါတယ်။\n"
+            "• YouTube, TikTok, Facebook, Instagram, X, Vimeo စတဲ့ ဗီဒီယိုလင့်တွေ\n"
+            "• တိုက်ရိုက် ဖိုင်လင့် (mp4, mp3, pdf, zip, apk …)\n\n"
+            "လင့်ပို့လိုက်ရင် ဗီဒီယိုအရည်အသွေး (<b>360p / 720p / 1080p / Best</b>) "
+            "ဒါမှမဟုတ် <b>🎵 MP3</b> ကို ရွေးလို့ရမယ်။\n"
+            "စာတန်းထိုး ရနိုင်တဲ့ ဗီဒီယိုတွေမှာ <b>မြန်မာ</b> ဒါမှမဟုတ် <b>English</b> "
+            "စာတန်းထိုးဖိုင်ကိုပါ ရွေးလို့ရမယ်။\n"
+            "Playlist လင့်ပို့ရင် ပထမ ၁၀ ပုဒ်အထိ စာရင်းပြပြီး တစ်ပုဒ်ချင်း "
+            "ဒါမှမဟုတ် အားလုံးကို ဒေါင်းလုဒ် လုပ်လို့ရမယ်။\n"
+            "Telegram ကနေ ပို့ထားတဲ့ ဗီဒီယို၊ ဖိုင်၊ အသံ တွေကို ဒီဘော့ဆီ "
+            "ပို့လိုက်ရုံနဲ့ ပြန်ပို့ပေးမယ် ({media_limit} အထိ)။ "
+            "အဖွဲ့ထဲမှာတော့ ဖိုင်ကို reply လုပ်ပြီး /save ပို့ပါ။\n\n"
+            "⚠️ ဖိုင်အများဆုံး {upload_limit} အထိ ပို့နိုင်တယ်။ "
+            "ကြီးလွန်းရင် ဗော့က အရည်အသွေး အလိုအလျောက် လျှော့ပြီး ကြိုးစားပေးမယ်။\n\n"
+            "ကော်မန့်: /start  /help"
+        ),
+        "en": (
+            "<b>📥 File / Video Download Bot</b>\n\n"
+            "Just send a link to this chat.\n"
+            "• Video links from YouTube, TikTok, Facebook, Instagram, X, Vimeo and more\n"
+            "• Direct file links (mp4, mp3, pdf, zip, apk …)\n\n"
+            "After sending a link, pick a video quality (<b>360p / 720p / 1080p / Best</b>) "
+            "or <b>🎵 MP3</b>.\n"
+            "Videos with subtitles also offer a <b>Myanmar</b> or <b>English</b> subtitle file.\n"
+            "Send a playlist link to see its first 10 items and download one or all of them.\n"
+            "Videos, files and audio sent from Telegram itself (saved or forwarded) are sent "
+            "back as a clean copy (up to {media_limit}). In groups, reply to the file with "
+            "/save.\n\n"
+            "⚠️ Files up to {upload_limit} can be delivered. "
+            "If a file is too large, the bot retries at a lower quality automatically.\n\n"
+            "Commands: /start  /help"
+        ),
+    },
+    "choose_lang": {
+        "my": "ဘာသာစကား ရွေးပါ\nChoose your language:",
+        "en": "ဘာသာစကား ရွေးပါ\nChoose your language:",
+    },
+    "lang_saved": {
+        "my": "ဘာသာစကား သိမ်းပြီးပါပြီ",
+        "en": "Language saved",
+    },
+    "need_link": {
+        "my": "လင့် မတွေ့ပါဘူး။ ဒေါင်းလုဒ် လုပ်ချင်တဲ့ လင့်ကို ပို့ပေးပါ။\n/help မှာ အသေးစိတ် ကြည့်နိုင်တယ်။",
+        "en": "No link found. Send the link you want to download.\n/help shows how it works.",
+    },
+    "status_checking": {
+        "my": "🔎 <b>လင့်ကို စစ်ဆေးနေတယ်…</b>",
+        "en": "🔎 <b>Checking the link…</b>",
+    },
+    "probe_failed": {
+        "my": (
+            "❌ <b>ဒီလင့်ကို ဖတ်လို့ မရပါဘူး</b>\n\n"
+            "ဗီဒီယိုလင့် ဒါမှမဟုတ် တိုက်ရိုက် ဖိုင်လင့် ဖြစ်ရပါမယ်။\n"
+            "ပုဂ္ဂလိက / လော့ဂ်အင် လိုတဲ့ လင့်တွေကို မထောက်ပံ့ပါ။"
+        ),
+        "en": (
+            "❌ <b>Could not read this link</b>\n\n"
+            "It must be a video link or a direct file link.\n"
+            "Private or login-only links are not supported."
+        ),
+    },
+    "probe_error": {
+        "my": "⚠️ လင့်ကို စစ်လို့ မရဖြစ်နေတယ်။ ခဏနေပြီး ပြန်ကြိုးစားပါ။",
+        "en": "⚠️ Could not check the link. Please try again in a moment.",
+    },
+    "playlist_count": {
+        "my": "🎞 ပုဒ်ရေ {total} ခု",
+        "en": "🎞 {total} items",
+    },
+    "playlist_partial": {
+        "my": " — ပထမ {shown} ပုဒ် ပြထားတယ်။",
+        "en": " — showing the first {shown}.",
+    },
+    "playlist_pick": {
+        "my": "တစ်ပုဒ်ချင်း ဒါမှမဟုတ် အားလုံးကို ရွေးနိုင်ပါတယ်။",
+        "en": "Pick one item or download them all.",
+    },
+    "playlist_page": {
+        "my": "🎞 ပုဒ်ရေ {total} ခု — စာမျက်နှာ {page}/{pages}",
+        "en": "🎞 {total} items — page {page}/{pages}",
+    },
+    "playlist_next": {
+        "my": "➡️ နောက်ထပ် ၁၀ ပုဒ်",
+        "en": "➡️ Next 10",
+    },
+    "playlist_prev": {
+        "my": "⬅️ ရှေ့သို့",
+        "en": "⬅️ Previous",
+    },
+    "playlist_all_button": {
+        "my": "⬇️ အားလုံး ({total} ပုဒ်)",
+        "en": "⬇️ All ({total})",
+    },
+    "playlist_mp3_button": {
+        "my": "🎵 အားလုံး MP3",
+        "en": "🎵 All as MP3",
+    },
+    "playlist_selected_button": {
+        "my": "⬇️ ရွေးထားတာ ({count})",
+        "en": "⬇️ Selected ({count})",
+    },
+    "playlist_selected_mp3_button": {
+        "my": "🎵 ရွေးထားတာ MP3",
+        "en": "🎵 Selected as MP3",
+    },
+    "nothing_selected": {
+        "my": "ဘာမှ မရွေးရသေးပါဘူး။",
+        "en": "Nothing selected yet.",
+    },
+    "too_long": {
+        "my": "🎬 ဒီဗီဒီယိုက နှစ်နာရီထက် ရှည်နေတယ်။ ဒီဗော့နဲ့ ဒေါင်းလုဒ် မလုပ်ပေးနိုင်ပါဘူး။",
+        "en": "🎬 This video is longer than two hours. The bot cannot download it.",
+    },
+    "limit_line": {
+        "my": "ဖိုင်အများဆုံး {limit} အထိ ပို့နိုင်တယ်။",
+        "en": "Up to {limit} per file.",
+    },
+    "ask_format": {
+        "my": "ဘယ်ပုံစံ လိုချင်လဲ?",
+        "en": "What would you like?",
+    },
+    "button_best": {
+        "my": "🎬 Best (အကောင်းဆုံး)",
+        "en": "🎬 Best quality",
+    },
+    "button_video": {
+        "my": "🎬 ဗီဒီယို ဒေါင်းလုဒ်",
+        "en": "🎬 Download video",
+    },
+    "button_audio": {
+        "my": "🎵 MP3 သာ (အသံ)",
+        "en": "🎵 MP3 (audio only)",
+    },
+    "button_subs": {
+        "my": "📝 {lang} စာတန်းထိုး",
+        "en": "📝 {lang} subtitles",
+    },
+    "subtitle_lang_my": {
+        "my": "မြန်မာ",
+        "en": "Myanmar",
+    },
+    "subtitle_lang_en": {
+        "my": "English",
+        "en": "English",
+    },
+    "caption_subs": {
+        "my": "📝 <b>{lang} စာတန်းထိုး</b>",
+        "en": "📝 <b>{lang} subtitles</b>",
+    },
+    "subtitle_prompt": {
+        "my": "📝 <b>စာတန်းထိုးကို ဘယ်လို ပို့ပေးရမလဲ?</b>",
+        "en": "📝 <b>How should the subtitle be delivered?</b>",
+    },
+    "button_subs_file": {
+        "my": "📄 ဖိုင်နဲ့ပဲ",
+        "en": "📄 As a file",
+    },
+    "button_subs_burn": {
+        "my": "🎬 ဗီဒီယိုထဲ ထည့်မယ်",
+        "en": "🎬 Burn into video",
+    },
+    "button_trim": {
+        "my": "✂️ အပိုင်းဖြတ်",
+        "en": "✂️ Cut a part",
+    },
+    "button_thumbnail": {
+        "my": "🖼 ပြခန်းပုံ",
+        "en": "🖼 Thumbnail",
+    },
+    "button_compress": {
+        "my": "🗜️ ဆိုဒ်လျှော့",
+        "en": "🗜️ Compress",
+    },
+    "done_compressed": {
+        "my": "✅ <b>ပြီးပါပြီ</b> — မူလ {original} → ဆိုဒ်လျှော့ပြီး {size}",
+        "en": "✅ <b>Done</b> — was {original} → compressed to {size}",
+    },
+    "fav_button": {
+        "my": "⭐ သိမ်းထား",
+        "en": "⭐ Save",
+    },
+    "fav_saved_button": {
+        "my": "✅ ⭐ သိမ်းပြီး",
+        "en": "✅ ⭐ Saved",
+    },
+    "fav_saved": {
+        "my": "⭐ သိမ်းထားပြီးပါပြီ",
+        "en": "⭐ Saved to favourites",
+    },
+    "favorites_header": {
+        "my": "⭐ <b>သိမ်းထားတဲ့ လင့်များ</b>\n\nပြန်ဒေါင်းလုဒ်လုပ်ချင်တာကို ရွေးပါ။",
+        "en": "⭐ <b>Your saved links</b>\n\nPick one to download again.",
+    },
+    "favorites_empty": {
+        "my": (
+            "⭐ သိမ်းထားတာ မရှိသေးပါဘူး။\n"
+            "ဖိုင်တစ်ခု ဒေါင်းလုဒ်ပြီးရင် ⭐ ခလုတ်နဲ့ သိမ်းနိုင်တယ်။"
+        ),
+        "en": (
+            "⭐ Nothing saved yet.\n"
+            "After a download finishes, tap the ⭐ button under the file to save it."
+        ),
+    },
+    "retry_empty": {
+        "my": "🔁 မအောင်မြင်ခဲ့တဲ့ လင့် မရှိသေးပါဘူး။",
+        "en": "🔁 No failed links saved yet.",
+    },
+    "quota_override_usage": {
+        "my": (
+            "📊 အသုံးပြုနည်း — /setquota <user_id> <count> <mb>\n"
+            "ဖျက်ချင်ရင် /delquota <user_id>"
+        ),
+        "en": (
+            "📊 Usage — /setquota <user_id> <count> <mb>\n"
+            "To remove — /delquota <user_id>"
+        ),
+    },
+    "quota_override_set": {
+        "my": "📊 <b>{user_id}</b> — တစ်နေ့ {count} ခု / {mb} MB သတ်မှတ်ပြီး။",
+        "en": "📊 <b>{user_id}</b> — set to {count} files / {mb} MB per day.",
+    },
+    "quota_override_removed": {
+        "my": "📊 <b>{user_id}</b> ရဲ့ သီးသန့် ကန့်သတ်ချက် ဖျက်ပြီးပါပြီ။",
+        "en": "📊 Removed the custom limit for <b>{user_id}</b>.",
+    },
+    "quota_override_missing": {
+        "my": "📊 <b>{user_id}</b> မှာ သီးသန့် ကန့်သတ်ချက် မရှိပါဘူး။",
+        "en": "📊 No custom limit for <b>{user_id}</b>.",
+    },
+    "no_thumbnail": {
+        "my": "🖼 ဒီဗီဒီယိုမှာ ပြခန်းပုံ မရှိပါဘူး။",
+        "en": "🖼 This video has no thumbnail.",
+    },
+    "thumbnail_caption": {
+        "my": "🖼 <b>{title}</b>",
+        "en": "🖼 <b>{title}</b>",
+    },
+    "trim_prompt": {
+        "my": (
+            "✂️ <b>အပိုင်းဖြတ်မယ့် အချိန်</b>\n"
+            "စတင်-ပြီးဆုံး အချိန်ကို 1:20-2:45 ဆိုသလို ရိုက်ထည့်ပါ။ "
+            "(ဥပမာ 0:30-1:15)"
+        ),
+        "en": (
+            "✂️ <b>Which part do you want?</b>\n"
+            "Type the start and end time like 1:20-2:45. (for example 0:30-1:15)"
+        ),
+    },
+    "trim_invalid": {
+        "my": "⚠️ အချိန် ဖော်မက် မှားနေတယ်။ 1:20-2:45 ဆိုသလို ရိုက်ပါ။",
+        "en": "⚠️ Invalid time format. Write it like 1:20-2:45.",
+    },
+    "trim_out_of_range": {
+        "my": (
+            "⚠️ ဖော်မက် မှားနေတယ် — ဗီဒီယိုကြာချိန် {duration} ထဲက "
+            "အပိုင်းကိုပဲ ရွေးရပါမယ်။ (ဥပမာ 1:20-2:45)"
+        ),
+        "en": (
+            "⚠️ Invalid range — pick a part inside the video's {duration}. "
+            "(for example 1:20-2:45)"
+        ),
+    },
+    "subs_burned": {
+        "my": "🎬 စာတန်းထိုးကို ဗီဒီယိုထဲ ထည့်ပြီးပါပြီ။",
+        "en": "🎬 Subtitles are burned into the video.",
+    },
+    "progress_downloading": {
+        "my": "⏳ <b>ဒေါင်းလုဒ် လုပ်နေတယ်…</b>",
+        "en": "⏳ <b>Downloading…</b>",
+    },
+    "progress_converting": {
+        "my": "🔄 <b>ဖိုင်ကို ပြင်ဆင်နေတယ်…</b> (ဗီဒီယို + အသံ ပေါင်းခြင်း)",
+        "en": "🔄 <b>Preparing the file…</b> (merging video and audio)",
+    },
+    "progress_uploading": {
+        "my": "📤 <b>Telegram ကို ပို့နေတယ်…</b>",
+        "en": "📤 <b>Uploading to Telegram…</b>",
+    },
+    "eta_left": {
+        "my": "ကျန် {eta}s",
+        "en": "{eta}s left",
+    },
+    "bad_choice": {
+        "my": "မမှန်ကန်တဲ့ ရွေးချယ်မှု။",
+        "en": "Invalid choice.",
+    },
+    "expired": {
+        "my": "⌛ သက်တမ်း ကုန်သွားပြီ။ လင့်ကို ပြန်ပို့ပေးပါ။",
+        "en": "⌛ This expired. Please send the link again.",
+    },
+    "started": {
+        "my": "စတင်လိုက်ပြီ!",
+        "en": "Starting!",
+    },
+    "quota_full": {
+        "my": (
+            "⏳ <b>ယနေ့ ဒေါင်းလုဒ် ကန့်သတ်ချက် ပြည့်သွားပါပြီ</b>\n\n"
+            "• ကျန်ရှိတဲ့ အရေအတွက် — {remaining_count} ခု "
+            "(ယနေ့ {count} ခု ဒေါင်းလုဒ်လုပ်ပြီး)\n"
+            "• ကျန်ရှိတဲ့ ဆိုဒ် — {remaining_mb} MB "
+            "(ယနေ့ {used_mb} MB သုံးပြီး)\n\n"
+            "ဒီနေ့အတွက် ကန့်သတ်ချက် ပြည့်နေပါပြီ။ "
+            "နောက်ရက် (မနက်ဖြန်) ရက်လွန်ရင် ပြန်သုံးနိုင်ပါတယ်။"
+        ),
+        "en": (
+            "⏳ <b>Today's download limit is reached</b>\n\n"
+            "• Downloads left — {remaining_count} ({count} used today)\n"
+            "• Size left — {remaining_mb} MB ({used_mb} MB used today)\n\n"
+            "You have used today's allowance. You can download again tomorrow "
+            "once the day rolls over."
+        ),
+    },
+    "done": {
+        "my": "✅ <b>ပြီးပါပြီ</b> — {size}",
+        "en": "✅ <b>Done</b> — {size}",
+    },
+    "subs_sent": {
+        "my": "📝 စာတန်းထိုးဖိုင်ပါ ထည့်ပို့ပြီးပါပြီ။",
+        "en": "📝 Subtitle file sent too.",
+    },
+    "subs_missing": {
+        "my": "⚠️ ဒီဗီဒီယိုမှာ ရွေးထားတဲ့ စာတန်းထိုး မရနိုင်ပါဘူး။",
+        "en": "⚠️ This video has no subtitles in the language you picked.",
+    },
+    "too_large": {
+        "my": (
+            "🚫 <b>ဖိုင်က ကြီးလွန်းနေတယ်</b>\n\n"
+            "အကောင်းဆုံး ရနိုင်တာက {best} ဖြစ်ပြီး "
+            "Telegram က {limit} အထက်ကို လက်မခံပါဘူး။\n\n"
+            "💡 <b>🎵 MP3</b> ကို ရွေးကြည့်ပါ — ဆိုဒ်အများကြီး သေးပါတယ်။"
+        ),
+        "en": (
+            "🚫 <b>The file is too large</b>\n\n"
+            "The best available is {best}, and Telegram accepts nothing above {limit}.\n\n"
+            "💡 Try <b>🎵 MP3</b> — it is much smaller."
+        ),
+    },
+    "unsupported": {
+        "my": (
+            "❌ <b>ဒီလင့်ကို မရနိုင်ပါဘူး</b>\n\n"
+            "• ပုဂ္ဂလိက / လော့ဂ်အင် လိုတဲ့ လင့် ဖြစ်နိုင်ပါတယ်\n"
+            "• လင့် မှားနေတာ ဒါမှမဟုတ် ဖိုင် ဖျက်ထားတာ ဖြစ်နိုင်ပါတယ်"
+        ),
+        "en": (
+            "❌ <b>This link could not be downloaded</b>\n\n"
+            "• It may be private or require a login\n"
+            "• The link may be wrong or the file may have been removed"
+        ),
+    },
+    "error_generic": {
+        "my": "⚠️ <b>အမှား ဖြစ်သွားတယ်။</b>\nခဏနေပြီး ပြန်ကြိုးစားကြည့်ပါ။",
+        "en": "⚠️ <b>Something went wrong.</b>\nPlease try again in a moment.",
+    },
+    "playlist_done": {
+        "my": "✅ <b>Playlist ပြီးပါပြီ — {done}/{total} ပုဒ် ပို့ပြီး</b>",
+        "en": "✅ <b>Playlist finished — {done}/{total} sent</b>",
+    },
+    "playlist_stopped": {
+        "my": "⏸ <b>ကန့်သတ်ချက် ပြည့်လို့ ရပ်ထားတယ် — {done}/{total} ပုဒ် ပို့ပြီး</b>",
+        "en": "⏸ <b>Stopped by the daily limit — {done}/{total} sent</b>",
+    },
+    "playlist_failures": {
+        "my": "<b>မအောင်မြင်တာများ</b>",
+        "en": "<b>Not delivered</b>",
+    },
+    "fail_too_large": {
+        "my": "{n}. {title} — ဖိုင် ကြီးလွန်း",
+        "en": "{n}. {title} — file too large",
+    },
+    "fail_unsupported": {
+        "my": "{n}. {title} — မရနိုင်",
+        "en": "{n}. {title} — unavailable",
+    },
+    "fail_error": {
+        "my": "{n}. {title} — အမှား",
+        "en": "{n}. {title} — error",
+    },
+    "item_n": {
+        "my": "ပုဒ် {n}",
+        "en": "Item {n}",
+    },
+    "progress_label": {
+        "my": "📥 <b>{index}/{total}</b> — {title}",
+        "en": "📥 <b>{index}/{total}</b> — {title}",
+    },
+    "progress_label_initial": {
+        "my": "📥 <b>0/{total}</b>",
+        "en": "📥 <b>0/{total}</b>",
+    },
+    "admin_panel": {
+        "my": (
+            "🛡 <b>Admin Panel</b>\n\n"
+            "📥 စုစုပေါင်း ဒေါင်းလုဒ် — {downloads}\n"
+            "👥 ရောက်ခဲ့တဲ့ သုံးစွဲသူ — {users}\n"
+            "🔗 ပျက်သွားတဲ့ လင့် — {failed}\n"
+            "🖥 ဆာဗာ မှတ်ဉာဏ် ကျန် — {memory}"
+        ),
+        "en": (
+            "🛡 <b>Admin Panel</b>\n\n"
+            "📥 Total downloads — {downloads}\n"
+            "👥 Users reached — {users}\n"
+            "🔗 Failed links — {failed}\n"
+            "🖥 Server memory free — {memory}"
+        ),
+    },
+    "admin_denied": {
+        "my": "⛔ ဒီကော်မန့်ကို ဘော့ပိုင်ရှင်ပဲ သုံးနိုင်ပါတယ်။",
+        "en": "⛔ This command is only for the bot owner.",
+    },
+    "queue_done": {
+        "my": "✅ <b>လင့် {done}/{total} ခု ပို့ပြီး</b>",
+        "en": "✅ <b>{done}/{total} links sent</b>",
+    },
+    "queue_stopped": {
+        "my": "⏸ <b>ကန့်သတ်ချက် ပြည့်လို့ ရပ်ထားတယ် — {done}/{total} ခု ပို့ပြီး</b>",
+        "en": "⏸ <b>Stopped by the daily limit — {done}/{total} sent</b>",
+    },
+    "queue_sent_header": {
+        "my": "<b>ပို့ပြီးသော လင့်များ</b>",
+        "en": "<b>Links sent</b>",
+    },
+    "queue_failed_header": {
+        "my": "<b>မအောင်မြင်တဲ့ လင့်များ</b>",
+        "en": "<b>Links not delivered</b>",
+    },
+    "fail_too_long": {
+        "my": "{n}. {title} — နှစ်နာရီထက် ရှည်",
+        "en": "{n}. {title} — longer than 2 hours",
+    },
+    "bitrate_prompt": {
+        "my": "🎵 <b>MP3 bitrate ရွေးပါ</b>\n128 / 192 / 320 kbps",
+        "en": "🎵 <b>Choose an MP3 bitrate</b>\n128 / 192 / 320 kbps",
+    },
+    "bitrate_used": {
+        "my": "🎵 {bitrate} kbps MP3 နဲ့ ပြောင်းထားတယ်။",
+        "en": "🎵 Converted at {bitrate} kbps MP3.",
+    },
+    "stop_button": {
+        "my": "🛑 ရပ်မယ်",
+        "en": "🛑 Stop",
+    },
+    "stopped_text": {
+        "my": "🛑 <b>ရပ်လိုက်ပါပြီ</b>",
+        "en": "🛑 <b>Stopped</b>",
+    },
+    "stopping": {
+        "my": "ရပ်နေပြီ…",
+        "en": "Stopping…",
+    },
+    "nothing_to_stop": {
+        "my": "ရပ်စရာ မရှိပါဘူး။",
+        "en": "Nothing to stop.",
+    },
+    "history_empty": {
+        "my": "🕘 မှတ်တမ်း မရှိသေးပါဘူး။ လင့်တစ်ခု ဒေါင်းလုဒ်လုပ်ပြီးရင် ဒီမှာ ပေါ်လာမယ်။",
+        "en": "🕘 No history yet. Links you download will show up here.",
+    },
+    "history_header": {
+        "my": "🕘 <b>မကြာသေးခင်က ဒေါင်းလုဒ် ၅ ခု</b>\n\nပြန်ဒေါင်းလုဒ်လုပ်ချင်တာကို ရွေးပါ။",
+        "en": "🕘 <b>Your last 5 downloads</b>\n\nPick one to download again.",
+    },
+    "media_downloading": {
+        "my": "⬇️ <b>Telegram ကနေ ဖိုင်ကို သိမ်းနေတယ်…</b>",
+        "en": "⬇️ <b>Saving the file from Telegram…</b>",
+    },
+    "media_saved": {
+        "my": "✅ <b>သိမ်းပြီးပါပြီ</b> — {size}",
+        "en": "✅ <b>Saved</b> — {size}",
+    },
+    "media_too_big": {
+        "my": (
+            "🚫 ဒီဖိုင်က {limit} ထက်ကြီးနေတယ်။\n"
+            "Telegram ဘော့က {limit} အထက်ဖိုင်ကို ဆွဲလို့ မရပါဘူး။ "
+            "လင့်ရှိရင် လင့်အနေနဲ့ ပို့ပေးပါ။"
+        ),
+        "en": (
+            "🚫 This file is larger than {limit}.\n"
+            "A Telegram bot cannot download files above {limit}. "
+            "Send it as a link instead if you have one."
+        ),
+    },
+    "media_usage": {
+        "my": "ဖိုင် ဒါမှမဟုတ် ဗီဒီယိုကို reply လုပ်ပြီး /save ပို့ပါ။",
+        "en": "Reply to a file or video with /save.",
+    },
+    "cookies_usage": {
+        "my": "🍪 cookies.txt ဖိုင်ကို ပို့ပြီး အဲဒါကို reply လုပ်ကာ /setcookies ပို့ပါ။",
+        "en": "Send the cookies.txt file and reply to it with /setcookies.",
+    },
+    "cookies_saved": {
+        "my": (
+            "🍪 <b>cookies သိမ်းပြီးပါပြီ</b>\n"
+            "လော့ဂ်အင် လိုတဲ့ ဆိုက်တွေကို ဒေါင်းလုဒ်လုပ်ရာမှာ အသုံးပြုပါမယ်။"
+        ),
+        "en": (
+            "🍪 <b>Cookies saved</b>\n"
+            "They will be used when downloading from login-only sites."
+        ),
+    },
+    "cookies_empty": {
+        "my": "⚠️ ဖိုင်က အလွတ် ဖြစ်နေတယ်။ cookies.txt ဖိုင်ကို ပြန်စစ်ပါ။",
+        "en": "⚠️ The file is empty. Please check cookies.txt.",
+    },
+    "cookies_error": {
+        "my": "⚠️ cookies ဖိုင်ကို သိမ်းလို့ မရ ဖြစ်နေတယ်။ ခဏနေပြီး ပြန်စမ်းပါ။",
+        "en": "⚠️ Could not save the cookies file. Please try again in a moment.",
+    },
+    "cookies_deleted": {
+        "my": "🍪 cookies ဖျက်ပြီးပါပြီ။",
+        "en": "🍪 Cookies deleted.",
+    },
+    "cookies_none": {
+        "my": "🍪 သိမ်းထားတဲ့ cookies မရှိပါဘူး။",
+        "en": "🍪 No cookies stored.",
+    },
+    "announce_prompt": {
+        "my": (
+            "📣 ပို့ချင်တဲ့ စာကို နောက်မက်ဆေ့ခ်ျအနေနဲ့ ပို့ပါ။\n"
+            "ဒါမှမဟုတ် /announce <စာ> လို့ တစ်ခါတည်း ရေးနိုင်တယ်။"
+        ),
+        "en": (
+            "📣 Send the message you want to broadcast next.\n"
+            "Or write /announce <text> in one go."
+        ),
+    },
+    "announce_progress": {
+        "my": "📣 ပို့နေတယ်… {done}/{total}",
+        "en": "📣 Sending… {done}/{total}",
+    },
+    "announce_done": {
+        "my": "✅ <b>စာ ပို့ပြီးပါပြီ</b> — {sent}/{total} ဦးဆီ ရောက်တယ်။",
+        "en": "✅ <b>Broadcast sent</b> — reached {sent}/{total} users.",
+    },
+    "announce_failed": {
+        "my": "⚠️ မရောက်ခဲ့တဲ့ ဦးရေ — {failed}",
+        "en": "⚠️ Not reached — {failed} users",
+    },
+    "announce_no_users": {
+        "my": "📣 အသုံးပြုသူ မရှိသေးပါဘူး။",
+        "en": "📣 No users yet.",
+    },
+    "announce_media_usage": {
+        "my": "📣 ဓာတ်ပုံ သို့မဟုတ် ဗီဒီယိုကို caption မှာ /announce ရေးပြီး ပို့ပါ။",
+        "en": "📣 Send a photo or video with /announce in its caption.",
+    },
+    "groupauto_usage": {
+        "my": "👥 အသုံးပြုနည်း — /groupauto on သို့မဟုတ် /groupauto off",
+        "en": "👥 Usage — /groupauto on or /groupauto off",
+    },
+    "groupauto_on": {
+        "my": (
+            "👥 <b>အဖွဲ့ အော်တို သိမ်းခြင်း ဖွင့်ထားတယ်</b>\n"
+            "အဖွဲ့ထဲမှာ ဘော့မြင်ရတဲ့ ဗီဒီယို/ဖိုင်တိုင်းကို အလိုအလျောက် သိမ်းပြီး ပြန်ပို့ပေးမယ်။"
+        ),
+        "en": (
+            "👥 <b>Group auto-save is on</b>\n"
+            "Every video or file the bot can see in a group is saved and sent back."
+        ),
+    },
+    "groupauto_off_msg": {
+        "my": "👥 <b>အဖွဲ့ အော်တို သိမ်းခြင်း ပိတ်ထားတယ်</b>",
+        "en": "👥 <b>Group auto-save is off</b>",
+    },
+    "maintenance_usage": {
+        "my": "🚧 အသုံးပြုနည်း — /maintenance on သို့မဟုတ် /maintenance off",
+        "en": "🚧 Usage — /maintenance on or /maintenance off",
+    },
+    "maintenance_on_msg": {
+        "my": (
+            "🚧 <b>ပြုပြင်ထိန်းသိမ်းမှု ဖွင့်ထားတယ်</b>\n"
+            "သုံးစွဲသူတွေ လင့်ပို့ရင် ခေတ္တရပ်ထားကြောင်း ပြန်ဖြေမယ်။"
+        ),
+        "en": (
+            "🚧 <b>Maintenance is on</b>\n"
+            "Users who send a link get a notice that downloads are paused."
+        ),
+    },
+    "maintenance_off_msg": {
+        "my": "🚧 <b>ပြုပြင်ထိန်းသိမ်းမှု ပိတ်ထားတယ်</b>",
+        "en": "🚧 <b>Maintenance is off</b>",
+    },
+    "maintenance_text": {
+        "my": (
+            "🚧 <b>ခဏနေမှ ပြန်လာပါ</b>\n"
+            "ဘော့ကို ပြုပြင်နေတာမို့ ဒေါင်းလုဒ် ခေတ္တရပ်ထားပါတယ်။"
+        ),
+        "en": (
+            "🚧 <b>Please come back in a moment</b>\n"
+            "The bot is under maintenance, so downloads are paused."
+        ),
+    },
+    "autodelete_usage": {
+        "my": (
+            "🗑 အသုံးပြုနည်း — /autodelete 30 (မိနစ်)၊ ပိတ်ချင်ရင် /autodelete 0။\n"
+            "လက်ရှိ သတ်မှတ်ချက် — {minutes} မိနစ်"
+        ),
+        "en": (
+            "🗑 Usage — /autodelete 30 (minutes), or /autodelete 0 to turn it off.\n"
+            "Current setting — {minutes} minutes"
+        ),
+    },
+    "autodelete_on": {
+        "my": "🗑 ပို့ပြီးသား ဖိုင်တွေကို {minutes} မိနစ်ကြာရင် အလိုအလျောက် ဖျက်ပါမယ်။",
+        "en": "🗑 Delivered files will be deleted automatically after {minutes} minutes.",
+    },
+    "autodelete_off": {
+        "my": "🗑 အလိုအလျောက် ဖျက်တာ ပိတ်ပြီးပါပြီ။",
+        "en": "🗑 Auto-delete is now off.",
+    },
+    "autodelete_notice": {
+        "my": "🗑 ဖိုင်ကို ဖျက်လိုက်ပါပြီ။",
+        "en": "🗑 The file has been deleted.",
+    },
+    "queue_waiting": {
+        "my": "⏳ <b>တန်းစီနေတယ်…</b> — နံပါတ် {position}",
+        "en": "⏳ <b>Waiting in line…</b> — #{position}",
+    },
+    "retrying": {
+        "my": "🔄 <b>ထပ်စမ်းနေတယ် ({attempt}/{total})</b>",
+        "en": "🔄 <b>Retrying ({attempt}/{total})</b>",
+    },
+    "part_progress": {
+        "my": "📦 အပိုင်း {index}/{total} ကို ပို့နေတယ်…",
+        "en": "📦 Sending part {index}/{total}…",
+    },
+    "part_caption": {
+        "my": "📦 အပိုင်း {index}/{total}",
+        "en": "📦 Part {index}/{total}",
+    },
+    "done_split": {
+        "my": "✅ <b>ပြီးပါပြီ</b> — {size} ({parts} ပိုင်း ခွဲပြီး ပို့တယ်)",
+        "en": "✅ <b>Done</b> — {size} ({parts} parts sent)",
+    },
+    "banned_text": {
+        "my": "⛔ <b>သုံးခွင့် ပိတ်ထားပါတယ်</b>\nဒီဘော့ကို သုံးခွင့် မရှိတော့ပါဘူး။",
+        "en": "⛔ <b>Your access is blocked</b>\nYou can no longer use this bot.",
+    },
+    "ban_usage": {
+        "my": "🚫 အသုံးပြုနည်း — /ban <user_id> သို့မဟုတ် /unban <user_id>",
+        "en": "🚫 Usage — /ban <user_id> or /unban <user_id>",
+    },
+    "ban_done": {
+        "my": "🚫 <b>{user_id}</b> ကို ပိတ်လိုက်ပါပြီ။",
+        "en": "🚫 Blocked <b>{user_id}</b>.",
+    },
+    "unban_done": {
+        "my": "✅ <b>{user_id}</b> ကို ပြန်ဖွင့်ပေးလိုက်ပါပြီ။",
+        "en": "✅ Unblocked <b>{user_id}</b>.",
+    },
+    "unban_missing": {
+        "my": "ℹ️ <b>{user_id}</b> က ပိတ်ထားတဲ့ စာရင်းထဲ မရှိပါဘူး။",
+        "en": "ℹ️ <b>{user_id}</b> was not blocked.",
+    },
+    "export_col_no": {
+        "my": "နံပါတ်",
+        "en": "No",
+    },
+    "export_col_title": {
+        "my": "ခေါင်းစဉ်",
+        "en": "Title",
+    },
+    "export_col_url": {
+        "my": "လင့်",
+        "en": "Link",
+    },
+    "export_caption": {
+        "my": "📄 <b>ဒေါင်းလုဒ် မှတ်တမ်း</b> — {count} ခု",
+        "en": "📄 <b>Download history</b> — {count} items",
+    },
+    "export_error": {
+        "my": "⚠️ CSV ဖိုင် ပို့လို့ မရ ဖြစ်နေတယ်။ ခဏနေပြီး ပြန်စမ်းပါ။",
+        "en": "⚠️ Could not send the CSV file. Please try again in a moment.",
+    },
+    "backup_empty": {
+        "my": "🗄 သိမ်းထုတ်စရာ မှတ်တမ်းဖိုင် မရှိသေးပါဘူး။",
+        "en": "🗄 No data files to back up yet.",
+    },
+    "backup_caption": {
+        "my": "🗄 <b>Backup</b> — ဖိုင် {count} ခု",
+        "en": "🗄 <b>Backup</b> — {count} files",
+    },
+    "backup_error": {
+        "my": "⚠️ backup လုပ်လို့ မရ ဖြစ်နေတယ်။ ခဏနေပြီး ပြန်စမ်းပါ။",
+        "en": "⚠️ Could not create the backup. Please try again in a moment.",
+    },
+    "quality_best": {
+        "my": "Best (အကောင်းဆုံး)",
+        "en": "Best",
+    },
+    "button_auto": {
+        "my": "⚡ မူလအတိုင်း ဒေါင်းလုဒ်",
+        "en": "⚡ Download with my default",
+    },
+    "settings_text": {
+        "my": (
+            "⚙️ <b>မူလ သတ်မှတ်ချက်များ</b>\n\n"
+            "🎬 ဗီဒီယို အရည်အသွေး — {quality}\n"
+            "🎵 MP3 bitrate — {bitrate} kbps\n\n"
+            "ရွေးချယ်စရာ မက်ဆေ့ခ်ျက ⚡ ခလုတ်နဲ့ တစ်ချက်တည်း ဒေါင်းလုဒ်လုပ်နိုင်မယ်။"
+        ),
+        "en": (
+            "⚙️ <b>Your defaults</b>\n\n"
+            "🎬 Video quality — {quality}\n"
+            "🎵 MP3 bitrate — {bitrate} kbps\n\n"
+            "The ⚡ button on the choice message downloads with these settings in one tap."
+        ),
+    },
+    "settings_saved": {
+        "my": "သတ်မှတ်ချက် သိမ်းပြီးပါပြီ",
+        "en": "Settings saved",
+    },
+}
+
+
+def t(lang: str, key: str, **fields: object) -> str:
+    """The string for key in lang, with fields filled in."""
+    table = _STRINGS[key]
+    template = table.get(lang) or table[DEFAULT]
+    return template.format(**fields) if fields else template

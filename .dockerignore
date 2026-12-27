@@ -1,0 +1,12 @@
+.git
+.gitignore
+.env
+.venv
+venv
+__pycache__
+*.py[cod]
+README.md
+cookies.txt
+quota.json
+users.json
+stats.json
