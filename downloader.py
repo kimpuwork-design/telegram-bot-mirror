@@ -76,6 +76,15 @@ class Unsupported(Exception):
     """The link could not be read as media."""
 
 
+class _YtSignIn(Unsupported):
+    """YouTube wants a signed-in session for this server's IPv4 address."""
+
+
+def _is_yt_signin(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return "not a bot" in text or "sign in to confirm" in text
+
+
 class Stopped(Exception):
     """The user pressed the stop button while the download was running."""
 
@@ -397,10 +406,18 @@ class Downloader:
         try:
             return await asyncio.to_thread(self._probe_sync, url)
         except DownloadError as exc:
-            raise Unsupported(str(exc)) from exc
+            if not _is_yt_signin(exc):
+                raise Unsupported(str(exc)) from exc
+            first_error = exc
+        log.info("YouTube asked for a sign-in over IPv4, retrying over IPv6: %s", url)
+        try:
+            return await asyncio.to_thread(self._probe_sync, url, True)
+        except DownloadError as exc:
+            log.info("IPv6 retry failed for %s: %s", url, exc)
+            raise Unsupported(str(first_error)) from first_error
 
-    def _probe_sync(self, url: str) -> MediaInfo:
-        with yt_dlp.YoutubeDL(self._opts()) as ydl:
+    def _probe_sync(self, url: str, force_ipv6: bool = False) -> MediaInfo:
+        with yt_dlp.YoutubeDL(self._opts(force_ipv6=force_ipv6)) as ydl:
             data = ydl.extract_info(url, download=False)
 
             # Playlist entries can be a lazy iterator that needs ydl alive,
@@ -459,7 +476,7 @@ class Downloader:
                 await self._fetch_direct(url, workdir, progress, stop)
             )
         return await asyncio.to_thread(
-            self._fetch_ytdlp,
+            self._fetch_with_network_fallback,
             url,
             mode,
             workdir,
@@ -471,6 +488,37 @@ class Downloader:
             clip,
             oversize,
         )
+
+    def _fetch_with_network_fallback(
+        self,
+        url: str,
+        mode: str,
+        workdir: Path,
+        progress: Progress,
+        quality: str = "best",
+        subtitle_lang: str | None = None,
+        bitrate: int = 192,
+        stop=None,
+        clip: tuple[float, float] | None = None,
+        oversize: bool = False,
+    ) -> DownloadResult:
+        """YouTube checks the server's IPv4 address; IPv6 sometimes gets through."""
+        try:
+            return self._fetch_ytdlp(
+                url, mode, workdir, progress, quality, subtitle_lang, bitrate,
+                stop, clip, oversize,
+            )
+        except _YtSignIn as exc:
+            log.info(
+                "YouTube asked for a sign-in over IPv4, retrying over IPv6: %s", url
+            )
+            try:
+                return self._fetch_ytdlp(
+                    url, mode, workdir, progress, quality, subtitle_lang, bitrate,
+                    stop, clip, oversize, force_ipv6=True,
+                )
+            except Unsupported:
+                raise exc from None
 
     async def _fetch_direct(
         self, url: str, workdir: Path, progress: Progress, stop=None
@@ -516,6 +564,7 @@ class Downloader:
         stop=None,
         clip: tuple[float, float] | None = None,
         oversize: bool = False,
+        force_ipv6: bool = False,
     ) -> DownloadResult:
         limit = self.config.max_upload_bytes
         tiers = (AUDIO_TIER,) if mode == "audio" else video_tiers(quality)
@@ -531,7 +580,7 @@ class Downloader:
                 if stale.is_file():
                     stale.unlink(missing_ok=True)
 
-            opts = self._opts(progress, stop)
+            opts = self._opts(progress, stop, force_ipv6=force_ipv6)
             temp_dir = workdir / "tmp"
             temp_dir.mkdir(exist_ok=True)
             opts.update(
@@ -576,6 +625,8 @@ class Downloader:
                     raise Stopped("stopped by user") from exc
                 last_error = exc
                 log.info("tier %s failed for %s: %s", tier, url, exc)
+                if _is_yt_signin(exc):
+                    break
                 continue
 
             if stop is not None and stop.is_set():
@@ -600,6 +651,8 @@ class Downloader:
                 return DownloadResult(last_output, self._subtitle_files(workdir))
             raise TooLarge(best_size or last_error.best_bytes, limit)
         if isinstance(last_error, DownloadError):
+            if _is_yt_signin(last_error):
+                raise _YtSignIn(str(last_error)) from last_error
             raise Unsupported(str(last_error)) from last_error
         raise last_error or Unsupported("Download failed.")
 
@@ -624,7 +677,12 @@ class Downloader:
             if path.is_file() and path.suffix.lower() in SUBTITLE_EXT
         )
 
-    def _opts(self, progress: Progress | None = None, stop=None) -> dict:
+    def _opts(
+        self,
+        progress: Progress | None = None,
+        stop=None,
+        force_ipv6: bool = False,
+    ) -> dict:
         opts: dict = {
             "noplaylist": True,
             "quiet": True,
@@ -638,6 +696,8 @@ class Downloader:
             "trim_file_name": 120,
             "consoletitle": False,
         }
+        if force_ipv6:
+            opts["source_address"] = "::"
         ffmpeg = shutil.which("ffmpeg")
         if ffmpeg:
             opts["ffmpeg_location"] = ffmpeg
