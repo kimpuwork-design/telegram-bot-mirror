@@ -958,6 +958,32 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "🖼 မီဒီယာ {index}/{total}",
         "en": "🖼 Media {index}/{total}",
     },
+    "split_file_caption": {
+        "my": "📦 <b>{name}</b>\nအပိုင်း {index}/{total} — အားလုံးရမှ ပြန်ပေါင်းပါ",
+        "en": "📦 <b>{name}</b>\nPart {index} of {total} — join every part to use the file",
+    },
+    "split_file_part": {
+        "my": "📦 <b>{name}</b>\nအပိုင်း {index}",
+        "en": "📦 <b>{name}</b>\nPart {index}",
+    },
+    "split_file_done": {
+        "my": (
+            "✅ <b>ပြီးပါပြီ</b> — {size} ကို အပိုင်း {parts} ခု ခွဲပြီး ပို့ပြီးပါပြီ\n\n"
+            "<b>ပြန်ပေါင်းနည်း</b> — အပိုင်းအားလုံးကို folder တစ်ခုတည်းမှာ သိမ်းပါ "
+            "({name}.part-01, {name}.part-02 …)\n"
+            "• Windows: <code>copy /b {name}.part-* {name}</code>\n"
+            "• macOS / Linux: <code>cat {name}.part-* &gt; {name}</code>\n"
+            "• 7-Zip ရှိရင် part-01 ကို Extract လုပ်ရုံပါပဲ"
+        ),
+        "en": (
+            "✅ <b>Done</b> — {size} sent in {parts} parts\n\n"
+            "<b>How to join</b> — save every part in one folder "
+            "({name}.part-01, {name}.part-02 …)\n"
+            "• Windows: <code>copy /b {name}.part-* {name}</code>\n"
+            "• macOS / Linux: <code>cat {name}.part-* &gt; {name}</code>\n"
+            "• Or with 7-Zip: extract part-01"
+        ),
+    },
 }
 
 

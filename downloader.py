@@ -353,6 +353,44 @@ def split_video(
     return parts
 
 
+def split_file(
+    source: Path,
+    workdir: Path,
+    part_bytes: int,
+    stop=None,
+) -> list[Path]:
+    """Cut any file into byte-range parts named '<name>.part-01', '<name>.part-02' …"""
+    size = source.stat().st_size
+    part_bytes = max(1, part_bytes)
+    if size <= part_bytes:
+        return [source]
+    for old in workdir.glob(f"{source.name}.part-*"):
+        old.unlink(missing_ok=True)
+    parts: list[Path] = []
+    remaining = size
+    index = 0
+    with source.open("rb") as handle:
+        while remaining > 0:
+            if stop is not None and stop.is_set():
+                raise Stopped("stopped by user")
+            index += 1
+            target = workdir / f"{source.name}.part-{index:02d}"
+            take = min(part_bytes, remaining)
+            with target.open("wb") as out:
+                left = take
+                while left > 0:
+                    if stop is not None and stop.is_set():
+                        raise Stopped("stopped by user")
+                    block = handle.read(min(1024 * 1024, left))
+                    if not block:
+                        break
+                    out.write(block)
+                    left -= len(block)
+            remaining -= take
+            parts.append(target)
+    return parts
+
+
 async def fetch_image(url: str) -> bytes:
     """Download an image (such as a thumbnail) from a plain URL."""
     timeout = httpx.Timeout(30.0, read=60.0)

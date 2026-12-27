@@ -15,6 +15,8 @@ import threading
 import zipfile
 from pathlib import Path
 
+import httpx
+
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.aiohttp import AiohttpSession
@@ -56,6 +58,7 @@ from downloader import (
     fetch_image,
     filename_from_url,
     human_bytes,
+    split_file,
     split_video,
 )
 
@@ -1383,7 +1386,14 @@ async def _send_account_post(
 
     if post.size > _upload_limit:
         if post.kind not in ("video", "video_note", "animation"):
-            raise TooLarge(post.size, _upload_limit)
+            progress.stage = "converting"
+            parts = await asyncio.to_thread(
+                split_file, post.path, workdir, split_part_bytes(), cancel
+            )
+            await _send_split_documents(
+                bot, chat_id, lang, parts, post.path.name, progress, cancel
+            )
+            return len(parts)
         part_bytes = min(SPLIT_PART_BYTES, max(1024 * 1024, _upload_limit // 2))
         progress.stage = "converting"
         parts = await asyncio.to_thread(
@@ -1533,7 +1543,7 @@ async def _session_flow(
                 )
             else:
                 final_text = i18n.t(lang, "done", size=human_bytes(total_bytes))
-    except telegram_user.Cancelled:
+    except (telegram_user.Cancelled, Stopped):
         final_text = i18n.t(lang, "stopped_text")
     except TooLarge as exc:
         remember_failed(user_id, url)
@@ -1713,7 +1723,14 @@ async def _send_gallery_file(
 
     if size > _upload_limit:
         if suffix not in GALLERY_VIDEO_EXT:
-            raise TooLarge(size, _upload_limit)
+            progress.stage = "converting"
+            parts = await asyncio.to_thread(
+                split_file, path, workdir, split_part_bytes(), cancel
+            )
+            await _send_split_documents(
+                bot, chat_id, lang, parts, path.name, progress, cancel
+            )
+            return
         part_bytes = min(SPLIT_PART_BYTES, max(1024 * 1024, _upload_limit // 2))
         progress.stage = "converting"
         parts = await asyncio.to_thread(split_video, path, workdir, part_bytes, cancel)
@@ -3563,6 +3580,258 @@ async def _split_video_flow(
     return sent_bytes, total
 
 
+def split_part_bytes() -> int:
+    """How big one part may be so every upload stays under the bot's limit."""
+    return min(SPLIT_PART_BYTES, max(1024 * 1024, _upload_limit // 2))
+
+
+def _split_caption(lang: str, name: str, index: int, total: int) -> str:
+    safe_name = html.escape(name[:80])
+    if total:
+        return i18n.t(
+            lang, "split_file_caption", name=safe_name, index=index, total=total
+        )
+    return i18n.t(lang, "split_file_part", name=safe_name, index=index)
+
+
+async def _send_split_documents(
+    bot: Bot,
+    chat_id: int,
+    lang: str,
+    parts: list[Path],
+    name: str,
+    progress: Progress,
+    cancel: threading.Event,
+) -> int:
+    """Send every byte-range part of one file as a document, in order."""
+    total = len(parts)
+    sent_bytes = 0
+    for index, part in enumerate(parts, 1):
+        if cancel.is_set():
+            raise Stopped("stopped by user")
+        size = part.stat().st_size
+        progress.label = i18n.t(lang, "part_progress", index=index, total=total)
+        progress.stage = "uploading"
+        progress.downloaded = size
+        progress.total = size
+        sent = await bot.send_document(
+            chat_id,
+            FSInputFile(part, filename=part.name),
+            caption=_split_caption(lang, name, index, total),
+            request_timeout=upload_timeout(size),
+        )
+        schedule_auto_delete(bot, chat_id, sent.message_id, lang)
+        sent_bytes += size
+        with contextlib.suppress(OSError):
+            part.unlink(missing_ok=True)
+    return sent_bytes
+
+
+async def _split_file_flow(
+    bot: Bot,
+    chat_id: int,
+    lang: str,
+    url: str,
+    mode: str,
+    bitrate: int,
+    workdir: Path,
+    progress: Progress,
+    cancel: threading.Event,
+) -> tuple[int, int, str]:
+    """Download a non-video file and send it in byte-range parts."""
+    assert _downloader is not None
+    progress.stage = "starting"
+    progress.downloaded = 0
+    progress.total = None
+    progress.speed = None
+    progress.eta = None
+    progress.label = ""
+
+    result = await _downloader.fetch(
+        url, mode, workdir, progress, "best", None, bitrate, cancel, None, True
+    )
+    if cancel.is_set():
+        raise Stopped("stopped by user")
+    progress.stage = "converting"
+    parts = await asyncio.to_thread(
+        split_file, result.media, workdir, split_part_bytes(), cancel
+    )
+    name = result.media.name
+    sent_bytes = await _send_split_documents(
+        bot, chat_id, lang, parts, name, progress, cancel
+    )
+    return sent_bytes, len(parts), name
+
+
+async def _send_direct_single(
+    bot: Bot,
+    chat_id: int,
+    lang: str,
+    path: Path,
+    title: str,
+    cancel: threading.Event,
+) -> None:
+    """Send a direct-link file that fits in one upload."""
+    if cancel.is_set():
+        raise Stopped("stopped by user")
+    size = path.stat().st_size
+    caption = f"<b>{html.escape(title[:120])}</b>"
+    suffix = path.suffix.lower()
+    file = FSInputFile(path, filename=path.name)
+    timeout = upload_timeout(size)
+    if suffix in AUDIO_EXT:
+        sent = await bot.send_audio(
+            chat_id,
+            file,
+            caption=caption,
+            title=path.stem[:64],
+            request_timeout=timeout,
+        )
+    elif suffix == ".mp4":
+        sent = await bot.send_video(
+            chat_id,
+            file,
+            caption=caption,
+            supports_streaming=True,
+            request_timeout=timeout,
+        )
+    else:
+        sent = await bot.send_document(
+            chat_id, file, caption=caption, request_timeout=timeout
+        )
+    schedule_auto_delete(bot, chat_id, sent.message_id, lang)
+
+
+async def _split_direct_flow(
+    bot: Bot,
+    chat_id: int,
+    lang: str,
+    url: str,
+    title: str,
+    workdir: Path,
+    progress: Progress,
+    cancel: threading.Event,
+) -> tuple[int, int, str]:
+    """Stream a big direct link in chunks and send each part as it fills up.
+
+    Only one part is ever on disk at a time, so the whole file is never stored.
+    """
+    name = filename_from_url(url) or "download"
+    part_bytes = split_part_bytes()
+    timeout = httpx.Timeout(30.0, read=300.0)
+    sent_bytes = 0
+    parts_sent = 0
+    total_bytes = 0
+    held: tuple[Path, int] | None = None
+    index = 0
+    target = workdir / f"{name}.part-01"
+    handle = target.open("wb")
+    written = 0
+
+    async def flush(path: Path, number: int, total: int) -> None:
+        nonlocal sent_bytes, parts_sent
+        if cancel.is_set():
+            raise Stopped("stopped by user")
+        size = path.stat().st_size
+        progress.label = (
+            i18n.t(lang, "part_progress", index=number, total=total)
+            if total
+            else ""
+        )
+        progress.stage = "uploading"
+        progress.downloaded = size
+        progress.total = size
+        sent = await bot.send_document(
+            chat_id,
+            FSInputFile(path, filename=path.name),
+            caption=_split_caption(lang, name, number, total),
+            request_timeout=upload_timeout(size),
+        )
+        schedule_auto_delete(bot, chat_id, sent.message_id, lang)
+        sent_bytes += size
+        parts_sent += 1
+        with contextlib.suppress(OSError):
+            path.unlink(missing_ok=True)
+        progress.label = ""
+        progress.stage = "downloading"
+
+    try:
+        async with httpx.AsyncClient(
+            follow_redirects=True,
+            timeout=timeout,
+            headers={"User-Agent": downloader.USER_AGENT},
+        ) as client:
+            async with client.stream("GET", url) as response:
+                response.raise_for_status()
+                declared = int(response.headers.get("content-length") or 0)
+                expected = (
+                    (declared + part_bytes - 1) // part_bytes if declared else 0
+                )
+                progress.stage = "downloading"
+                progress.downloaded = 0
+                progress.total = declared or None
+                progress.speed = None
+                progress.eta = None
+
+                async for chunk in response.aiter_bytes(64 * 1024):
+                    if cancel.is_set():
+                        raise Stopped("stopped by user")
+                    view = memoryview(chunk)
+                    offset = 0
+                    while offset < len(view):
+                        room = part_bytes - written
+                        piece = view[offset : offset + room]
+                        handle.write(piece)
+                        offset += len(piece)
+                        written += len(piece)
+                        progress.downloaded += len(piece)
+                        total_bytes += len(piece)
+                        if written >= part_bytes:
+                            handle.close()
+                            index += 1
+                            completed = (target, index)
+                            if expected:
+                                await flush(completed[0], completed[1], expected)
+                            elif held is not None:
+                                await flush(held[0], held[1], 0)
+                                held = completed
+                            else:
+                                held = completed
+                            target = workdir / f"{name}.part-{index + 1:02d}"
+                            handle = target.open("wb")
+                            written = 0
+
+                handle.close()
+        if written == 0:
+            with contextlib.suppress(OSError):
+                target.unlink(missing_ok=True)
+            current: tuple[Path, int] | None = None
+        else:
+            index += 1
+            current = (target, index)
+
+        finished = [item for item in (held, current) if item is not None]
+        total_parts = parts_sent + len(finished)
+        if total_parts <= 1 and finished:
+            path = finished[0][0]
+            progress.stage = "uploading"
+            size = path.stat().st_size
+            progress.downloaded = size
+            progress.total = size
+            await _send_direct_single(bot, chat_id, lang, path, title, cancel)
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
+            return size, 1, name
+
+        for offset, (path, number) in enumerate(finished):
+            is_last = offset == len(finished) - 1
+            await flush(path, number, total_parts if is_last else 0)
+        return total_bytes, total_parts, name
+    finally:
+        with contextlib.suppress(Exception):
+            handle.close()
+
+
 async def _send_one_retrying(
     bot: Bot,
     chat_id: int,
@@ -3655,6 +3924,7 @@ async def _download_flow(
     typer = asyncio.create_task(keep_uploading(bot, chat_id))
     final_text = ""
     info: dict = {}
+    byte_split_name: str | None = None
 
     try:
         split_parts = 0
@@ -3679,20 +3949,44 @@ async def _download_flow(
                     info,
                 )
             except TooLarge:
-                if mode != "video":
-                    raise
-                size, split_parts = await _split_video_flow(
-                    bot=bot,
-                    chat_id=chat_id,
-                    lang=lang,
-                    url=url,
-                    workdir=workdir,
-                    progress=progress,
-                    title=title,
-                    clip=clip,
-                    stop=cancel,
-                )
-                subs_state = ""
+                if is_direct_file(url):
+                    size, split_parts, byte_split_name = await _split_direct_flow(
+                        bot=bot,
+                        chat_id=chat_id,
+                        lang=lang,
+                        url=url,
+                        title=title,
+                        workdir=workdir,
+                        progress=progress,
+                        cancel=cancel,
+                    )
+                    subs_state = ""
+                elif mode != "video":
+                    size, split_parts, byte_split_name = await _split_file_flow(
+                        bot=bot,
+                        chat_id=chat_id,
+                        lang=lang,
+                        url=url,
+                        mode=mode,
+                        bitrate=bitrate,
+                        workdir=workdir,
+                        progress=progress,
+                        cancel=cancel,
+                    )
+                    subs_state = ""
+                else:
+                    size, split_parts = await _split_video_flow(
+                        bot=bot,
+                        chat_id=chat_id,
+                        lang=lang,
+                        url=url,
+                        workdir=workdir,
+                        progress=progress,
+                        title=title,
+                        clip=clip,
+                        stop=cancel,
+                    )
+                    subs_state = ""
 
         if _quota is not None:
             _quota.add(user_id, size)
@@ -3707,6 +4001,14 @@ async def _download_flow(
                 "done_compressed",
                 original=human_bytes(info["original_size"]),
                 size=human_bytes(size),
+            )
+        elif byte_split_name and split_parts > 1:
+            final_text = i18n.t(
+                lang,
+                "split_file_done",
+                size=human_bytes(size),
+                parts=split_parts,
+                name=html.escape(byte_split_name),
             )
         elif split_parts:
             final_text = i18n.t(
@@ -4112,39 +4414,59 @@ async def _media_flow(
             progress.stage = "uploading"
             progress.downloaded = size
             progress.total = size
-            timeout = upload_timeout(size)
-            caption = (
-                f"<b>{html.escape(path.name[:120])}</b>\n"
-                + i18n.t(lang, "media_saved", size=human_bytes(size))
-            )
-            file = FSInputFile(path, filename=path.name)
-            if kind in ("video", "animation"):
-                sent = await bot.send_video(
-                    chat_id,
-                    file,
-                    caption=caption,
-                    supports_streaming=True,
-                    request_timeout=timeout,
+            if size > _upload_limit:
+                progress.stage = "converting"
+                parts = await asyncio.to_thread(
+                    split_file, path, workdir, split_part_bytes(), cancel
                 )
-            elif kind in ("audio", "voice"):
-                sent = await bot.send_audio(
-                    chat_id,
-                    file,
-                    caption=caption,
-                    title=path.stem[:64],
-                    request_timeout=timeout,
+                await _send_split_documents(
+                    bot, chat_id, lang, parts, path.name, progress, cancel
                 )
+                split_parts = len(parts)
             else:
-                sent = await bot.send_document(
-                    chat_id, file, caption=caption, request_timeout=timeout
+                split_parts = 0
+                timeout = upload_timeout(size)
+                caption = (
+                    f"<b>{html.escape(path.name[:120])}</b>\n"
+                    + i18n.t(lang, "media_saved", size=human_bytes(size))
                 )
-            schedule_auto_delete(bot, chat_id, sent.message_id, lang)
+                file = FSInputFile(path, filename=path.name)
+                if kind in ("video", "animation"):
+                    sent = await bot.send_video(
+                        chat_id,
+                        file,
+                        caption=caption,
+                        supports_streaming=True,
+                        request_timeout=timeout,
+                    )
+                elif kind in ("audio", "voice"):
+                    sent = await bot.send_audio(
+                        chat_id,
+                        file,
+                        caption=caption,
+                        title=path.stem[:64],
+                        request_timeout=timeout,
+                    )
+                else:
+                    sent = await bot.send_document(
+                        chat_id, file, caption=caption, request_timeout=timeout
+                    )
+                schedule_auto_delete(bot, chat_id, sent.message_id, lang)
 
         if _quota is not None:
             _quota.add(user_id, size)
         if _stats is not None:
             _stats.add_download()
-        final_text = i18n.t(lang, "media_saved", size=human_bytes(size))
+        if split_parts > 1:
+            final_text = i18n.t(
+                lang,
+                "split_file_done",
+                size=human_bytes(size),
+                parts=split_parts,
+                name=html.escape(path.name),
+            )
+        else:
+            final_text = i18n.t(lang, "media_saved", size=human_bytes(size))
     except Stopped:
         final_text = i18n.t(lang, "stopped_text")
     except Exception:
