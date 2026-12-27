@@ -63,6 +63,29 @@ logging.basicConfig(
 log = logging.getLogger("bot")
 
 URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+TG_POST_RE = re.compile(
+    r"^https?://(?:www\.)?t(?:elegram)?\.me/"
+    r"(?:c/(?P<private>\d+)|(?P<public>[A-Za-z][A-Za-z0-9_]{3,}))/"
+    r"(?P<path>\d+(?:/\d+)?)/?(?:\?.*)?$",
+    re.IGNORECASE,
+)
+TG_RESERVED_NAMES = {
+    "c",
+    "joinchat",
+    "addstickers",
+    "addemoji",
+    "addtheme",
+    "addlist",
+    "proxy",
+    "socks",
+    "share",
+    "iv",
+    "login",
+    "setlanguage",
+    "confirmphone",
+    "contact",
+    "boost",
+}
 MAX_URL_LEN = 2048
 MAX_VIDEO_SECONDS = 2 * 60 * 60
 CLOUD_MEDIA_DOWNLOAD_LIMIT = 20 * 1024 * 1024
@@ -799,6 +822,20 @@ def extract_urls(text: str) -> list[str]:
     return urls
 
 
+def parse_telegram_post_link(url: str) -> tuple[str, int] | None:
+    """A t.me post link as (chat id for the Bot API, message id), or None."""
+    match = TG_POST_RE.match((url or "").strip())
+    if not match:
+        return None
+    message_id = int(match.group("path").split("/")[-1])
+    if match.group("private"):
+        return f"-100{match.group('private')}", message_id
+    name = match.group("public")
+    if name.lower() in TG_RESERVED_NAMES:
+        return None
+    return f"@{name}", message_id
+
+
 def progress_text(progress: Progress, lang: str) -> str:
     prefix = f"{progress.label}\n" if progress.label else ""
     if progress.attempt >= 2:
@@ -1160,6 +1197,55 @@ async def start_media_save(
 # -------------------------------------------------------------------- handlers
 
 
+async def handle_telegram_posts(
+    bot: Bot,
+    message: Message,
+    lang: str,
+    urls: list[str],
+    posts: list[tuple[str, int]],
+) -> None:
+    """Copy Telegram posts straight into the chat when the bot can read them."""
+    user_id = message.from_user.id
+    status = await message.reply(i18n.t(lang, "status_checking"))
+    sent = 0
+    error_text = ""
+    for url, (source, message_id) in zip(urls, posts):
+        blocked = quota_exhausted(user_id, lang)
+        if blocked:
+            with contextlib.suppress(TelegramAPIError):
+                await status.edit_text(blocked)
+            return
+        try:
+            copied = await bot.copy_message(
+                chat_id=message.chat.id,
+                from_chat_id=source,
+                message_id=message_id,
+            )
+        except TelegramAPIError as exc:
+            log.info("copy %s from %s/%s failed: %s", url, source, message_id, exc)
+            error_text = str(exc)
+            remember_failed(user_id, url)
+            if _stats is not None:
+                _stats.add_failed_link()
+            continue
+        sent += 1
+        schedule_auto_delete(bot, message.chat.id, copied.message_id, lang)
+        if _stats is not None:
+            _stats.add_download()
+        if _history is not None:
+            _history.add(user_id, url, url)
+    if sent:
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "tg_post_sent"))
+        return
+    if error_text:
+        log.info("no Telegram post could be copied: %s", error_text)
+    with contextlib.suppress(TelegramAPIError):
+        await status.edit_text(
+            i18n.t(lang, "tg_post_failed"), disable_web_page_preview=True
+        )
+
+
 @router.message(F.text)
 async def on_message(message: Message, bot: Bot) -> None:
     global _autodelete_minutes, _group_auto, _maintenance
@@ -1207,6 +1293,16 @@ async def on_message(message: Message, bot: Bot) -> None:
             await message.reply(i18n.t(lang, "retry_empty"))
             return
         _failed_links.pop(message.from_user.id, None)
+        posts = [parse_telegram_post_link(url) for url in urls]
+        if all(post is not None for post in posts):
+            await handle_telegram_posts(
+                bot,
+                message,
+                lang,
+                urls,
+                [post for post in posts if post is not None],
+            )
+            return
         blocked = quota_exhausted(message.from_user.id, lang)
         if blocked:
             await message.reply(blocked)
@@ -1456,6 +1552,17 @@ async def on_message(message: Message, bot: Bot) -> None:
     urls = blocked_urls
     if not urls:
         await message.reply(i18n.t(lang, "need_link"))
+        return
+
+    posts = [parse_telegram_post_link(url) for url in urls]
+    if all(post is not None for post in posts):
+        await handle_telegram_posts(
+            bot,
+            message,
+            lang,
+            urls,
+            [post for post in posts if post is not None],
+        )
         return
 
     assert _downloader is not None

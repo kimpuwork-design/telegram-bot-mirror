@@ -20,7 +20,9 @@ _STRINGS: dict[str, dict[str, str]] = {
             "ဒါမှမဟုတ် အားလုံးကို ဒေါင်းလုဒ် လုပ်လို့ရမယ်။\n"
             "Telegram ကနေ ပို့ထားတဲ့ ဗီဒီယို၊ ဖိုင်၊ အသံ တွေကို ဒီဘော့ဆီ "
             "ပို့လိုက်ရုံနဲ့ ပြန်ပို့ပေးမယ် ({media_limit} အထိ)။ "
-            "အဖွဲ့ထဲမှာတော့ ဖိုင်ကို reply လုပ်ပြီး /save ပို့ပါ။\n\n"
+            "အဖွဲ့ထဲမှာတော့ ဖိုင်ကို reply လုပ်ပြီး /save ပို့ပါ။\n"
+            "• Telegram post လင့် (t.me/… ဒါမှမဟုတ် t.me/c/…) ကိုလည်း "
+            "ဘော့ အဲဒီချန်နယ်/ဂရုပ်ထဲ ရှိရင် ပို့ပေးမယ်။\n\n"
             "⚠️ ဖိုင်အများဆုံး {upload_limit} အထိ ပို့နိုင်တယ်။ "
             "ကြီးလွန်းရင် ဗော့က အရည်အသွေး အလိုအလျောက် လျှော့ပြီး ကြိုးစားပေးမယ်။\n\n"
             "ကော်မန့်: /start  /help"
@@ -36,7 +38,9 @@ _STRINGS: dict[str, dict[str, str]] = {
             "Send a playlist link to see its first 10 items and download one or all of them.\n"
             "Videos, files and audio sent from Telegram itself (saved or forwarded) are sent "
             "back as a clean copy (up to {media_limit}). In groups, reply to the file with "
-            "/save.\n\n"
+            "/save.\n"
+            "• Telegram post links (t.me/… or t.me/c/…) work too when the bot is in that "
+            "channel or group.\n\n"
             "⚠️ Files up to {upload_limit} can be delivered. "
             "If a file is too large, the bot retries at a lower quality automatically.\n\n"
             "Commands: /start  /help"
@@ -719,6 +723,30 @@ _STRINGS: dict[str, dict[str, str]] = {
     "settings_saved": {
         "my": "သတ်မှတ်ချက် သိမ်းပြီးပါပြီ",
         "en": "Settings saved",
+    },
+    "tg_post_sent": {
+        "my": "✅ ပို့ပြီးပါပြီ",
+        "en": "✅ Sent",
+    },
+    "tg_post_failed": {
+        "my": (
+            "🔒 <b>ဒီလင့်ကို ဖွင့်လို့ မရပါဘူး</b>\n\n"
+            "ပုဂ္ဂလိက ချန်နယ်/ဂရုပ် လင့်ကို ဖွင့်ဖို့ ဘော့က အဲဒီချန်နယ်/ဂရုပ်ထဲ "
+            "ရှိဖို့ လိုပါတယ် (admin ပေးထားရင် ပိုကောင်းတယ်)။\n\n"
+            "ဒါမှမဟုတ် ဒီလိုလည်း ရပါတယ် —\n"
+            "• ဗီဒီယို/ဖိုင်ကို ဒီဘော့ဆီ တိုက်ရိုက် forward ပို့ပါ\n"
+            "• ဂရုပ်ထဲမှာ ဘော့ကို ထည့်ပြီး အဲဒီစာကို reply လုပ်ကာ /save ပို့ပါ\n"
+            "• ဂရုပ်ထဲက ဖိုင်တွေကို အလိုအလျောက် သိမ်းချင်ရင် /groupauto on ဖွင့်ပါ"
+        ),
+        "en": (
+            "🔒 <b>Could not open this link</b>\n\n"
+            "A private channel or group link only works when the bot is a member "
+            "of that chat (admin is best).\n\n"
+            "Or do one of these:\n"
+            "• Forward the video or file straight to this bot\n"
+            "• In the group, reply to that message with /save\n"
+            "• To save group files automatically, turn on /groupauto on"
+        ),
     },
 }
 
