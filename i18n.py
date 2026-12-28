@@ -1510,6 +1510,30 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "• {name} — {count} ခု · {money}",
         "en": "• {name} — {count} · {money}",
     },
+    "subhistory_usage": {
+        "my": (
+            "🧾 /subhistory — နောက်ဆုံး ၅၀ ခု\n"
+            "/subhistory <user_id> — တစ်ဦးချင်း စစ်ထုတ်ရန်\n"
+            "/subhistory export — CSV ဖိုင်အနေနဲ့ ရယူရန်"
+        ),
+        "en": (
+            "🧾 /subhistory — last 50 payments\n"
+            "/subhistory <user_id> — filter one user\n"
+            "/subhistory export — get a CSV file"
+        ),
+    },
+    "subhistory_user_header": {
+        "my": "🧾 <code>{user_id}</code> ရဲ့ ငွေပေးချေမှု မှတ်တမ်း",
+        "en": "🧾 Payments of <code>{user_id}</code>",
+    },
+    "subhistory_user_empty": {
+        "my": "📊 <code>{user_id}</code> မှာ ငွေပေးချေမှု မှတ်တမ်း မရှိပါ။",
+        "en": "📊 <code>{user_id}</code> has no payments.",
+    },
+    "subhistory_export_caption": {
+        "my": "🧾 ငွေပေးချေမှု မှတ်တမ်း — {count} ခု",
+        "en": "🧾 Payment history — {count} records",
+    },
     "clear_usage": {
         "my": (
             "🧹 /clear history • /clear favorites • /clear follows • /clear all "

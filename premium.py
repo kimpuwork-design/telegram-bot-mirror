@@ -399,6 +399,11 @@ class PaymentLog:
         items.reverse()
         return items[:limit]
 
+    def entries(self) -> list[dict]:
+        """Every payment, oldest first, for exporting."""
+        with self._lock:
+            return [dict(item) for item in self._data]
+
     def summary(self) -> dict:
         """Counts and money totals of every approved payment.
 

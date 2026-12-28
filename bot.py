@@ -1145,6 +1145,55 @@ def premium_text(user_id: int, lang: str) -> str:
     return "\n".join(lines)
 
 
+def payment_amount_text(entry: dict) -> str:
+    """The money of one payment as written in the CSV export."""
+    amount = entry.get("amount")
+    if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+        return ""
+    if entry.get("currency") == "USDT":
+        text = f"{float(amount):.2f}".rstrip("0").rstrip(".")
+        return f"{text} USDT"
+    return f"{int(amount)} Ks"
+
+
+async def export_payments(bot: Bot, message: Message, lang: str) -> None:
+    """Send every approved payment to the owner as a CSV file."""
+    if _payments is None:
+        await message.answer(i18n.t(lang, "subhistory_empty"))
+        return
+    rows = _payments.entries()
+    if not rows:
+        await message.answer(i18n.t(lang, "subhistory_empty"))
+        return
+    workdir = Path(tempfile.mkdtemp(prefix="tgpay-"))
+    try:
+        path = workdir / "payments.csv"
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["user_id", "plan", "days", "method", "amount", "time"])
+            for entry in rows:
+                writer.writerow(
+                    [
+                        entry.get("user_id", ""),
+                        entry.get("plan", ""),
+                        entry.get("days", ""),
+                        entry.get("method", ""),
+                        payment_amount_text(entry),
+                        entry.get("at", ""),
+                    ]
+                )
+        await bot.send_document(
+            message.chat.id,
+            FSInputFile(path, filename="payments.csv"),
+            caption=i18n.t(lang, "subhistory_export_caption", count=len(rows)),
+        )
+    except TelegramAPIError:
+        log.exception("sending payments CSV failed")
+        await message.reply(i18n.t(lang, "export_error"))
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
 def payment_lines_text(lang: str, entries: list[dict], own: bool) -> str:
     """One line per approved payment, newest first as given."""
     key = "mypayments_line" if own else "payment_line"
@@ -4170,15 +4219,43 @@ async def on_message(message: Message, bot: Bot) -> None:
                 if _payments is not None
                 else []
             )
-        else:
-            rows = _payments.recent(50) if _payments is not None else []
-        if not rows:
-            await message.reply(
-                i18n.t(lang, "mypayments_empty" if own else "subhistory_empty")
-            )
+            if not rows:
+                await message.reply(i18n.t(lang, "mypayments_empty"))
+                return
+            header = i18n.t(lang, "mypayments_header")
+            await message.reply(header + "\n\n" + payment_lines_text(lang, rows, True))
             return
-        header = i18n.t(lang, "mypayments_header" if own else "subhistory_header")
-        await message.reply(header + "\n\n" + payment_lines_text(lang, rows, own))
+        pieces = text.split()
+        if len(pieces) > 2:
+            await message.reply(i18n.t(lang, "subhistory_usage"))
+            return
+        if len(pieces) == 2 and pieces[1].lower() == "export":
+            await export_payments(bot, message, lang)
+            return
+        if len(pieces) == 2:
+            try:
+                target_id = int(pieces[1])
+            except ValueError:
+                await message.reply(i18n.t(lang, "subhistory_usage"))
+                return
+            if target_id <= 0:
+                await message.reply(i18n.t(lang, "subhistory_usage"))
+                return
+            rows = _payments.recent(50, target_id) if _payments is not None else []
+            if not rows:
+                await message.reply(
+                    i18n.t(lang, "subhistory_user_empty", user_id=target_id)
+                )
+                return
+            header = i18n.t(lang, "subhistory_user_header", user_id=target_id)
+            await message.reply(header + "\n\n" + payment_lines_text(lang, rows, False))
+            return
+        rows = _payments.recent(50) if _payments is not None else []
+        if not rows:
+            await message.reply(i18n.t(lang, "subhistory_empty"))
+            return
+        header = i18n.t(lang, "subhistory_header")
+        await message.reply(header + "\n\n" + payment_lines_text(lang, rows, False))
         return
 
     if command == "/setpremium":
