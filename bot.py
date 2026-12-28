@@ -2751,12 +2751,14 @@ def details_text(info: MediaInfo, lang: str) -> str:
     ]
     rows = []
     for height, size in info.video_formats[:8]:
-        size_text = human_bytes(size) if size else unknown
+        size_text = "~" + human_bytes(size) if size else unknown
         rows.append(
             i18n.t(lang, "details_quality_line", height=height, size=size_text)
         )
     if not rows and info.approx_bytes:
-        rows.append(i18n.t(lang, "details_size_line", size=human_bytes(info.approx_bytes)))
+        rows.append(
+            i18n.t(lang, "details_size_line", size="~" + human_bytes(info.approx_bytes))
+        )
     if not rows:
         rows.append(i18n.t(lang, "details_no_quality"))
     lines += rows

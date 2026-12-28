@@ -215,12 +215,12 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "🎞 <b>Available quality and estimated size</b>",
     },
     "details_quality_line": {
-        "my": "• {height}p — ~{size}",
-        "en": "• {height}p — ~{size}",
+        "my": "• {height}p — {size}",
+        "en": "• {height}p — {size}",
     },
     "details_size_line": {
-        "my": "• ခန့်မှန်းဆိုဒ် ~{size}",
-        "en": "• Estimated size ~{size}",
+        "my": "• ခန့်မှန်းဆိုဒ် {size}",
+        "en": "• Estimated size {size}",
     },
     "details_no_quality": {
         "my": "• အရည်အသွေး အချက်အလက် မရပါ",
