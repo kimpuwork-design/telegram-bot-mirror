@@ -824,6 +824,37 @@ async def show_usage(message: Message, lang: str) -> None:
     await message.reply(text, disable_web_page_preview=True)
 
 
+CLEAR_TARGETS = ("history", "favorites", "follows", "all")
+
+
+async def clear_saved(message: Message, lang: str, text: str) -> None:
+    """Delete the records kept in this user's chat note."""
+    assert _notes is not None
+    pieces = text.split()
+    what = pieces[1].strip().lower() if len(pieces) > 1 else ""
+    if what not in CLEAR_TARGETS:
+        await message.reply(i18n.t(lang, "clear_usage"))
+        return
+    removed = _notes.clear(message.from_user.id, what)
+    if not any(removed.values()):
+        await message.reply(i18n.t(lang, "clear_nothing"))
+        return
+    if what == "all":
+        await message.reply(
+            i18n.t(
+                lang,
+                "clear_all",
+                history=removed.get("history", 0),
+                favorites=removed.get("favorites", 0),
+                follows=removed.get("follows", 0),
+            )
+        )
+        return
+    await message.reply(
+        i18n.t(lang, f"clear_{what}", count=removed.get(what, 0))
+    )
+
+
 def remember_favourite(url: str, title: str) -> str:
     token = secrets.token_hex(6)
     _fav_tokens[token] = (url, title)
@@ -2700,6 +2731,10 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if command == "/usage":
         await show_usage(message, user_lang(message.from_user.id))
+        return
+
+    if command == "/clear":
+        await clear_saved(message, user_lang(message.from_user.id), text)
         return
 
     if command == "/favorites":
@@ -5052,6 +5087,10 @@ async def main() -> None:
                 BotCommand(
                     command="usage",
                     description="ယနေ့ ဒေါင်းလုဒ် အသုံးပြုမှု ကြည့်ရန်",
+                ),
+                BotCommand(
+                    command="clear",
+                    description="သိမ်းထားတဲ့ မှတ်တမ်းတွေ ဖျက်ရန်",
                 ),
             ]
         )

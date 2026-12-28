@@ -205,6 +205,27 @@ class ChatNotes:
         record.history = items[:MAX_HISTORY]
         self._touch(user_id)
 
+    def clear(self, user_id: int, what: str) -> dict[str, int]:
+        """Delete saved records; what is history, favorites, follows or all."""
+        record = self._record(user_id)
+        names = (
+            ["history", "favorites", "follows"] if what == "all" else [what]
+        )
+        removed: dict[str, int] = {}
+        for name in names:
+            if name == "history":
+                removed[name] = len(record.history)
+                record.history = []
+            elif name == "favorites":
+                removed[name] = len(record.favourites)
+                record.favourites = []
+            elif name == "follows":
+                removed[name] = len(record.follows)
+                record.follows = []
+        if any(removed.values()):
+            self._touch(user_id)
+        return removed
+
     def add_favourite(self, user_id: int, url: str, title: str) -> None:
         record = self._record(user_id)
         items = [item for item in record.favourites if item["u"] != url]

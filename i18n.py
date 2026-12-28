@@ -1113,6 +1113,42 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "⏳ ဒီနေ့ ကန့်သတ်ချက် ပြည့်သွားပါပြီ — မနက်ဖြန် ပြန်သုံးနိုင်ပါတယ်။",
         "en": "⏳ Today's limit is reached — you can download again tomorrow.",
     },
+    "clear_usage": {
+        "my": (
+            "🧹 /clear history • /clear favorites • /clear follows • /clear all "
+            "ထဲက တစ်ခုကို ပို့ပါ။"
+        ),
+        "en": (
+            "🧹 Send one of /clear history, /clear favorites, /clear follows "
+            "or /clear all."
+        ),
+    },
+    "clear_nothing": {
+        "my": "🧹 ဖျက်စရာ မရှိပါဘူး။",
+        "en": "🧹 There was nothing to clear.",
+    },
+    "clear_history": {
+        "my": "🧹 မှတ်တမ်း {count} ခုကို ဖျက်လိုက်ပါပြီ။",
+        "en": "🧹 Cleared {count} history item(s).",
+    },
+    "clear_favorites": {
+        "my": "🧹 ⭐ favourite {count} ခုကို ဖျက်လိုက်ပါပြီ။",
+        "en": "🧹 Cleared {count} favourite(s).",
+    },
+    "clear_follows": {
+        "my": "🧹 🔔 follow {count} ခုကို ဖျက်လိုက်ပါပြီ။",
+        "en": "🧹 Cleared {count} followed link(s).",
+    },
+    "clear_all": {
+        "my": (
+            "🧹 အားလုံး ဖျက်လိုက်ပါပြီ — မှတ်တမ်း {history} ခု • "
+            "⭐ favourite {favorites} ခု • 🔔 follow {follows} ခု"
+        ),
+        "en": (
+            "🧹 Cleared everything — {history} history item(s) • "
+            "{favorites} favourite(s) • {follows} followed link(s)"
+        ),
+    },
 }
 
 
