@@ -53,7 +53,14 @@ from bans import BanStore
 from chatstore import MAX_FOLLOWS, ChatNotes
 from history import Entry
 from quota import DailyQuota, QuotaOverrides, Usage
-from premium import PAYMENT_METHODS, PLANS, Plan, SubscriptionStore
+from premium import (
+    PAYMENT_METHODS,
+    PLANS,
+    Plan,
+    PremiumSettings,
+    SubscriptionStore,
+    usdt_text,
+)
 from stats import StatsStore, memory_free
 from downloader import (
     AUDIO_EXT,
@@ -140,6 +147,7 @@ _notes: ChatNotes | None = None
 _bans: BanStore | None = None
 _quota_overrides: QuotaOverrides | None = None
 _subs: SubscriptionStore | None = None
+_premium_settings: PremiumSettings | None = None
 _premium_pending: dict[int, dict[str, str]] = {}
 _premium_requests: dict[str, dict] = {}
 _fav_tokens: dict[str, tuple[str, str]] = {}
@@ -1126,12 +1134,41 @@ def premium_text(user_id: int, lang: str) -> str:
                 lang,
                 "premium_pay_line",
                 method=method["label"],
-                account=method["account"],
+                account=html.escape(method["account"]),
             )
         )
     lines.append("")
     status = premium_status_line(user_id, lang)
     lines.append(status or i18n.t(lang, "premium_free_line"))
+    return "\n".join(lines)
+
+
+def setpremium_text(lang: str) -> str:
+    """What the owner sees for /setpremium with no arguments."""
+    lines = [i18n.t(lang, "setpremium_header"), ""]
+    for plan in PLANS.values():
+        lines.append(
+            i18n.t(
+                lang,
+                "premium_plan_line",
+                name=plan.name,
+                days=plan.days,
+                limit=plan_limit_text(plan, lang),
+                ks=f"{plan.price_ks:,}",
+                usdt=plan.price_usdt,
+            )
+        )
+    lines += ["", i18n.t(lang, "premium_pay_header")]
+    for method in PAYMENT_METHODS.values():
+        lines.append(
+            i18n.t(
+                lang,
+                "premium_pay_line",
+                method=method["label"],
+                account=html.escape(method["account"]),
+            )
+        )
+    lines += ["", i18n.t(lang, "setpremium_usage")]
     return "\n".join(lines)
 
 
@@ -4008,6 +4045,100 @@ async def on_message(message: Message, bot: Bot) -> None:
                 user_id=message.from_user.id,
                 lang=lang,
                 urls=urls,
+            )
+        )
+        return
+
+    if command == "/setpremium":
+        lang = user_lang(message.from_user.id)
+        if (
+            _owner_id is None
+            or message.from_user.id != _owner_id
+            or _premium_settings is None
+        ):
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        pieces = text.split()
+        if len(pieces) == 1:
+            await message.reply(setpremium_text(lang))
+            return
+        if pieces[1].lower() == "pay":
+            if len(pieces) < 4:
+                await message.reply(i18n.t(lang, "setpremium_usage"))
+                return
+            method_key = pieces[2].lower()
+            account = " ".join(pieces[3:]).strip()
+            method = _premium_settings.set_payment(method_key, account)
+            if method is None:
+                await message.reply(i18n.t(lang, "setpremium_usage"))
+                return
+            await message.reply(
+                i18n.t(
+                    lang,
+                    "setpremium_pay_done",
+                    method=method["label"],
+                    account=html.escape(method["account"]),
+                )
+            )
+            return
+        if len(pieces) != 4:
+            await message.reply(i18n.t(lang, "setpremium_usage"))
+            return
+        plan_key = pieces[1].lower()
+        field = pieces[2].lower()
+        value_text = pieces[3]
+        base_plan = PLANS.get(plan_key)
+        if base_plan is None:
+            await message.reply(i18n.t(lang, "setpremium_usage"))
+            return
+        if field == "usdt":
+            usdt = usdt_text(value_text)
+            if usdt is None:
+                await message.reply(i18n.t(lang, "setpremium_bad"))
+                return
+            plan = _premium_settings.set_plan(plan_key, price_usdt=usdt)
+            shown = f"{usdt} USDT"
+        elif field in ("price", "days", "limit"):
+            try:
+                number = int(value_text)
+            except ValueError:
+                await message.reply(i18n.t(lang, "setpremium_bad"))
+                return
+            if field == "price":
+                if number <= 0:
+                    await message.reply(i18n.t(lang, "setpremium_bad"))
+                    return
+                plan = _premium_settings.set_plan(plan_key, price_ks=number)
+                shown = f"{number:,} Ks"
+            elif field == "days":
+                if number <= 0:
+                    await message.reply(i18n.t(lang, "setpremium_bad"))
+                    return
+                plan = _premium_settings.set_plan(plan_key, days=number)
+                shown = str(number)
+            else:
+                if number < 0:
+                    await message.reply(i18n.t(lang, "setpremium_bad"))
+                    return
+                plan = _premium_settings.set_plan(plan_key, daily_limit=number)
+                shown = (
+                    i18n.t(lang, "premium_unlimited")
+                    if number == 0
+                    else str(number)
+                )
+        else:
+            await message.reply(i18n.t(lang, "setpremium_usage"))
+            return
+        if plan is None:
+            await message.reply(i18n.t(lang, "setpremium_bad"))
+            return
+        await message.reply(
+            i18n.t(
+                lang,
+                "setpremium_done",
+                name=plan.name,
+                field=field,
+                value=shown,
             )
         )
         return
@@ -7009,6 +7140,7 @@ def bot_commands(lang: str) -> list[BotCommand]:
 
 async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides, _subs
+    global _premium_settings
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
@@ -7022,6 +7154,7 @@ async def main() -> None:
     _notes = ChatNotes()
     _bans = BanStore(state_dir / "bans.json")
     _quota_overrides = QuotaOverrides(state_dir / "quota_overrides.json")
+    _premium_settings = PremiumSettings(state_dir / "premium.json")
     _subs = SubscriptionStore(state_dir / "subscriptions.json")
     _stats = StatsStore(state_dir / "stats.json")
     _owner_id = cfg.owner_id

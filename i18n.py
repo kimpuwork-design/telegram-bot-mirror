@@ -1412,6 +1412,48 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "{index}. <code>{user_id}</code> — {plan} — {until} အထိ",
         "en": "{index}. <code>{user_id}</code> — {plan} — until {until}",
     },
+    "setpremium_usage": {
+        "my": (
+            "⚙️ အသုံးပြုနည်း —\n"
+            "• /setpremium [premium|vip] price [Ks]\n"
+            "• /setpremium [premium|vip] usdt [USDT]\n"
+            "• /setpremium [premium|vip] days [ရက်]\n"
+            "• /setpremium [premium|vip] limit [အရေအတွက်] (0 = ကန့်သတ်ချက် မရှိ)\n"
+            "• /setpremium pay kbzpay|wavepay|binance [အကောင့်/နံပါတ်]\n"
+            "လက်ရှိ ကြည့်ရန် — /setpremium"
+        ),
+        "en": (
+            "⚙️ Usage —\n"
+            "• /setpremium [premium|vip] price [Ks]\n"
+            "• /setpremium [premium|vip] usdt [USDT]\n"
+            "• /setpremium [premium|vip] days [days]\n"
+            "• /setpremium [premium|vip] limit [count] (0 = unlimited)\n"
+            "• /setpremium pay kbzpay|wavepay|binance [account]\n"
+            "To see the current settings — /setpremium"
+        ),
+    },
+    "setpremium_header": {
+        "my": "⚙️ <b>လက်ရှိ Premium ဆက်တင်</b>",
+        "en": "⚙️ <b>Current Premium settings</b>",
+    },
+    "setpremium_done": {
+        "my": (
+            "✅ <b>{name}</b> — {field} ကို {value} ပြောင်းပြီးပါပြီ။\n"
+            "/premium စာမျက်နှာမှာ ချက်ချင်း ပေါ်ပါပြီ။"
+        ),
+        "en": (
+            "✅ <b>{name}</b> — {field} is now {value}.\n"
+            "It shows on /premium right away."
+        ),
+    },
+    "setpremium_pay_done": {
+        "my": "✅ <b>{method}</b> အကောင့်ကို <code>{account}</code> ပြောင်းပြီးပါပြီ။",
+        "en": "✅ <b>{method}</b> account set to <code>{account}</code>.",
+    },
+    "setpremium_bad": {
+        "my": "❌ တန်ဖိုး မမှန်ပါ — /setpremium နဲ့ အသုံးပြုနည်း ကြည့်ပါ။",
+        "en": "❌ Invalid value — send /setpremium to see how to use it.",
+    },
     "clear_usage": {
         "my": (
             "🧹 /clear history • /clear favorites • /clear follows • /clear all "

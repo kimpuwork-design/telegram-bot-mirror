@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 DEFAULT_PATH = Path("subscriptions.json")
+SETTINGS_PATH = Path("premium.json")
 REMIND_DAYS = 3
 
 
@@ -22,20 +23,172 @@ class Plan:
     price_usdt: str
 
 
-PLANS: dict[str, Plan] = {
+DEFAULT_PLANS: dict[str, Plan] = {
     "premium": Plan("premium", "Premium", 30, 50, 3000, "2"),
     "vip": Plan("vip", "VIP", 90, None, 7000, "5"),
 }
+PLANS: dict[str, Plan] = dict(DEFAULT_PLANS)
 
-# Where the money is sent. Change these to your own accounts.
-PAYMENT_METHODS: dict[str, dict[str, str]] = {
-    "kbzpay": {"label": "KBZPay", "account": "09-xxx-xxx-xxx"},
-    "wavepay": {"label": "WavePay", "account": "09-xxx-xxx-xxx"},
-    "binance": {
-        "label": "Binance Pay",
-        "account": "Binance ID / email: xxxxxxxx",
-    },
+PAYMENT_LABELS: dict[str, str] = {
+    "kbzpay": "KBZPay",
+    "wavepay": "WavePay",
+    "binance": "Binance Pay",
 }
+
+# Where the money is sent. The owner changes these with /setpremium pay.
+DEFAULT_ACCOUNTS: dict[str, str] = {
+    "kbzpay": "09-xxx-xxx-xxx",
+    "wavepay": "09-xxx-xxx-xxx",
+    "binance": "Binance ID / email: xxxxxxxx",
+}
+PAYMENT_METHODS: dict[str, dict[str, str]] = {
+    key: {"label": label, "account": DEFAULT_ACCOUNTS[key]}
+    for key, label in PAYMENT_LABELS.items()
+}
+
+
+def _pos_int(value: object) -> int | None:
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def _nonneg_int(value: object) -> int | None:
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return number if number >= 0 else None
+
+
+def usdt_text(value: object) -> str | None:
+    """A positive USDT amount, kept as the owner wrote it."""
+    cleaned = str(value).strip()
+    try:
+        amount = float(cleaned)
+    except (TypeError, ValueError):
+        return None
+    return cleaned if amount > 0 else None
+
+
+class PremiumSettings:
+    """The owner's plan prices and payment accounts, kept in a small JSON file."""
+
+    def __init__(self, path: Path = SETTINGS_PATH) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._data = self._load()
+        self._apply(self._data)
+
+    def _load(self) -> dict:
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return raw if isinstance(raw, dict) else {}
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            tmp.write_text(json.dumps(self._data), encoding="utf-8")
+            tmp.replace(self.path)
+        except OSError:
+            pass
+
+    def _apply(self, data: dict) -> None:
+        """Put the saved values, or the defaults, into PLANS and PAYMENT_METHODS."""
+        PLANS.clear()
+        PLANS.update(DEFAULT_PLANS)
+        for key, method in PAYMENT_METHODS.items():
+            method["account"] = DEFAULT_ACCOUNTS[key]
+        saved_plans = data.get("plans")
+        if isinstance(saved_plans, dict):
+            for key, saved in saved_plans.items():
+                base = DEFAULT_PLANS.get(str(key))
+                if base is None or not isinstance(saved, dict):
+                    continue
+                days = _pos_int(saved.get("days")) or base.days
+                if "daily_limit" in saved:
+                    raw_limit = saved.get("daily_limit")
+                    if raw_limit is None:
+                        limit = None
+                    else:
+                        parsed_limit = _nonneg_int(raw_limit)
+                        if parsed_limit is None:
+                            limit = base.daily_limit
+                        else:
+                            limit = parsed_limit or None
+                else:
+                    limit = base.daily_limit
+                price_ks = _pos_int(saved.get("price_ks")) or base.price_ks
+                price_usdt = usdt_text(saved.get("price_usdt") or "") or base.price_usdt
+                PLANS[str(key)] = Plan(
+                    base.key, base.name, days, limit, price_ks, price_usdt
+                )
+        saved_payment = data.get("payment")
+        if isinstance(saved_payment, dict):
+            for key, account in saved_payment.items():
+                method = PAYMENT_METHODS.get(str(key))
+                if method is None or not isinstance(account, str):
+                    continue
+                cleaned = account.strip()
+                if cleaned:
+                    method["account"] = cleaned
+
+    def set_plan(self, key: str, **changes: object) -> Plan | None:
+        """Change one plan's fields, save, and return the new plan."""
+        with self._lock:
+            base = PLANS.get(key)
+            if base is None:
+                return None
+            days = changes.get("days", base.days)
+            if not isinstance(days, int) or days <= 0:
+                return None
+            limit = changes.get("daily_limit", base.daily_limit)
+            if limit is not None:
+                if not isinstance(limit, int) or limit < 0:
+                    return None
+                if limit == 0:
+                    limit = None
+            price_ks = changes.get("price_ks", base.price_ks)
+            if not isinstance(price_ks, int) or price_ks <= 0:
+                return None
+            price_usdt = usdt_text(changes.get("price_usdt", base.price_usdt))
+            if price_usdt is None:
+                return None
+            plan = Plan(key, base.name, days, limit, price_ks, price_usdt)
+            PLANS[key] = plan
+            saved_plans = self._data.get("plans")
+            if not isinstance(saved_plans, dict):
+                saved_plans = {}
+                self._data["plans"] = saved_plans
+            saved_plans[key] = {
+                "days": plan.days,
+                "daily_limit": plan.daily_limit,
+                "price_ks": plan.price_ks,
+                "price_usdt": plan.price_usdt,
+            }
+            self._save()
+            return plan
+
+    def set_payment(self, key: str, account: str) -> dict[str, str] | None:
+        """Change where one payment method sends money, save, and return it."""
+        method = PAYMENT_METHODS.get(key)
+        cleaned = account.strip()
+        if method is None or not cleaned:
+            return None
+        with self._lock:
+            method["account"] = cleaned
+            saved_payment = self._data.get("payment")
+            if not isinstance(saved_payment, dict):
+                saved_payment = {}
+                self._data["payment"] = saved_payment
+            saved_payment[key] = cleaned
+            self._save()
+        return method
 
 
 class SubscriptionStore:
