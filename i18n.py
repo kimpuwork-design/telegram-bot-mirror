@@ -1418,6 +1418,18 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "✅ Approved — until {until}",
     },
     "premium_rejected_note": {"my": "❌ ပယ်လိုက်ပြီ", "en": "❌ Rejected"},
+    "premium_reject_reason_ask": {
+        "my": "❌ ပယ်ရတဲ့ အကြောင်းပြချက်ကို ရိုက်ထည့်ပြီး ပို့ပါ — ဝယ်သူဆီ ချက်ချင်း ပို့ပေးမယ်။",
+        "en": "❌ Type the reason for rejecting, then send it — it goes straight to the buyer.",
+    },
+    "premium_reject_reason_done": {
+        "my": "✅ ပယ်ပြီး ဝယ်သူဆီ အကြောင်းပြချက် ပို့ပြီးပါပြီ။",
+        "en": "✅ Rejected and the reason was sent to the buyer.",
+    },
+    "premium_rejected_reason_line": {
+        "my": "\n\n📝 အကြောင်းပြချက် — {reason}",
+        "en": "\n\n📝 Reason — {reason}",
+    },
     "premium_expired": {
         "my": "⌛ ဒီတောင်းဆိုမှုက သက်တမ်းကုန်သွားပါပြီ။",
         "en": "⌛ This request has expired.",
@@ -1558,6 +1570,16 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "{index}. <code>{user_id}</code> — {plan} · {days} ရက် · {method} · {at}",
         "en": "{index}. <code>{user_id}</code> — {plan} · {days} days · {method} · {at}",
     },
+    "payment_rejected_line": {
+        "my": (
+            "{index}. <code>{user_id}</code> — ❌ {plan} · {days} ရက် · {method} · {at}\n"
+            "   📝 {reason}"
+        ),
+        "en": (
+            "{index}. <code>{user_id}</code> — ❌ {plan} · {days} days · {method} · {at}\n"
+            "   📝 {reason}"
+        ),
+    },
     "mypayments_header": {
         "my": "🧾 <b>သင့် ငွေပေးချေမှု မှတ်တမ်း</b>",
         "en": "🧾 <b>Your payments</b>",
@@ -1569,6 +1591,10 @@ _STRINGS: dict[str, dict[str, str]] = {
     "mypayments_line": {
         "my": "{index}. {plan} · {days} ရက် · {method} · {at}",
         "en": "{index}. {plan} · {days} days · {method} · {at}",
+    },
+    "mypayments_rejected_line": {
+        "my": "{index}. ❌ {plan} · {days} ရက် · {method} · {at}\n   📝 {reason}",
+        "en": "{index}. ❌ {plan} · {days} days · {method} · {at}\n   📝 {reason}",
     },
     "substats_header": {
         "my": "📊 <b>ငွေဝင်မှု စုစုပေါင်း</b>",

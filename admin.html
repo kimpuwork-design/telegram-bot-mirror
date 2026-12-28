@@ -377,6 +377,8 @@ function renderPayments(d) {
         '<span class="badge">' + esc(p.method) + '</span></div>' +
         '<div class="muted tiny" style="margin-top:4px">user ' + esc(p.user_id) +
         (p.promo ? ' · promo ' + esc(p.promo) + ' ' + esc(p.percent) + '%' : '') + '</div>' +
+        '<div class="row" style="margin-top:8px"><div class="field">' +
+        '<input data-reason="' + esc(p.token) + '" type="text" placeholder="ပယ်ရတဲ့ အကြောင်းပြချက်"></div></div>' +
         '<div class="row" style="margin-top:10px">' +
         '<button class="btn ok" data-decide="' + esc(p.token) + '" data-action="ok">✅ အတည်ပြု</button>' +
         '<button class="btn danger" data-decide="' + esc(p.token) + '" data-action="no">❌ ပယ်</button>' +
@@ -420,9 +422,18 @@ function renderPayments(d) {
 
   document.getElementById("payments").innerHTML = html;
   document.querySelectorAll("[data-decide]").forEach(btn => {
-    btn.onclick = () => post("api/payments/decide", {
-      token: btn.dataset.decide, action: btn.dataset.action,
-    });
+    btn.onclick = () => {
+      const body = { token: btn.dataset.decide, action: btn.dataset.action };
+      if (btn.dataset.action === "no") {
+        const input = document.querySelector('[data-reason="' + btn.dataset.decide + '"]');
+        body.reason = input ? input.value : "";
+        if (!body.reason.trim()) {
+          toast("ပယ်ရတဲ့ အကြောင်းပြချက် ရိုက်ထည့်ပါ", true);
+          return;
+        }
+      }
+      post("api/payments/decide", body);
+    };
   });
   const filterInput = document.getElementById("pay-filter");
   if (filterInput) {

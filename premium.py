@@ -526,8 +526,40 @@ class PaymentLog:
             "currency": currency,
             "promo": promo,
             "discount": discount,
+            "status": "approved",
             "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
+        self._append(entry)
+
+    def record_rejected(
+        self,
+        user_id: int,
+        plan: str,
+        days: int,
+        method: str,
+        reason: str,
+        amount: int | float = 0,
+        currency: str = "",
+        promo: str = "",
+        discount: int | float = 0,
+    ) -> None:
+        """Add one rejected payment request with the reason the owner gave."""
+        entry = {
+            "user_id": user_id,
+            "plan": plan,
+            "days": days,
+            "method": method,
+            "amount": amount,
+            "currency": currency,
+            "promo": promo,
+            "discount": discount,
+            "status": "rejected",
+            "reason": reason,
+            "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        self._append(entry)
+
+    def _append(self, entry: dict) -> None:
         with self._lock:
             self._data.append(entry)
             if len(self._data) > MAX_PAYMENTS:
@@ -544,9 +576,10 @@ class PaymentLog:
         return items[:limit]
 
     def entries(self) -> list[dict]:
-        """Every payment, oldest first, for exporting."""
+        """Every approved payment, oldest first, for exporting."""
         with self._lock:
-            return [dict(item) for item in self._data]
+            items = [dict(item) for item in self._data]
+        return [item for item in items if item.get("status") != "rejected"]
 
     def summary(self) -> dict:
         """Counts and money totals of every approved payment.
@@ -580,6 +613,8 @@ class PaymentLog:
         with self._lock:
             items = [dict(item) for item in self._data]
         for entry in items:
+            if entry.get("status") == "rejected":
+                continue
             add(total, entry)
             at = str(entry.get("at", ""))
             if at[:10] == today:
@@ -610,6 +645,8 @@ class PaymentLog:
         with self._lock:
             items = [dict(item) for item in self._data]
         for entry in items:
+            if entry.get("status") == "rejected":
+                continue
             code = str(entry.get("promo", "") or "")
             if not code:
                 continue

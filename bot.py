@@ -162,6 +162,7 @@ _payments: PaymentLog | None = None
 _promos: PromoCodes | None = None
 _trials: TrialClaims | None = None
 _promo_waiting: set[int] = set()
+_reject_waiting: dict[int, str] = {}
 _promo_codes: dict[int, str] = {}
 _premium_pending: dict[int, dict[str, str]] = {}
 _premium_requests: dict[str, dict] = {}
@@ -1451,6 +1452,7 @@ async def export_payments(bot: Bot, message: Message, lang: str) -> None:
 def payment_lines_text(lang: str, entries: list[dict], own: bool) -> str:
     """One line per approved payment, newest first as given."""
     key = "mypayments_line" if own else "payment_line"
+    rejected_key = "mypayments_rejected_line" if own else "payment_rejected_line"
     lines: list[str] = []
     for index, entry in enumerate(entries, 1):
         at = str(entry.get("at", ""))[:16].replace("T", " ")
@@ -1463,6 +1465,10 @@ def payment_lines_text(lang: str, entries: list[dict], own: bool) -> str:
         }
         if not own:
             fields["user_id"] = entry.get("user_id", "")
+        if entry.get("status") == "rejected":
+            fields["reason"] = html.escape(str(entry.get("reason", "")) or "-")
+            lines.append(i18n.t(lang, rejected_key, **fields))
+            continue
         lines.append(i18n.t(lang, key, **fields))
     return "\n".join(lines)
 
@@ -1888,12 +1894,13 @@ async def on_premium_pay(callback: CallbackQuery) -> None:
 
 
 async def apply_payment_decision(
-    bot: Bot, token: str, action: str
+    bot: Bot, token: str, action: str, reason: str = ""
 ) -> tuple[str, str]:
     """Approve or reject one pending payment request.
 
     Returns ("ok", until), ("no", "") or ("expired", ""). The buyer is told the
-    result and an approved payment goes into the log and the day's totals.
+    result; an approved payment goes into the log and the day's totals, while a
+    rejection is logged with its reason and grants nothing.
     """
     request = _premium_requests.get(token)
     if request is None or action not in ("ok", "no") or _subs is None:
@@ -1942,10 +1949,38 @@ async def apply_payment_decision(
                 ),
             )
         return "ok", until
-    with contextlib.suppress(TelegramAPIError):
-        await bot.send_message(
-            int(request["user_id"]), i18n.t(request["lang"], "premium_rejected")
+    if _payments is not None:
+        method_key = str(request.get("method", ""))
+        method = PAYMENT_METHODS.get(method_key)
+        try:
+            percent = int(request.get("percent", 0) or 0)
+        except (TypeError, ValueError):
+            percent = 0
+        if method_key == "binance":
+            amount = float(plan_prices(plan, percent or None)[1])
+            currency = "USDT"
+        else:
+            amount = discounted_ks(plan, percent) if percent else plan.price_ks
+            currency = "Ks"
+        _payments.record_rejected(
+            int(request["user_id"]),
+            plan.name,
+            plan.days,
+            method["label"] if method else method_key,
+            reason,
+            amount=amount,
+            currency=currency,
+            promo=str(request.get("promo", "")),
         )
+    text = i18n.t(request["lang"], "premium_rejected")
+    if reason:
+        text += i18n.t(
+            request["lang"],
+            "premium_rejected_reason_line",
+            reason=html.escape(reason),
+        )
+    with contextlib.suppress(TelegramAPIError):
+        await bot.send_message(int(request["user_id"]), text)
     return "no", ""
 
 
@@ -1959,18 +1994,24 @@ async def on_premium_decide(callback: CallbackQuery, bot: Bot) -> None:
     parts = callback.data.split(":")
     action = parts[1] if len(parts) == 3 else ""
     token = parts[2] if len(parts) == 3 else ""
+    request = _premium_requests.get(token)
+    if request is None or action not in ("ok", "no") or _subs is None:
+        await callback.answer(i18n.t(lang, "premium_expired"), show_alert=True)
+        return
+    if action == "no":
+        _reject_waiting[callback.from_user.id] = token
+        await callback.answer()
+        await callback.message.answer(i18n.t(lang, "premium_reject_reason_ask"))
+        return
+    _reject_waiting.pop(callback.from_user.id, None)
     kind, until = await apply_payment_decision(bot, token, action)
     if kind == "expired":
         await callback.answer(i18n.t(lang, "premium_expired"), show_alert=True)
         return
-    if kind == "ok":
-        await callback.answer(i18n.t(lang, "premium_approved_note", until=until[:10]))
-        await mark_premium_request(
-            callback.message, i18n.t(lang, "premium_approved_note", until=until[:10])
-        )
-        return
-    await callback.answer(i18n.t(lang, "premium_rejected_note"))
-    await mark_premium_request(callback.message, i18n.t(lang, "premium_rejected_note"))
+    await callback.answer(i18n.t(lang, "premium_approved_note", until=until[:10]))
+    await mark_premium_request(
+        callback.message, i18n.t(lang, "premium_approved_note", until=until[:10])
+    )
 
 
 CLEAR_TARGETS = ("history", "favorites", "follows", "all")
@@ -4500,6 +4541,8 @@ async def on_message(message: Message, bot: Bot) -> None:
             _growth.add_user()
 
     command = (text.split()[0].split("@")[0].lower() if text else "")
+    if command and message.from_user is not None:
+        _reject_waiting.pop(message.from_user.id, None)
     if message.from_user is not None and message.from_user.id in _announce_pending:
         lang = user_lang(message.from_user.id)
         if not text.startswith("/"):
@@ -4523,6 +4566,20 @@ async def on_message(message: Message, bot: Bot) -> None:
     ):
         token = _forward_pending.pop(message.from_user.id)
         await finish_forward(bot, message, message.from_user.id, token, text)
+        return
+
+    if (
+        message.from_user is not None
+        and message.from_user.id in _reject_waiting
+        and not text.startswith("/")
+    ):
+        token = _reject_waiting.pop(message.from_user.id)
+        lang = user_lang(message.from_user.id)
+        kind, _until = await apply_payment_decision(bot, token, "no", text.strip())
+        if kind == "expired":
+            await message.reply(i18n.t(lang, "premium_expired"))
+            return
+        await message.reply(i18n.t(lang, "premium_reject_reason_done"))
         return
 
     if (
@@ -8267,15 +8324,20 @@ async def web_promo_del(code: str) -> tuple[bool, str]:
     return True, "Promo code removed"
 
 
-async def web_decide_payment(token: str, action: str) -> tuple[bool, str]:
+async def web_decide_payment(
+    token: str, action: str, reason: str = ""
+) -> tuple[bool, str]:
     if _bot is None:
         return False, "Bot is not ready"
-    kind, until = await apply_payment_decision(_bot, token, action)
+    reason = reason.strip()
+    if action == "no" and not reason:
+        return False, "Rejection reason is required"
+    kind, until = await apply_payment_decision(_bot, token, action, reason)
     if kind == "expired":
         return False, "Request is no longer pending"
     if kind == "ok":
         return True, f"Approved until {until[:10]}"
-    return True, "Rejected"
+    return True, "Rejected and reason sent"
 
 
 async def web_payments_csv() -> str:

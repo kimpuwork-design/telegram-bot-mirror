@@ -156,7 +156,9 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         if body is None:
             return _result(False, "JSON body expected")
         ok, message = await provider.decide_payment(
-            str(body.get("token", "")), str(body.get("action", ""))
+            str(body.get("token", "")),
+            str(body.get("action", "")),
+            str(body.get("reason", "")),
         )
         return _result(ok, message)
 
