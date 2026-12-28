@@ -78,7 +78,6 @@ DEFAULT_PLAN_PLATFORMS: dict[str, tuple[str, ...]] = {
         "pinterest",
         "threads",
         "reddit",
-        "telegram",
         "direct",
     ),
     "vip": tuple(PLATFORMS.keys()),
