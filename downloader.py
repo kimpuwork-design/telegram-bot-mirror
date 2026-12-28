@@ -595,6 +595,76 @@ def embed_mp3_cover(
     return audio
 
 
+def convert_m4a(
+    audio: Path,
+    workdir: Path,
+    bitrate: int,
+    title: str,
+    artist: str,
+    progress: Progress | None = None,
+    stop=None,
+) -> Path:
+    """Encode downloaded audio as .m4a with tags and cover art."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise Unsupported("ffmpeg is not installed.")
+    cover = next(
+        (
+            path
+            for path in sorted(workdir.iterdir())
+            if path.is_file() and path.suffix.lower() in IMAGE_EXT
+        ),
+        None,
+    )
+    final = workdir / f"{audio.stem}.m4a"
+    output = workdir / f"{audio.stem}.new.m4a"
+    output.unlink(missing_ok=True)
+    if progress is not None:
+        progress.stage = "converting"
+    cmd = [ffmpeg, "-y", "-i", audio.name]
+    if cover is not None:
+        cmd += ["-i", cover.name, "-map", "0:a:0", "-map", "1:v:0"]
+    else:
+        cmd += ["-map", "0:a:0"]
+    cmd += ["-c:a", "aac", "-b:a", f"{bitrate}k"]
+    if title:
+        cmd += ["-metadata", f"title={title}"]
+    if artist:
+        cmd += ["-metadata", f"artist={artist}"]
+    if cover is not None:
+        cmd += [
+            "-c:v",
+            "mjpeg",
+            "-pix_fmt",
+            "yuvj420p",
+            "-disposition:v:0",
+            "attached_pic",
+            "-metadata:s:v",
+            "title=Album cover",
+            "-metadata:s:v",
+            "comment=Cover (front)",
+        ]
+    cmd += ["-movflags", "+faststart", output.name]
+    try:
+        returncode = _run_tool(cmd, workdir, stop, "ffmpeg-m4a.log")
+    except Stopped:
+        with contextlib.suppress(OSError):
+            output.unlink(missing_ok=True)
+        raise
+    if returncode != 0 or not output.exists() or output.stat().st_size == 0:
+        log.info("m4a conversion failed for %s", audio.name)
+        with contextlib.suppress(OSError):
+            output.unlink(missing_ok=True)
+        raise Unsupported("The audio could not be converted to M4A.")
+    with contextlib.suppress(OSError):
+        audio.unlink(missing_ok=True)
+    if cover is not None:
+        with contextlib.suppress(OSError):
+            cover.unlink(missing_ok=True)
+    output.replace(final)
+    return final
+
+
 def compress_video(video: Path, workdir: Path, stop=None) -> Path:
     """Re-encode a video at 480p to make the file smaller; returns the new file."""
     ffmpeg = shutil.which("ffmpeg")
@@ -1169,6 +1239,7 @@ class Downloader:
         stop=None,
         clip: tuple[float, float] | None = None,
         oversize: bool = False,
+        audio_format: str = "mp3",
     ) -> DownloadResult:
         if self.is_direct_url(url) or mode == "direct":
             return DownloadResult(
@@ -1186,6 +1257,7 @@ class Downloader:
             stop,
             clip,
             oversize,
+            audio_format,
         )
 
     def _fetch_with_network_fallback(
@@ -1200,6 +1272,7 @@ class Downloader:
         stop=None,
         clip: tuple[float, float] | None = None,
         oversize: bool = False,
+        audio_format: str = "mp3",
     ) -> DownloadResult:
         """Try other ways: IPv6, other clients, browser-like, no cookies."""
         first_error: Exception | None = None
@@ -1216,6 +1289,7 @@ class Downloader:
                     stop,
                     clip,
                     oversize,
+                    audio_format=audio_format,
                     **way,
                 )
             except (_YtSignIn, _Blocked) as exc:
@@ -1430,6 +1504,7 @@ class Downloader:
         use_cookies: bool = True,
         impersonate: bool = False,
         extractor_args: dict | None = None,
+        audio_format: str = "mp3",
     ) -> DownloadResult:
         limit = self.config.max_upload_bytes
         tiers = (AUDIO_TIER,) if mode == "audio" else video_tiers(quality)
@@ -1463,18 +1538,19 @@ class Downloader:
             if mode == "audio":
                 # FFmpegMetadata tags the MP3 with the title and the uploader as
                 # artist; the thumbnail is fetched here for the cover art step.
-                opts.update(
-                    format=tier,
-                    writethumbnail=True,
-                    postprocessors=[
-                        {
-                            "key": "FFmpegExtractAudio",
-                            "preferredcodec": "mp3",
-                            "preferredquality": str(bitrate),
-                        },
-                        {"key": "FFmpegMetadata"},
-                    ],
-                )
+                # M4A is encoded by convert_m4a after the download.
+                opts.update(format=tier, writethumbnail=True)
+                if audio_format != "m4a":
+                    opts.update(
+                        postprocessors=[
+                            {
+                                "key": "FFmpegExtractAudio",
+                                "preferredcodec": "mp3",
+                                "preferredquality": str(bitrate),
+                            },
+                            {"key": "FFmpegMetadata"},
+                        ],
+                    )
             else:
                 opts.update(format=tier, merge_output_format="mp4")
                 if clip is not None:
@@ -1494,8 +1570,9 @@ class Downloader:
                     )
 
             try:
+                info: dict | None = None
                 with yt_dlp.YoutubeDL(opts) as ydl:
-                    ydl.extract_info(url, download=True)
+                    info = ydl.extract_info(url, download=True)
             except DownloadError as exc:
                 if stop is not None and stop.is_set():
                     raise Stopped("stopped by user") from exc
@@ -1509,13 +1586,44 @@ class Downloader:
                 raise Stopped("stopped by user")
 
             if mode == "audio":
-                for candidate in sorted(workdir.glob("*.mp3")):
+                if audio_format == "m4a":
+                    source = self._audio_file(workdir)
+                    if source is None:
+                        last_error = Unsupported("Nothing was downloaded.")
+                        continue
+                    meta = info or {}
+                    artist = str(
+                        meta.get("artist")
+                        or meta.get("uploader")
+                        or meta.get("channel")
+                        or ""
+                    )
                     try:
-                        embed_mp3_cover(candidate, workdir, progress, stop)
+                        convert_m4a(
+                            source,
+                            workdir,
+                            bitrate,
+                            str(meta.get("title") or source.stem),
+                            artist,
+                            progress,
+                            stop,
+                        )
                     except Stopped:
                         raise
-                    except Exception:
-                        log.exception("cover art failed for %s", candidate.name)
+                    except Unsupported as exc:
+                        last_error = exc
+                        log.info("m4a conversion failed for %s: %s", url, exc)
+                        continue
+                else:
+                    for candidate in sorted(workdir.glob("*.mp3")):
+                        try:
+                            embed_mp3_cover(candidate, workdir, progress, stop)
+                        except Stopped:
+                            raise
+                        except Exception:
+                            log.exception(
+                                "cover art failed for %s", candidate.name
+                            )
 
             try:
                 output = self._output_file(workdir)
@@ -1542,6 +1650,18 @@ class Downloader:
                 raise _Blocked(str(last_error)) from last_error
             raise Unsupported(str(last_error)) from last_error
         raise last_error or Unsupported("Download failed.")
+
+    @staticmethod
+    def _audio_file(workdir: Path) -> Path | None:
+        """The downloaded audio file, whatever container it came in."""
+        files = [
+            path
+            for path in workdir.iterdir()
+            if path.is_file()
+            and path.suffix.lower() in AUDIO_EXT
+            and not path.name.endswith((".part", ".ytdl"))
+        ]
+        return max(files, key=lambda path: path.stat().st_size) if files else None
 
     @staticmethod
     def _output_file(workdir: Path) -> Path:

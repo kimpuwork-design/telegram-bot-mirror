@@ -161,6 +161,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "🎵 MP3 သာ (အသံ)",
         "en": "🎵 MP3 (audio only)",
     },
+    "button_audio_m4a": {
+        "my": "🎧 M4A",
+        "en": "🎧 M4A",
+    },
     "button_subs": {
         "my": "📝 {lang} စာတန်းထိုး",
         "en": "📝 {lang} subtitles",
@@ -464,6 +468,14 @@ _STRINGS: dict[str, dict[str, str]] = {
     "bitrate_used": {
         "my": "🎵 {bitrate} kbps MP3 နဲ့ ပြောင်းထားတယ်။",
         "en": "🎵 Converted at {bitrate} kbps MP3.",
+    },
+    "m4a_prompt": {
+        "my": "🎧 <b>M4A bitrate ရွေးပါ</b>\n128 / 192 / 256 kbps",
+        "en": "🎧 <b>Choose an M4A bitrate</b>\n128 / 192 / 256 kbps",
+    },
+    "m4a_used": {
+        "my": "🎧 {bitrate} kbps M4A နဲ့ ပြောင်းထားတယ်။",
+        "en": "🎧 Converted at {bitrate} kbps M4A.",
     },
     "stop_button": {
         "my": "🛑 ရပ်မယ်",

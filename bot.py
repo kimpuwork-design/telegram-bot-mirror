@@ -163,6 +163,7 @@ def language_keyboard() -> InlineKeyboardMarkup:
 
 QUALITY_CHOICES = (("360p", "360"), ("720p", "720"), ("1080p", "1080"))
 BITRATES = ("128", "192", "320")
+M4A_BITRATES = ("128", "192", "256")
 
 
 def bitrate_keyboard(url_key: str, preferred: int | None = None) -> InlineKeyboardMarkup:
@@ -173,6 +174,17 @@ def bitrate_keyboard(url_key: str, preferred: int | None = None) -> InlineKeyboa
             label = f"✅ {label}"
         buttons.append(
             InlineKeyboardButton(text=label, callback_data=f"mb:{kbps}:{url_key}")
+        )
+    return InlineKeyboardMarkup(inline_keyboard=[buttons])
+
+
+def m4a_bitrate_keyboard(url_key: str) -> InlineKeyboardMarkup:
+    buttons = []
+    for kbps in M4A_BITRATES:
+        buttons.append(
+            InlineKeyboardButton(
+                text=f"{kbps} kbps", callback_data=f"mb4:{kbps}:{url_key}"
+            )
         )
     return InlineKeyboardMarkup(inline_keyboard=[buttons])
 
@@ -379,7 +391,11 @@ def keyboard(
                 InlineKeyboardButton(
                     text=i18n.t(lang, "button_audio"),
                     callback_data=f"dl:audio:best:none:{url_key}",
-                )
+                ),
+                InlineKeyboardButton(
+                    text=i18n.t(lang, "button_audio_m4a"),
+                    callback_data=f"dl:m4a:best:none:{url_key}",
+                ),
             ]
         )
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -3375,7 +3391,12 @@ async def on_choice(callback: CallbackQuery, bot: Bot) -> None:
     if mode == "auto":
         mode = "video"
         quality = user_quality(callback.from_user.id)
-    if mode not in ("video", "audio") or quality not in ("best", "1080", "720", "360"):
+    if mode not in ("video", "audio", "m4a") or quality not in (
+        "best",
+        "1080",
+        "720",
+        "360",
+    ):
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
         return
     if subcode != "none" and (subcode not in SUBTITLE_LANGS or mode != "video"):
@@ -3395,18 +3416,23 @@ async def on_choice(callback: CallbackQuery, bot: Bot) -> None:
         return
 
     status = callback.message
-    if mode == "audio":
+    if mode in ("audio", "m4a"):
         await callback.answer()
         title = choice_title(status)
+        prompt_key = "m4a_prompt" if mode == "m4a" else "bitrate_prompt"
         prompt = "\n\n".join(
             part
             for part in (
                 f"<b>{html.escape(title)}</b>" if title else "",
-                i18n.t(lang, "bitrate_prompt"),
+                i18n.t(lang, prompt_key),
             )
             if part
         )
-        markup = bitrate_keyboard(url_key, user_bitrate(callback.from_user.id))
+        markup = (
+            m4a_bitrate_keyboard(url_key)
+            if mode == "m4a"
+            else bitrate_keyboard(url_key, user_bitrate(callback.from_user.id))
+        )
         if status.text is not None:
             with contextlib.suppress(TelegramAPIError):
                 await status.edit_text(prompt, reply_markup=markup)
@@ -3701,6 +3727,52 @@ async def on_bitrate(callback: CallbackQuery, bot: Bot) -> None:
             subtitle=None,
             title=title or filename_from_url(url),
             bitrate=bitrate,
+        )
+    )
+
+
+@router.callback_query(F.data.startswith("mb4:"))
+async def on_m4a_bitrate(callback: CallbackQuery, bot: Bot) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    if len(parts) != 3 or parts[1] not in M4A_BITRATES:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+
+    bitrate = int(parts[1])
+    url_key = parts[2]
+    url = _pending.get(url_key)
+    if not url:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+
+    blocked = quota_exhausted(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer()
+        await replace_with_text(bot, callback.message, blocked)
+        return
+
+    await callback.answer(i18n.t(lang, "started"))
+    status = callback.message
+    title = choice_title(status)
+
+    status_id = await start_progress(bot, status, progress_text(Progress(), lang))
+
+    asyncio.create_task(
+        _download_flow(
+            bot=bot,
+            chat_id=status.chat.id,
+            status_id=status_id,
+            user_id=callback.from_user.id,
+            lang=lang,
+            url=url,
+            mode="audio",
+            quality="best",
+            subtitle=None,
+            title=title or filename_from_url(url),
+            bitrate=bitrate,
+            audio_format="m4a",
         )
     )
 
@@ -4058,6 +4130,7 @@ async def _send_one(
     clip: tuple[float, float] | None = None,
     compress: bool = False,
     info: dict | None = None,
+    audio_format: str = "mp3",
 ) -> tuple[int, str]:
     """Download one item and send it to the chat.
 
@@ -4065,7 +4138,16 @@ async def _send_one(
     """
     assert _downloader is not None
     result = await _downloader.fetch(
-        url, mode, workdir, progress, quality, subtitle, bitrate, stop, clip
+        url,
+        mode,
+        workdir,
+        progress,
+        quality,
+        subtitle,
+        bitrate,
+        stop,
+        clip,
+        audio_format=audio_format,
     )
     if stop is not None and stop.is_set():
         raise Stopped("stopped by user")
@@ -4272,6 +4354,7 @@ async def _split_file_flow(
     workdir: Path,
     progress: Progress,
     cancel: threading.Event,
+    audio_format: str = "mp3",
 ) -> tuple[int, int, str]:
     """Download a non-video file and send it in byte-range parts."""
     assert _downloader is not None
@@ -4283,7 +4366,17 @@ async def _split_file_flow(
     progress.label = ""
 
     result = await _downloader.fetch(
-        url, mode, workdir, progress, "best", None, bitrate, cancel, None, True
+        url,
+        mode,
+        workdir,
+        progress,
+        "best",
+        None,
+        bitrate,
+        cancel,
+        None,
+        True,
+        audio_format,
     )
     if cancel.is_set():
         raise Stopped("stopped by user")
@@ -4496,6 +4589,7 @@ async def _send_one_retrying(
     clip: tuple[float, float] | None = None,
     compress: bool = False,
     info: dict | None = None,
+    audio_format: str = "mp3",
 ) -> tuple[int, str]:
     """Run _send_one again up to two more times when it hits an error."""
     last_error: Exception | None = None
@@ -4522,6 +4616,7 @@ async def _send_one_retrying(
                 clip,
                 compress,
                 info,
+                audio_format,
             )
         except (Stopped, TooLarge):
             raise
@@ -4558,6 +4653,7 @@ async def _download_flow(
     burn: bool = False,
     clip: tuple[float, float] | None = None,
     compress: bool = False,
+    audio_format: str = "mp3",
 ) -> None:
     assert _slots is not None
     progress = Progress()
@@ -4594,6 +4690,7 @@ async def _download_flow(
                     clip,
                     compress,
                     info,
+                    audio_format,
                 )
             except TooLarge as exc:
                 if exc.direct or is_direct_file(url):
@@ -4619,6 +4716,7 @@ async def _download_flow(
                         workdir=workdir,
                         progress=progress,
                         cancel=cancel,
+                        audio_format=audio_format,
                     )
                     subs_state = ""
                 else:
@@ -4664,7 +4762,8 @@ async def _download_flow(
         else:
             final_text = i18n.t(lang, "done", size=human_bytes(size))
         if mode == "audio":
-            final_text += "\n" + i18n.t(lang, "bitrate_used", bitrate=bitrate)
+            used_key = "m4a_used" if audio_format == "m4a" else "bitrate_used"
+            final_text += "\n" + i18n.t(lang, used_key, bitrate=bitrate)
         if subtitle:
             subs_key = {
                 "burned": "subs_burned",
