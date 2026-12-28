@@ -50,6 +50,8 @@ OTHER_EXT = {
     ".svg", ".psd", ".ttf", ".otf",
 }
 DIRECT_EXT = VIDEO_EXT | AUDIO_EXT | OTHER_EXT
+# Pictures yt-dlp saves as thumbnails, used for the MP3 cover art.
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 
 # What a file's type looks like in HTTP headers, for links without an extension.
 MIME_EXT = {
@@ -421,6 +423,72 @@ def burn_subtitles(
     if not output.exists() or output.stat().st_size == 0:
         raise Unsupported("The subtitles could not be added to the video.")
     return output
+
+
+def embed_mp3_cover(
+    audio: Path,
+    workdir: Path,
+    progress: Progress | None = None,
+    stop=None,
+) -> Path:
+    """Put the downloaded thumbnail on an MP3 as cover art; keep going on errors."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return audio
+    cover = next(
+        (
+            path
+            for path in sorted(workdir.iterdir())
+            if path.is_file() and path.suffix.lower() in IMAGE_EXT
+        ),
+        None,
+    )
+    if cover is None:
+        return audio
+    output = workdir / f"{audio.stem}.cover.mp3"
+    output.unlink(missing_ok=True)
+    if progress is not None:
+        progress.stage = "converting"
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-i",
+        audio.name,
+        "-i",
+        cover.name,
+        "-c",
+        "copy",
+        "-map",
+        "0:0",
+        "-map",
+        "1:0",
+        "-write_id3v1",
+        "1",
+        "-id3v2_version",
+        "3",
+        "-metadata:s:v",
+        "title=Album cover",
+        "-metadata:s:v",
+        "comment=Cover (front)",
+        output.name,
+    ]
+    try:
+        returncode = _run_tool(cmd, workdir, stop, "ffmpeg-cover.log")
+    except Stopped:
+        with contextlib.suppress(OSError):
+            output.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            cover.unlink(missing_ok=True)
+        raise
+    if returncode == 0 and output.is_file() and output.stat().st_size > 0:
+        output.replace(audio)
+    else:
+        log.info("cover art could not be added to %s", audio.name)
+        with contextlib.suppress(OSError):
+            output.unlink(missing_ok=True)
+    with contextlib.suppress(OSError):
+        cover.unlink(missing_ok=True)
+    return audio
 
 
 def compress_video(video: Path, workdir: Path, stop=None) -> Path:
@@ -1182,8 +1250,11 @@ class Downloader:
                 paths={"temp": str(temp_dir)},
             )
             if mode == "audio":
+                # FFmpegMetadata tags the MP3 with the title and the uploader as
+                # artist; the thumbnail is fetched here for the cover art step.
                 opts.update(
                     format=tier,
+                    writethumbnail=True,
                     postprocessors=[
                         {
                             "key": "FFmpegExtractAudio",
@@ -1225,6 +1296,15 @@ class Downloader:
 
             if stop is not None and stop.is_set():
                 raise Stopped("stopped by user")
+
+            if mode == "audio":
+                for candidate in sorted(workdir.glob("*.mp3")):
+                    try:
+                        embed_mp3_cover(candidate, workdir, progress, stop)
+                    except Stopped:
+                        raise
+                    except Exception:
+                        log.exception("cover art failed for %s", candidate.name)
 
             try:
                 output = self._output_file(workdir)
