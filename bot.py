@@ -153,6 +153,8 @@ _searches: dict[str, list[PlaylistEntry]] = {}
 _search_queries: dict[str, str] = {}
 SEARCH_PAGE_SIZE = 5
 SEARCH_MAX = 25
+_history_pages: dict[str, tuple[list[Entry], str, str]] = {}
+HISTORY_PAGE_SIZE = 5
 BATCH_VISIBLE = 15
 _background_tasks: set[asyncio.Task] = set()
 _thumbnails: dict[str, str] = {}
@@ -687,10 +689,17 @@ def playlist_selected_mp3_keyboard(
 
 
 def history_keyboard(
-    playlist_key: str, entries: list[Entry], lang: str
+    playlist_key: str,
+    entries: list[Entry],
+    lang: str,
+    page: int = 0,
+    token: str = "",
 ) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
-    for index, entry in enumerate(entries):
+    start = page * HISTORY_PAGE_SIZE if token else 0
+    shown = entries[start : start + HISTORY_PAGE_SIZE] if token else entries
+    for offset, entry in enumerate(shown):
+        index = start + offset
         label = re.sub(r"\s+", " ", entry.title).strip()[:40] or i18n.t(
             lang, "item_n", n=index + 1
         )
@@ -703,6 +712,26 @@ def history_keyboard(
                 )
             ]
         )
+    if token:
+        nav: list[InlineKeyboardButton] = []
+        if page > 0:
+            nav.append(
+                button(
+                    i18n.t(lang, "search_prev"),
+                    f"hp:{token}:{page - 1}",
+                    "primary",
+                )
+            )
+        if start + HISTORY_PAGE_SIZE < len(entries):
+            nav.append(
+                button(
+                    i18n.t(lang, "search_next"),
+                    f"hp:{token}:{page + 1}",
+                    "primary",
+                )
+            )
+        if nav:
+            rows.append(nav)
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -993,6 +1022,48 @@ async def show_favorites(
     )
 
 
+def history_page_count(entries: list[Entry]) -> int:
+    return max(1, (len(entries) + HISTORY_PAGE_SIZE - 1) // HISTORY_PAGE_SIZE)
+
+
+def history_page_text(
+    entries: list[Entry], query: str, page: int, lang: str
+) -> str:
+    start = page * HISTORY_PAGE_SIZE
+    shown = entries[start : start + HISTORY_PAGE_SIZE]
+    pages = history_page_count(entries)
+    if query:
+        lines = [
+            i18n.t(
+                lang,
+                "history_search_header",
+                query=html.escape(query),
+                count=len(entries),
+            )
+        ]
+    else:
+        lines = [i18n.t(lang, "history_header")]
+    if pages > 1:
+        lines.append(
+            i18n.t(lang, "history_page_line", page=page + 1, pages=pages)
+        )
+    for offset, entry in enumerate(shown):
+        index = start + offset + 1
+        title = re.sub(r"\s+", " ", entry.title).strip() or entry.url
+        lines.append(f"{index}. {html.escape(title[:70])}")
+    return "\n".join(lines)
+
+
+def remember_history(entries: list[Entry], query: str = "") -> str:
+    key = secrets.token_hex(6)
+    playlist_key = remember_playlist([(entry.title, entry.url) for entry in entries])
+    _history_pages[key] = (entries, query, playlist_key)
+    while len(_history_pages) > 1500:
+        oldest = next(iter(_history_pages))
+        _history_pages.pop(oldest, None)
+    return key
+
+
 async def show_history(
     message: Message, lang: str, user_id: int | None = None, query: str = ""
 ) -> None:
@@ -1011,28 +1082,44 @@ async def show_history(
                 i18n.t(lang, "history_search_empty", query=html.escape(query.strip()))
             )
             return
-        lines = [
-            i18n.t(
-                lang,
-                "history_search_header",
-                query=html.escape(query.strip()),
-                count=len(entries),
-            )
-        ]
-    else:
-        if not entries:
-            await message.answer(i18n.t(lang, "history_empty"))
-            return
-        lines = [i18n.t(lang, "history_header")]
-    for index, entry in enumerate(entries, 1):
-        title = re.sub(r"\s+", " ", entry.title).strip() or entry.url
-        lines.append(f"{index}. {html.escape(title[:70])}")
-    items = [(entry.title, entry.url) for entry in entries]
+    elif not entries:
+        await message.answer(i18n.t(lang, "history_empty"))
+        return
+    cleaned = query.strip()
+    token = remember_history(entries, cleaned)
+    playlist_key = _history_pages[token][2]
     await message.answer(
-        "\n".join(lines),
-        reply_markup=history_keyboard(remember_playlist(items), entries, lang),
+        history_page_text(entries, cleaned, 0, lang),
+        reply_markup=history_keyboard(playlist_key, entries, lang, 0, token),
         disable_web_page_preview=True,
     )
+
+
+@router.callback_query(F.data.startswith("hp:"))
+async def on_history_page(callback: CallbackQuery) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    if len(parts) != 3:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+    token = parts[1]
+    page_data = _history_pages.get(token)
+    try:
+        page = int(parts[2])
+    except ValueError:
+        page = -1
+    if not page_data or not 0 <= page < history_page_count(page_data[0]):
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+    entries, query, playlist_key = page_data
+    await callback.answer()
+    with contextlib.suppress(TelegramAPIError):
+        await callback.message.edit_text(
+            history_page_text(entries, query, page, lang),
+            reply_markup=history_keyboard(playlist_key, entries, lang, page, token),
+            disable_web_page_preview=True,
+        )
 
 
 async def export_history(bot: Bot, message: Message, lang: str) -> None:

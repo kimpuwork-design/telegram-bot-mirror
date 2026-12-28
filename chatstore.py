@@ -25,7 +25,7 @@ from history import Entry
 log = logging.getLogger(__name__)
 
 NOTE_MARKER = "KLS1:"
-MAX_HISTORY = 5
+MAX_HISTORY = 20
 MAX_FAVOURITES = 50
 MAX_FOLLOWS = 10
 SAVE_DELAY_SECONDS = 0.8

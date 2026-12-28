@@ -584,6 +584,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "🔎 “{query}” နဲ့ ကိုက်ညီတဲ့ မှတ်တမ်း မတွေ့ပါ။",
         "en": "🔎 No history matches “{query}”.",
     },
+    "history_page_line": {
+        "my": "📄 စာမျက်နှာ {page}/{pages}",
+        "en": "📄 Page {page}/{pages}",
+    },
     "invite_text": {
         "my": (
             "🤝 <b>မိတ်ဆက်လင့်နဲ့ အပိုဒေါင်းလုဒ်</b>\n\n"
@@ -623,8 +627,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         ),
     },
     "history_header": {
-        "my": "🕘 <b>မကြာသေးခင်က ဒေါင်းလုဒ် ၅ ခု</b>\n\nပြန်ဒေါင်းလုဒ်လုပ်ချင်တာကို ရွေးပါ။",
-        "en": "🕘 <b>Your last 5 downloads</b>\n\nPick one to download again.",
+        "my": "🕘 <b>မှတ်တမ်း</b>\n\nပြန်ဒေါင်းလုဒ်လုပ်ချင်တာကို ရွေးပါ။",
+        "en": "🕘 <b>Your history</b>\n\nPick one to download again.",
     },
     "media_downloading": {
         "my": "⬇️ <b>Telegram ကနေ ဖိုင်ကို သိမ်းနေတယ်…</b>",
