@@ -822,3 +822,12 @@ class TrialClaims:
             self._data.append(user_id)
             self._save()
             return True
+
+    def reset(self, user_id: int) -> bool:
+        """Let this user take the free trial again."""
+        with self._lock:
+            if user_id not in self._data:
+                return False
+            self._data.remove(user_id)
+            self._save()
+            return True

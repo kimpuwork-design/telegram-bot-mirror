@@ -75,6 +75,17 @@ class MonthlyQuota:
             entry["bytes"] = int(entry.get("bytes", 0)) + max(0, int(size))
             self._save()
 
+    def reset(self, user_id: int) -> bool:
+        """Put this user's downloads for the current month back to zero."""
+        with self._lock:
+            users = self._users()
+            key = str(user_id)
+            if key not in users:
+                return False
+            users.pop(key, None)
+            self._save()
+            return True
+
 
 OVERRIDES_PATH = Path("quota_overrides.json")
 

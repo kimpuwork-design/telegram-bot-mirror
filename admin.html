@@ -652,11 +652,34 @@ function renderUsers(d) {
     const usage = u.limit == null
       ? u.usage_count + " ခု (ကန့်သတ်မချက်)"
       : u.usage_count + " / " + u.limit + " ခု";
+    const lang = u.language === "en" ? "en" : "my";
+    const quality = u.quality || "best";
+    const bitrate = Number(u.bitrate) || 192;
+    const hasOverride = u.quota_override != null;
+    const qualityOptions = [["best", "⭐ Best"], ["1080", "1080p"], ["720", "720p"], ["360", "360p"]];
+    let qualitySelect = "";
+    for (const [value, label] of qualityOptions) {
+      qualitySelect += '<option value="' + value + '"' +
+        (quality === value ? " selected" : "") + '>' + label + '</option>';
+    }
+    let bitrateSelect = "";
+    for (const value of [128, 192, 320]) {
+      bitrateSelect += '<option value="' + value + '"' +
+        (bitrate === value ? " selected" : "") + '>' + value + ' kbps</option>';
+    }
     html += '<div class="user-box">' +
       '<div class="kv"><span>User ID</span><b>' + esc(u.user_id) + '</b></div>' +
       '<div class="kv"><span>အစီအစဉ်</span><b>' +
         (u.plan_name ? esc(u.plan_name) + ' · ' + esc(fmtTime(u.until)) : "Free") + '</b></div>' +
       '<div class="kv"><span>ဒီလ အသုံးပြုမှု</span><b>' + esc(usage) + '</b></div>' +
+      '<div class="kv"><span>ဘာသာစကား</span><b>' + (lang === "en" ? "English" : "မြန်မာ") + '</b></div>' +
+      '<div class="kv"><span>မူလအရည်အသွေး</span><b>' +
+        (quality === "best" ? "⭐ Best" : esc(quality) + "p") + '</b></div>' +
+      '<div class="kv"><span>MP3 bitrate</span><b>' + esc(bitrate) + ' kbps</b></div>' +
+      '<div class="kv"><span>အခမဲ့ trial</span><b>' +
+        (u.trial_claimed ? "သုံးပြီး" : "မသုံးရသေး") + '</b></div>' +
+      '<div class="kv"><span>သီးသန့် quota</span><b>' +
+        (hasOverride ? esc(u.quota_override) + " ခု" : "မရှိ") + '</b></div>' +
       '<div class="kv"><span>ပိတ်ထားခြင်း</span><b>' +
         (u.banned ? '<span class="badge danger">Banned</span>' : '<span class="badge ok">Active</span>') +
       '</b></div>' +
@@ -670,6 +693,25 @@ function renderUsers(d) {
       (u.banned
         ? '<button class="btn ok" id="unban-btn">ပြန်ဖွင့်</button>'
         : '<button class="btn danger" id="ban-btn">ပိတ်မည်</button>') +
+      '</div><div class="row" style="margin-top:8px">' +
+      '<div class="field"><label>ဘာသာစကား</label><select id="user-lang">' +
+      '<option value="my"' + (lang === "my" ? " selected" : "") + '>မြန်မာ</option>' +
+      '<option value="en"' + (lang === "en" ? " selected" : "") + '>English</option></select></div>' +
+      '<div class="field"><label>မူလအရည်အသွေး</label><select id="user-quality">' +
+      qualitySelect + '</select></div>' +
+      '<div class="field"><label>MP3 bitrate</label><select id="user-bitrate">' +
+      bitrateSelect + '</select></div>' +
+      '<button class="btn primary" id="user-prefs-save">သိမ်း</button></div>' +
+      '<div class="row" style="margin-top:8px">' +
+      '<div class="field"><label>သီးသန့် quota override (ခု)</label>' +
+      '<input id="user-quota" type="number" min="1" placeholder="50" value="' +
+      (hasOverride ? esc(u.quota_override) : "") + '"></div>' +
+      '<button class="btn" id="user-quota-save">သတ်မှတ်</button>' +
+      (hasOverride ? '<button class="btn danger" id="user-quota-del">ဖျက်</button>' : '') +
+      '</div><div class="row" style="margin-top:8px">' +
+      '<button class="btn" id="user-reset-usage">ဒီလ အသုံးပြုမှု သုည</button>' +
+      (u.trial_claimed ? '<button class="btn" id="user-reset-trial">Trial ပြန်စမ်းခွင့်</button>' : '') +
+      '<button class="btn danger" id="user-clear">သိမ်းထားချက်များ ရှင်းမည်</button>' +
       '</div></div>';
   }
   html += '</div>';
@@ -705,6 +747,17 @@ function renderUsers(d) {
   }
   if (app.user) {
     const id = app.user.user_id;
+    const refreshUser = async () => {
+      try {
+        const res = await fetch("api/user/lookup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user_id: id }),
+        });
+        const data = await res.json();
+        if (data.ok) { app.user = data.data; render(); }
+      } catch (err) {}
+    };
     const grant = document.getElementById("grant-btn");
     if (grant) {
       grant.onclick = () => post("api/user/grant", {
@@ -719,6 +772,56 @@ function renderUsers(d) {
     if (banBtn) banBtn.onclick = () => post("api/user/ban", { user_id: id });
     const unbanBtn = document.getElementById("unban-btn");
     if (unbanBtn) unbanBtn.onclick = () => post("api/user/unban", { user_id: id });
+    const prefsSave = document.getElementById("user-prefs-save");
+    if (prefsSave) {
+      prefsSave.onclick = async () => {
+        const res = await post("api/user/settings", {
+          user_id: id,
+          language: document.getElementById("user-lang").value,
+          quality: document.getElementById("user-quality").value,
+          bitrate: document.getElementById("user-bitrate").value,
+        });
+        if (res.ok) await refreshUser();
+      };
+    }
+    const quotaSave = document.getElementById("user-quota-save");
+    if (quotaSave) {
+      quotaSave.onclick = async () => {
+        const res = await post("api/user/quota", {
+          user_id: id,
+          count: document.getElementById("user-quota").value,
+        });
+        if (res.ok) await refreshUser();
+      };
+    }
+    const quotaDel = document.getElementById("user-quota-del");
+    if (quotaDel) {
+      quotaDel.onclick = async () => {
+        const res = await post("api/user/quota", { user_id: id, count: "" });
+        if (res.ok) await refreshUser();
+      };
+    }
+    const resetUsage = document.getElementById("user-reset-usage");
+    if (resetUsage) {
+      resetUsage.onclick = async () => {
+        const res = await post("api/user/reset_usage", { user_id: id });
+        if (res.ok) await refreshUser();
+      };
+    }
+    const resetTrial = document.getElementById("user-reset-trial");
+    if (resetTrial) {
+      resetTrial.onclick = async () => {
+        const res = await post("api/user/reset_trial", { user_id: id });
+        if (res.ok) await refreshUser();
+      };
+    }
+    const clearUser = document.getElementById("user-clear");
+    if (clearUser) {
+      clearUser.onclick = async () => {
+        const res = await post("api/user/clear", { user_id: id });
+        if (res.ok) await refreshUser();
+      };
+    }
   }
   document.querySelectorAll("[data-unban]").forEach(btn => {
     btn.onclick = () => post("api/user/unban", { user_id: btn.dataset.unban });

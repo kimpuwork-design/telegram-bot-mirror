@@ -8810,11 +8810,35 @@ async def web_payments_csv() -> str:
 
 async def web_user_info(user_id: int) -> dict | None:
     """What the panel shows about one user, or None when nothing is known."""
+    if _notes is not None:
+        await _notes.ensure(user_id)
     plan = active_subscription(user_id)
     usage, max_count = usage_with_limits(user_id)
     banned = _bans.is_banned(user_id) if _bans is not None else False
     known = _stats is not None and user_id in set(_stats.user_ids())
-    if not known and plan is None and usage.count == 0 and not banned:
+    override = (
+        _quota_overrides.get(user_id) if _quota_overrides is not None else None
+    )
+    trial_claimed = _trials.claimed(user_id) if _trials is not None else False
+    language = _notes.language(user_id) if _notes is not None else None
+    quality = _notes.quality(user_id) if _notes is not None else None
+    bitrate = _notes.bitrate(user_id) if _notes is not None else None
+    saved = bool(language or quality or bitrate is not None)
+    if not saved and _notes is not None:
+        saved = bool(
+            _notes.recent(user_id)
+            or _notes.favourites(user_id)
+            or _notes.follows(user_id)
+        )
+    if (
+        not known
+        and plan is None
+        and usage.count == 0
+        and not banned
+        and override is None
+        and not trial_claimed
+        and not saved
+    ):
         return None
     return {
         "user_id": user_id,
@@ -8822,10 +8846,18 @@ async def web_user_info(user_id: int) -> dict | None:
         "plan_name": plan[0].name if plan is not None else None,
         "until": plan[1] if plan is not None else None,
         "usage_count": usage.count,
+        "bytes_used": usage.bytes_used,
         "limit": max_count,
         "remaining": usage.remaining_count if max_count is not None else None,
         "banned": banned,
         "known": known,
+        "language": language if language in i18n.LANGS else i18n.DEFAULT,
+        "quality": (
+            quality if quality in ("360", "720", "1080", "best") else "best"
+        ),
+        "bitrate": bitrate if bitrate is not None else 192,
+        "trial_claimed": trial_claimed,
+        "quota_override": override,
     }
 
 
@@ -8859,6 +8891,101 @@ async def web_unban_user(user_id: int) -> tuple[bool, str]:
     if not _bans.remove(user_id):
         return False, "User is not banned"
     return True, f"User {user_id} unbanned"
+
+
+async def web_set_user_settings(user_id: int, changes: dict) -> tuple[bool, str]:
+    """Change one user's language, default quality or MP3 bitrate."""
+    if _notes is None:
+        return False, "User notes are not loaded"
+    if user_id <= 0:
+        return False, "user_id must be a whole number"
+    language = changes.get("language")
+    quality = changes.get("quality")
+    bitrate_text = changes.get("bitrate")
+    updates = 0
+    if language is not None:
+        if str(language).strip() not in i18n.LANGS:
+            return False, "language must be my or en"
+        updates += 1
+    if quality is not None:
+        if str(quality).strip() not in ("360", "720", "1080", "best"):
+            return False, "quality must be 360, 720, 1080 or best"
+        updates += 1
+    bitrate: int | None = None
+    if bitrate_text is not None:
+        try:
+            number = int(str(bitrate_text).strip())
+        except ValueError:
+            return False, "bitrate must be 128, 192 or 320"
+        if number not in (128, 192, 320):
+            return False, "bitrate must be 128, 192 or 320"
+        bitrate = number
+        updates += 1
+    if not updates:
+        return False, "Nothing to change"
+    await _notes.ensure(user_id)
+    if language is not None:
+        _notes.set_language(user_id, str(language).strip())
+    if quality is not None:
+        _notes.set_quality(user_id, str(quality).strip())
+    if bitrate is not None:
+        _notes.set_bitrate(user_id, bitrate)
+    return True, "User settings saved"
+
+
+async def web_set_user_quota(user_id: int, count: int | None) -> tuple[bool, str]:
+    """Give one user a personal monthly download limit, or remove it."""
+    if _quota_overrides is None:
+        return False, "Quota overrides are not loaded"
+    if user_id <= 0:
+        return False, "user_id must be a whole number"
+    if count is None:
+        if not _quota_overrides.remove(user_id):
+            return False, "This user has no quota override"
+        return True, "Quota override removed"
+    if count <= 0:
+        return False, "count must be a whole number"
+    _quota_overrides.set(user_id, count)
+    return True, f"Quota override set to {count}"
+
+
+async def web_reset_usage(user_id: int) -> tuple[bool, str]:
+    """Zero one user's downloads for this month."""
+    if _quota is None:
+        return False, "Quota is not loaded"
+    if user_id <= 0:
+        return False, "user_id must be a whole number"
+    _quota.reset(user_id)
+    return True, "Monthly usage reset"
+
+
+async def web_reset_trial(user_id: int) -> tuple[bool, str]:
+    """Let one user take the free Premium trial again."""
+    if _trials is None:
+        return False, "Trials are not loaded"
+    if user_id <= 0:
+        return False, "user_id must be a whole number"
+    if _trials.reset(user_id):
+        return True, "Free trial allowed again"
+    return True, "Free trial was not used"
+
+
+async def web_clear_user(user_id: int) -> tuple[bool, str]:
+    """Erase one user's saved history, favourites and follows."""
+    if _notes is None:
+        return False, "User notes are not loaded"
+    if user_id <= 0:
+        return False, "user_id must be a whole number"
+    await _notes.ensure(user_id)
+    removed = _notes.clear(user_id, "all")
+    total = sum(removed.values())
+    if not total:
+        return True, "Nothing saved to clear"
+    return True, (
+        f"Cleared {total} saved item(s): history {removed.get('history', 0)}, "
+        f"favourites {removed.get('favorites', 0)}, "
+        f"follows {removed.get('follows', 0)}"
+    )
 
 
 async def web_set_payment(key: str, account: str) -> tuple[bool, str]:
@@ -9128,6 +9255,11 @@ async def main() -> None:
             remove_sub=web_remove_sub,
             ban_user=web_ban_user,
             unban_user=web_unban_user,
+            set_user_settings=web_set_user_settings,
+            set_user_quota=web_set_user_quota,
+            reset_usage=web_reset_usage,
+            reset_trial=web_reset_trial,
+            clear_user=web_clear_user,
             set_payment=web_set_payment,
             set_platforms=web_set_platforms,
             set_bot_settings=web_set_bot_settings,

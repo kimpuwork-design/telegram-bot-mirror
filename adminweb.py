@@ -30,6 +30,11 @@ PROVIDER_METHODS = (
     "remove_sub",
     "ban_user",
     "unban_user",
+    "set_user_settings",
+    "set_user_quota",
+    "reset_usage",
+    "reset_trial",
+    "clear_user",
     "set_payment",
     "set_platforms",
     "set_bot_settings",
@@ -299,6 +304,69 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         ok, message = await provider.unban_user(user_id)
         return _result(ok, message)
 
+    async def user_settings(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        user_id = _whole(body, "user_id")
+        if user_id is None or user_id <= 0:
+            return _result(False, "user_id must be a whole number")
+        changes = {
+            name: body[name]
+            for name in ("language", "quality", "bitrate")
+            if name in body and body[name] is not None
+        }
+        ok, message = await provider.set_user_settings(user_id, changes)
+        return _result(ok, message)
+
+    async def user_quota(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        user_id = _whole(body, "user_id")
+        if user_id is None or user_id <= 0:
+            return _result(False, "user_id must be a whole number")
+        raw = body.get("count")
+        count: int | None
+        if raw in (None, ""):
+            count = None
+        else:
+            count = _whole(body, "count")
+            if count is None or count <= 0:
+                return _result(False, "count must be a whole number")
+        ok, message = await provider.set_user_quota(user_id, count)
+        return _result(ok, message)
+
+    async def user_reset_usage(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        user_id = _whole(body, "user_id")
+        if user_id is None or user_id <= 0:
+            return _result(False, "user_id must be a whole number")
+        ok, message = await provider.reset_usage(user_id)
+        return _result(ok, message)
+
+    async def user_reset_trial(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        user_id = _whole(body, "user_id")
+        if user_id is None or user_id <= 0:
+            return _result(False, "user_id must be a whole number")
+        ok, message = await provider.reset_trial(user_id)
+        return _result(ok, message)
+
+    async def user_clear(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        user_id = _whole(body, "user_id")
+        if user_id is None or user_id <= 0:
+            return _result(False, "user_id must be a whole number")
+        ok, message = await provider.clear_user(user_id)
+        return _result(ok, message)
+
     async def set_payment(request: web.Request) -> web.StreamResponse:
         body = await _read_json(request)
         if body is None:
@@ -345,6 +413,11 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     app.router.add_post("/api/user/remove_sub", remove_sub)
     app.router.add_post("/api/user/ban", ban_user)
     app.router.add_post("/api/user/unban", unban_user)
+    app.router.add_post("/api/user/settings", user_settings)
+    app.router.add_post("/api/user/quota", user_quota)
+    app.router.add_post("/api/user/reset_usage", user_reset_usage)
+    app.router.add_post("/api/user/reset_trial", user_reset_trial)
+    app.router.add_post("/api/user/clear", user_clear)
     app.router.add_post("/api/payment-account", set_payment)
     app.router.add_post("/api/platforms", set_platforms)
     app.router.add_post("/api/bot-settings", set_bot_settings)
