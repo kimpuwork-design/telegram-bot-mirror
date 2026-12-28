@@ -4012,6 +4012,78 @@ async def on_message(message: Message, bot: Bot) -> None:
         )
         return
 
+    if command in ("/grantsub", "/remsub", "/subs"):
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id or _subs is None:
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        pieces = text.split()
+        if command == "/grantsub":
+            if len(pieces) not in (3, 4):
+                await message.reply(i18n.t(lang, "grant_sub_usage"))
+                return
+            plan_key = pieces[3].lower() if len(pieces) == 4 else "premium"
+            if plan_key not in PLANS:
+                await message.reply(i18n.t(lang, "grant_sub_unknown_plan"))
+                return
+            try:
+                target_id = int(pieces[1])
+                days = int(pieces[2])
+            except ValueError:
+                await message.reply(i18n.t(lang, "grant_sub_usage"))
+                return
+            if target_id <= 0 or days <= 0:
+                await message.reply(i18n.t(lang, "grant_sub_usage"))
+                return
+            until = _subs.grant(target_id, plan_key, days)
+            await message.reply(
+                i18n.t(
+                    lang,
+                    "grant_sub_done",
+                    user_id=target_id,
+                    plan=PLANS[plan_key].name,
+                    days=days,
+                    until=until[:10],
+                )
+            )
+            return
+        if command == "/remsub":
+            if len(pieces) != 2:
+                await message.reply(i18n.t(lang, "remsub_usage"))
+                return
+            try:
+                target_id = int(pieces[1])
+            except ValueError:
+                await message.reply(i18n.t(lang, "remsub_usage"))
+                return
+            if _subs.remove(target_id):
+                await message.reply(
+                    i18n.t(lang, "remsub_done", user_id=target_id)
+                )
+            else:
+                await message.reply(
+                    i18n.t(lang, "remsub_missing", user_id=target_id)
+                )
+            return
+        rows = _subs.active_list()
+        if not rows:
+            await message.reply(i18n.t(lang, "subs_empty"))
+            return
+        lines = [i18n.t(lang, "subs_header")]
+        for index, (user_id, plan, until) in enumerate(rows, 1):
+            lines.append(
+                i18n.t(
+                    lang,
+                    "subs_line",
+                    index=index,
+                    user_id=user_id,
+                    plan=plan.name,
+                    until=until[:10],
+                )
+            )
+        await message.reply("\n".join(lines))
+        return
+
     if command in ("/setquota", "/delquota"):
         lang = user_lang(message.from_user.id)
         if _owner_id is None or message.from_user.id != _owner_id:

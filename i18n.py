@@ -1370,6 +1370,48 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "⌛ <b>{plan}</b> သက်တမ်း ကုန်သွားပါပြီ — Free plan ပြန်ဖြစ်သွားပြီ။ ဆက်သုံးချင်ရင် /premium ပို့ပါ။",
         "en": "⌛ Your <b>{plan}</b> has ended — you are back on the Free plan. Send /premium to continue.",
     },
+    "grant_sub_usage": {
+        "my": (
+            "📊 အသုံးပြုနည်း — /grantsub <user_id> <days> [premium|vip]\n"
+            "ဖျက်ချင်ရင် /remsub <user_id> · စာရင်းကြည့်ရန် /subs"
+        ),
+        "en": (
+            "📊 Usage — /grantsub <user_id> <days> [premium|vip]\n"
+            "To remove — /remsub <user_id> · To list — /subs"
+        ),
+    },
+    "grant_sub_done": {
+        "my": "✅ <code>{user_id}</code> — <b>{plan}</b> {days} ရက် ({until} အထိ) ပေးပြီးပါပြီ။",
+        "en": "✅ <code>{user_id}</code> — <b>{plan}</b> for {days} days (until {until}).",
+    },
+    "grant_sub_unknown_plan": {
+        "my": "❌ အစီအစဉ် မရှိပါ — premium သို့ vip ရွေးပါ။",
+        "en": "❌ Unknown plan — choose premium or vip.",
+    },
+    "remsub_usage": {
+        "my": "📊 အသုံးပြုနည်း — /remsub <user_id>",
+        "en": "📊 Usage — /remsub <user_id>",
+    },
+    "remsub_done": {
+        "my": "✅ <code>{user_id}</code> ရဲ့ subscription ဖျက်ပြီးပါပြီ။",
+        "en": "✅ Removed the subscription of <code>{user_id}</code>.",
+    },
+    "remsub_missing": {
+        "my": "📊 <code>{user_id}</code> မှာ subscription မရှိပါ။",
+        "en": "📊 <code>{user_id}</code> has no subscription.",
+    },
+    "subs_empty": {
+        "my": "📊 လက်ရှိ subscriber မရှိပါ။",
+        "en": "📊 No active subscribers.",
+    },
+    "subs_header": {
+        "my": "👑 <b>လက်ရှိ subscribers</b>",
+        "en": "👑 <b>Active subscribers</b>",
+    },
+    "subs_line": {
+        "my": "{index}. <code>{user_id}</code> — {plan} — {until} အထိ",
+        "en": "{index}. <code>{user_id}</code> — {plan} — until {until}",
+    },
     "clear_usage": {
         "my": (
             "🧹 /clear history • /clear favorites • /clear follows • /clear all "

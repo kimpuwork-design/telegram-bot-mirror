@@ -84,6 +84,10 @@ class SubscriptionStore:
 
     def activate(self, user_id: int, plan_key: str) -> str:
         """Start the plan, or add to the days still left, and return the end."""
+        return self.grant(user_id, plan_key, PLANS[plan_key].days)
+
+    def grant(self, user_id: int, plan_key: str, days: int) -> str:
+        """Give this user the plan for a number of days, adding to days left."""
         plan = PLANS[plan_key]
         now = datetime.now(timezone.utc)
         start = now
@@ -99,7 +103,7 @@ class SubscriptionStore:
                     previous = previous.replace(tzinfo=timezone.utc)
                 if previous > now:
                     start = previous
-        until_text = (start + timedelta(days=plan.days)).isoformat(timespec="seconds")
+        until_text = (start + timedelta(days=days)).isoformat(timespec="seconds")
         with self._lock:
             self._data[str(user_id)] = {
                 "plan": plan_key,
@@ -109,6 +113,38 @@ class SubscriptionStore:
             }
             self._save()
         return until_text
+
+    def remove(self, user_id: int) -> bool:
+        with self._lock:
+            if str(user_id) not in self._data:
+                return False
+            self._data.pop(str(user_id), None)
+            self._save()
+            return True
+
+    def active_list(self) -> list[tuple[int, Plan, str]]:
+        """Everyone whose plan is still running, soonest end first."""
+        now = datetime.now(timezone.utc)
+        rows: list[tuple[int, Plan, str]] = []
+        with self._lock:
+            items = list(self._data.items())
+        for key, entry in items:
+            if not isinstance(entry, dict):
+                continue
+            plan = PLANS.get(str(entry.get("plan", "")))
+            if plan is None:
+                continue
+            try:
+                user_id = int(key)
+                until = datetime.fromisoformat(str(entry.get("until")))
+            except (TypeError, ValueError):
+                continue
+            if until.tzinfo is None:
+                until = until.replace(tzinfo=timezone.utc)
+            if until > now:
+                rows.append((user_id, plan, until.isoformat(timespec="seconds")))
+        rows.sort(key=lambda row: row[2])
+        return rows
 
     def take_notices(self) -> tuple[list[tuple[int, str, str]], list[tuple[int, str]]]:
         """Users to remind of an ending plan, then those whose plan just ended.
