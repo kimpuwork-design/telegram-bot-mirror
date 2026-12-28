@@ -1760,6 +1760,9 @@ class Downloader:
             "restrictfilenames": False,
             "trim_file_name": 120,
             "consoletitle": False,
+            # Pick the sharpest format first, then the highest bitrate and size,
+            # so a short clip is not swapped for a tiny low-bitrate one.
+            "format_sort": ["res", "br", "size"],
         }
         if force_ipv6:
             opts["source_address"] = "::"
