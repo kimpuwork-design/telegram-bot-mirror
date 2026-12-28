@@ -59,6 +59,7 @@ from premium import (
     PaymentLog,
     Plan,
     PremiumSettings,
+    PromoCodes,
     SubscriptionStore,
     usdt_text,
 )
@@ -150,6 +151,9 @@ _quota_overrides: QuotaOverrides | None = None
 _subs: SubscriptionStore | None = None
 _premium_settings: PremiumSettings | None = None
 _payments: PaymentLog | None = None
+_promos: PromoCodes | None = None
+_promo_waiting: set[int] = set()
+_promo_codes: dict[int, str] = {}
 _premium_pending: dict[int, dict[str, str]] = {}
 _premium_requests: dict[str, dict] = {}
 _fav_tokens: dict[str, tuple[str, str]] = {}
@@ -1115,9 +1119,54 @@ def premium_status_line(user_id: int, lang: str) -> str:
     return i18n.t(lang, "premium_status_line", plan=plan[0].name, until=plan[1][:10])
 
 
+def promo_percent(user_id: int) -> tuple[str, int] | None:
+    """The promo code this user applied, with its percent, if it still exists."""
+    code = _promo_codes.get(user_id)
+    if not code or _promos is None:
+        return None
+    percent = _promos.get(code)
+    if percent is None:
+        _promo_codes.pop(user_id, None)
+        return None
+    return code, percent
+
+
+def discounted_ks(plan: Plan, percent: int) -> int:
+    return max(1, round(plan.price_ks * (100 - percent) / 100))
+
+
+def discounted_usdt(plan: Plan, percent: int) -> str:
+    try:
+        base = float(plan.price_usdt)
+    except ValueError:
+        base = 0.0
+    text = f"{base * (100 - percent) / 100:.2f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def plan_prices(plan: Plan, percent: int | None) -> tuple[str, str]:
+    """The plan's Ks and USDT prices, discounted when a promo is applied."""
+    if percent is None:
+        return f"{plan.price_ks:,}", plan.price_usdt
+    return f"{discounted_ks(plan, percent):,}", discounted_usdt(plan, percent)
+
+
 def premium_text(user_id: int, lang: str) -> str:
+    promo = promo_percent(user_id)
+    percent = promo[1] if promo else None
     lines = [i18n.t(lang, "premium_header"), ""]
+    if promo:
+        lines.append(
+            i18n.t(
+                lang,
+                "premium_promo_active",
+                code=html.escape(promo[0]),
+                percent=promo[1],
+            )
+        )
+        lines.append("")
     for plan in PLANS.values():
+        ks, usdt = plan_prices(plan, percent)
         lines.append(
             i18n.t(
                 lang,
@@ -1125,8 +1174,8 @@ def premium_text(user_id: int, lang: str) -> str:
                 name=plan.name,
                 days=plan.days,
                 limit=plan_limit_text(plan, lang),
-                ks=f"{plan.price_ks:,}",
-                usdt=plan.price_usdt,
+                ks=ks,
+                usdt=usdt,
             )
         )
     lines += ["", i18n.t(lang, "premium_pay_header")]
@@ -1301,9 +1350,12 @@ def setpremium_text(lang: str) -> str:
     return "\n".join(lines)
 
 
-def premium_keyboard(lang: str) -> InlineKeyboardMarkup:
+def premium_keyboard(user_id: int, lang: str) -> InlineKeyboardMarkup:
+    promo = promo_percent(user_id)
+    percent = promo[1] if promo else None
     rows: list[list[InlineKeyboardButton]] = []
     for plan in PLANS.values():
+        ks, usdt = plan_prices(plan, percent)
         rows.append(
             [
                 button(
@@ -1311,14 +1363,15 @@ def premium_keyboard(lang: str) -> InlineKeyboardMarkup:
                         lang,
                         "premium_buy_button",
                         name=plan.name,
-                        ks=f"{plan.price_ks:,}",
-                        usdt=plan.price_usdt,
+                        ks=ks,
+                        usdt=usdt,
                     ),
                     f"pr:plan:{plan.key}",
                     "success",
                 )
             ]
         )
+    rows.append([button(i18n.t(lang, "premium_promo_button"), "pr:promo", "primary")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -1332,10 +1385,11 @@ def premium_methods_keyboard(plan: Plan, lang: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def premium_price(plan: Plan, method_key: str) -> str:
+def premium_price(plan: Plan, method_key: str, percent: int | None = None) -> str:
+    ks, usdt = plan_prices(plan, percent)
     if method_key == "binance":
-        return f"{plan.price_usdt} USDT"
-    return f"{plan.price_ks:,} Ks"
+        return f"{usdt} USDT"
+    return f"{ks} Ks"
 
 
 async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
@@ -1350,12 +1404,22 @@ async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
     if plan is None or method is None:
         await message.reply(i18n.t(lang, "premium_expired"))
         return
+    promo_code = str(pending.get("promo", ""))
+    try:
+        percent = int(pending.get("percent", "") or "0")
+    except ValueError:
+        percent = 0
+    if percent <= 0:
+        percent = 0
+        promo_code = ""
     token = secrets.token_hex(6)
     _premium_requests[token] = {
         "user_id": user_id,
         "plan": plan.key,
         "method": method_key,
         "lang": lang,
+        "promo": promo_code,
+        "percent": percent,
     }
     while len(_premium_requests) > 500:
         _premium_requests.pop(next(iter(_premium_requests)), None)
@@ -1371,8 +1435,15 @@ async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
         user_id=user_id,
         plan=plan.name,
         method=method["label"],
-        price=premium_price(plan, method_key),
+        price=premium_price(plan, method_key, percent or None),
     )
+    if promo_code:
+        caption += "\n" + i18n.t(
+            owner_lang,
+            "premium_request_promo_line",
+            code=html.escape(promo_code),
+            percent=percent,
+        )
     markup = InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -1432,9 +1503,18 @@ async def on_premium_open(callback: CallbackQuery) -> None:
     await callback.answer()
     await callback.message.answer(
         premium_text(callback.from_user.id, lang),
-        reply_markup=premium_keyboard(lang),
+        reply_markup=premium_keyboard(callback.from_user.id, lang),
         disable_web_page_preview=True,
     )
+
+
+@router.callback_query(F.data == "pr:promo")
+async def on_premium_promo(callback: CallbackQuery) -> None:
+    assert callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    await callback.answer()
+    _promo_waiting.add(callback.from_user.id)
+    await callback.message.answer(i18n.t(lang, "premium_promo_prompt"))
 
 
 @router.callback_query(F.data.startswith("pr:plan:"))
@@ -1447,15 +1527,24 @@ async def on_premium_plan(callback: CallbackQuery) -> None:
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
         return
     await callback.answer()
+    promo = promo_percent(callback.from_user.id)
+    ks, usdt = plan_prices(plan, promo[1] if promo else None)
     text = i18n.t(
         lang,
         "premium_plan_summary",
         name=plan.name,
         days=plan.days,
         limit=plan_limit_text(plan, lang),
-        ks=f"{plan.price_ks:,}",
-        usdt=plan.price_usdt,
+        ks=ks,
+        usdt=usdt,
     )
+    if promo:
+        text += "\n" + i18n.t(
+            lang,
+            "premium_promo_active",
+            code=html.escape(promo[0]),
+            percent=promo[1],
+        )
     await callback.message.answer(
         text + "\n\n" + i18n.t(lang, "premium_choose_method"),
         reply_markup=premium_methods_keyboard(plan, lang),
@@ -1473,9 +1562,13 @@ async def on_premium_pay(callback: CallbackQuery) -> None:
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
         return
     await callback.answer()
+    promo = promo_percent(callback.from_user.id)
+    percent = promo[1] if promo else None
     _premium_pending[callback.from_user.id] = {
         "plan": plan.key,
         "method": parts[3],
+        "promo": promo[0] if promo else "",
+        "percent": str(percent) if percent else "",
     }
     await callback.message.answer(
         i18n.t(
@@ -1483,7 +1576,7 @@ async def on_premium_pay(callback: CallbackQuery) -> None:
             "premium_pay_instructions",
             plan=plan.name,
             method=method["label"],
-            price=premium_price(plan, parts[3]),
+            price=premium_price(plan, parts[3], percent),
             account=html.escape(method["account"]),
         ),
         reply_markup=None,
@@ -1511,11 +1604,16 @@ async def on_premium_decide(callback: CallbackQuery, bot: Bot) -> None:
         if _payments is not None:
             method_key = str(request.get("method", ""))
             method = PAYMENT_METHODS.get(method_key)
+            try:
+                percent = int(request.get("percent", 0) or 0)
+            except (TypeError, ValueError):
+                percent = 0
             if method_key == "binance":
-                amount: int | float = float(plan.price_usdt)
+                usdt = plan_prices(plan, percent or None)[1]
+                amount: int | float = float(usdt)
                 currency = "USDT"
             else:
-                amount = plan.price_ks
+                amount = discounted_ks(plan, percent) if percent else plan.price_ks
                 currency = "Ks"
             _payments.record(
                 int(request["user_id"]),
@@ -4060,6 +4158,34 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if (
         message.from_user is not None
+        and message.from_user.id in _promo_waiting
+        and not text.startswith("/")
+    ):
+        _promo_waiting.discard(message.from_user.id)
+        lang = user_lang(message.from_user.id)
+        code = text.strip().upper()
+        percent = _promos.get(code) if _promos is not None else None
+        if percent is None:
+            await message.reply(i18n.t(lang, "promocode_invalid"))
+            return
+        _promo_codes[message.from_user.id] = code
+        await message.reply(
+            i18n.t(
+                lang,
+                "premium_promo_applied",
+                code=html.escape(code),
+                percent=percent,
+            )
+        )
+        await message.answer(
+            premium_text(message.from_user.id, lang),
+            reply_markup=premium_keyboard(message.from_user.id, lang),
+            disable_web_page_preview=True,
+        )
+        return
+
+    if (
+        message.from_user is not None
         and message.from_user.id in _premium_pending
         and not text.startswith("/")
     ):
@@ -4068,6 +4194,7 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if command == "/cancel":
         lang = user_lang(message.from_user.id)
+        _promo_waiting.discard(message.from_user.id)
         if _forward_pending.pop(message.from_user.id, None) is not None:
             await message.reply(i18n.t(lang, "forward_cancelled"))
         if _premium_pending.pop(message.from_user.id, None) is not None:
@@ -4124,7 +4251,9 @@ async def on_message(message: Message, bot: Bot) -> None:
     if command == "/premium":
         await message.answer(
             premium_text(message.from_user.id, user_lang(message.from_user.id)),
-            reply_markup=premium_keyboard(user_lang(message.from_user.id)),
+            reply_markup=premium_keyboard(
+                message.from_user.id, user_lang(message.from_user.id)
+            ),
             disable_web_page_preview=True,
         )
         return
@@ -4193,6 +4322,69 @@ async def on_message(message: Message, bot: Bot) -> None:
                 urls=urls,
             )
         )
+        return
+
+    if command == "/promocode":
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id or _promos is None:
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        pieces = text.split()
+        action = pieces[1].lower() if len(pieces) > 1 else ""
+        if action == "list":
+            rows = _promos.items()
+            if not rows:
+                await message.reply(i18n.t(lang, "promocode_empty"))
+                return
+            lines = [i18n.t(lang, "promocode_header")]
+            for code, percent in rows:
+                lines.append(
+                    i18n.t(
+                        lang,
+                        "promocode_line",
+                        code=html.escape(code),
+                        percent=percent,
+                    )
+                )
+            await message.reply("\n".join(lines))
+            return
+        if action == "add":
+            if len(pieces) != 4:
+                await message.reply(i18n.t(lang, "promocode_usage"))
+                return
+            try:
+                percent = int(pieces[3])
+            except ValueError:
+                await message.reply(i18n.t(lang, "promocode_bad_percent"))
+                return
+            code = _promos.set(pieces[2], percent)
+            if code is None:
+                await message.reply(i18n.t(lang, "promocode_bad_percent"))
+                return
+            await message.reply(
+                i18n.t(
+                    lang,
+                    "promocode_added",
+                    code=html.escape(code),
+                    percent=percent,
+                )
+            )
+            return
+        if action == "del":
+            if len(pieces) != 3:
+                await message.reply(i18n.t(lang, "promocode_usage"))
+                return
+            code = pieces[2].strip().upper()
+            if _promos.remove(code):
+                await message.reply(
+                    i18n.t(lang, "promocode_deleted", code=html.escape(code))
+                )
+            else:
+                await message.reply(
+                    i18n.t(lang, "promocode_missing", code=html.escape(code))
+                )
+            return
+        await message.reply(i18n.t(lang, "promocode_usage"))
         return
 
     if command == "/substats":
@@ -7350,7 +7542,7 @@ def bot_commands(lang: str) -> list[BotCommand]:
 
 async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides, _subs
-    global _premium_settings, _payments
+    global _premium_settings, _payments, _promos
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
@@ -7367,6 +7559,7 @@ async def main() -> None:
     _premium_settings = PremiumSettings(state_dir / "premium.json")
     _subs = SubscriptionStore(state_dir / "subscriptions.json")
     _payments = PaymentLog(state_dir / "payments.json")
+    _promos = PromoCodes(state_dir / "promos.json")
     _stats = StatsStore(state_dir / "stats.json")
     _owner_id = cfg.owner_id
     _upload_limit = cfg.max_upload_bytes

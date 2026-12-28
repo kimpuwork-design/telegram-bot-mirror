@@ -1534,6 +1534,72 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "🧾 ငွေပေးချေမှု မှတ်တမ်း — {count} ခု",
         "en": "🧾 Payment history — {count} records",
     },
+    "promocode_usage": {
+        "my": (
+            "🎟 အသုံးပြုနည်း —\n"
+            "/promocode add <code> <percent> — ကုဒ်အသစ်\n"
+            "/promocode list — စာရင်းကြည့်ရန်\n"
+            "/promocode del <code> — ဖျက်ရန် (percent = 1 မှ 99)"
+        ),
+        "en": (
+            "🎟 Usage —\n"
+            "/promocode add <code> <percent> — new code\n"
+            "/promocode list — show codes\n"
+            "/promocode del <code> — remove a code (percent = 1 to 99)"
+        ),
+    },
+    "promocode_bad_percent": {
+        "my": "❌ ရာခိုင်နှုန်းက 1 မှ 99 အတွင်း ဖြစ်ရမယ်။",
+        "en": "❌ The percent must be between 1 and 99.",
+    },
+    "promocode_added": {
+        "my": "✅ ပရိုမိုကုဒ် <code>{code}</code> — {percent}% လျှော့စျေး သိမ်းပြီးပါပြီ။",
+        "en": "✅ Promo code <code>{code}</code> — {percent}% off saved.",
+    },
+    "promocode_deleted": {
+        "my": "✅ ပရိုမိုကုဒ် <code>{code}</code> ဖျက်ပြီးပါပြီ။",
+        "en": "✅ Promo code <code>{code}</code> removed.",
+    },
+    "promocode_missing": {
+        "my": "📊 ပရိုမိုကုဒ် <code>{code}</code> မရှိပါ။",
+        "en": "📊 Promo code <code>{code}</code> does not exist.",
+    },
+    "promocode_empty": {
+        "my": "🎟 ပရိုမိုကုဒ် မရှိသေးပါ။",
+        "en": "🎟 No promo codes yet.",
+    },
+    "promocode_header": {
+        "my": "🎟 <b>ပရိုမိုကုဒ်များ</b>",
+        "en": "🎟 <b>Promo codes</b>",
+    },
+    "promocode_line": {
+        "my": "• <code>{code}</code> — {percent}% လျှော့",
+        "en": "• <code>{code}</code> — {percent}% off",
+    },
+    "promocode_invalid": {
+        "my": "❌ ပရိုမိုကုဒ် မမှန်ပါ။",
+        "en": "❌ Invalid promo code.",
+    },
+    "premium_promo_button": {
+        "my": "🎟 ပရိုမိုကုဒ်",
+        "en": "🎟 Promo code",
+    },
+    "premium_promo_prompt": {
+        "my": "🎟 ပရိုမိုကုဒ် ရိုက်ထည့်ပြီး ပို့ပါ။",
+        "en": "🎟 Send your promo code.",
+    },
+    "premium_promo_applied": {
+        "my": "🎟 ပရိုမိုကုဒ် <code>{code}</code> — {percent}% လျှော့စျေး ရပါပြီ။",
+        "en": "🎟 Promo code <code>{code}</code> — {percent}% off applied.",
+    },
+    "premium_promo_active": {
+        "my": "🎟 ပရိုမိုကုဒ် <code>{code}</code> — {percent}% လျှော့စျေး",
+        "en": "🎟 Promo code <code>{code}</code> — {percent}% off",
+    },
+    "premium_request_promo_line": {
+        "my": "• ပရိုမိုကုဒ် — <code>{code}</code> ({percent}% လျှော့)",
+        "en": "• Promo code — <code>{code}</code> ({percent}% off)",
+    },
     "clear_usage": {
         "my": (
             "🧹 /clear history • /clear favorites • /clear follows • /clear all "

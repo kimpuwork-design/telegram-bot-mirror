@@ -11,6 +11,7 @@ from pathlib import Path
 DEFAULT_PATH = Path("subscriptions.json")
 SETTINGS_PATH = Path("premium.json")
 PAYMENT_LOG_PATH = Path("payments.json")
+PROMO_PATH = Path("promos.json")
 REMIND_DAYS = 3
 MAX_PAYMENTS = 500
 
@@ -459,3 +460,67 @@ class PaymentLog:
             "by_plan": list(by_plan.values()),
             "by_method": list(by_method.values()),
         }
+
+
+class PromoCodes:
+    """Discount codes the owner made, code -> percent off, in a small JSON file."""
+
+    def __init__(self, path: Path = PROMO_PATH) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._data = self._load()
+
+    def _load(self) -> dict[str, int]:
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        codes: dict[str, int] = {}
+        for key, value in raw.items():
+            percent = _pos_int(value)
+            if not isinstance(key, str) or not key.strip():
+                continue
+            if percent is None or percent >= 100:
+                continue
+            codes[key.strip().upper()] = percent
+        return codes
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            tmp.write_text(json.dumps(self._data), encoding="utf-8")
+            tmp.replace(self.path)
+        except OSError:
+            pass
+
+    def get(self, code: str) -> int | None:
+        """The percent off this code gives, or None when it is not known."""
+        with self._lock:
+            return self._data.get(code.strip().upper())
+
+    def set(self, code: str, percent: int) -> str | None:
+        """Add or replace a code, and return it written the way it is kept."""
+        cleaned = code.strip().upper()
+        if not cleaned or percent <= 0 or percent >= 100:
+            return None
+        with self._lock:
+            self._data[cleaned] = percent
+            self._save()
+        return cleaned
+
+    def remove(self, code: str) -> bool:
+        cleaned = code.strip().upper()
+        with self._lock:
+            if cleaned not in self._data:
+                return False
+            self._data.pop(cleaned, None)
+            self._save()
+            return True
+
+    def items(self) -> list[tuple[str, int]]:
+        """Every code with its percent off, sorted by code."""
+        with self._lock:
+            return sorted(self._data.items())
