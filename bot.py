@@ -760,6 +760,14 @@ def favourite_keyboard(
     return InlineKeyboardMarkup(inline_keyboard=[row])
 
 
+def retry_keyboard(url: str, lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [button(i18n.t(lang, "retry_button"), f"rf:{remember(url)}", "primary")]
+        ]
+    )
+
+
 async def show_favorites(
     message: Message, lang: str, user_id: int | None = None
 ) -> None:
@@ -2261,6 +2269,7 @@ async def _gallery_flow(
     )
     typer = asyncio.create_task(keep_uploading(bot, chat_id))
     final_text = ""
+    final_markup: InlineKeyboardMarkup | None = None
     total_bytes = 0
 
     try:
@@ -2322,18 +2331,21 @@ async def _gallery_flow(
             best=human_bytes(exc.best_bytes),
             limit=human_bytes(exc.limit_bytes),
         )
+        final_markup = retry_keyboard(url, lang)
     except gallery.GalleryError as exc:
         remember_failed(user_id, url)
         if _stats is not None:
             _stats.add_failed_link()
         log.info("gallery-dl failed for %s: %s", url, exc)
         final_text = i18n.t(lang, "gallery_failed")
+        final_markup = retry_keyboard(url, lang)
     except Exception:
         remember_failed(user_id, url)
         if _stats is not None:
             _stats.add_failed_link()
         log.exception("gallery flow error for %s", url)
         final_text = i18n.t(lang, "gallery_failed")
+        final_markup = retry_keyboard(url, lang)
     finally:
         _jobs.pop(key, None)
         await stop_task(pumper)
@@ -2341,9 +2353,17 @@ async def _gallery_flow(
         shutil.rmtree(workdir, ignore_errors=True)
         if final_text:
             with contextlib.suppress(TelegramAPIError):
-                await bot.edit_message_text(
-                    text=final_text, chat_id=chat_id, message_id=status_id
-                )
+                if final_markup is None:
+                    await bot.edit_message_text(
+                        text=final_text, chat_id=chat_id, message_id=status_id
+                    )
+                else:
+                    await bot.edit_message_text(
+                        text=final_text,
+                        chat_id=chat_id,
+                        message_id=status_id,
+                        reply_markup=final_markup,
+                    )
 
 
 def remember_tgchats(chats: list[telegram_user.ChatInfo]) -> str:
@@ -2691,14 +2711,18 @@ async def show_link_choice(
         if _stats is not None:
             _stats.add_failed_link()
         remember_failed(user_id, url)
-        await status.edit_text(probe_error_text(lang, exc))
+        await status.edit_text(
+            probe_error_text(lang, exc), reply_markup=retry_keyboard(url, lang)
+        )
         return
     except Exception:
         log.exception("probe error for %s", url)
         if _stats is not None:
             _stats.add_failed_link()
         remember_failed(user_id, url)
-        await status.edit_text(i18n.t(lang, "probe_error"))
+        await status.edit_text(
+            i18n.t(lang, "probe_error"), reply_markup=retry_keyboard(url, lang)
+        )
         return
 
     if info.is_playlist:
@@ -3565,6 +3589,27 @@ async def on_options(callback: CallbackQuery, bot: Bot) -> None:
         return
     await callback.answer()
     status = await callback.message.answer(i18n.t(lang, "status_checking"))
+    await show_link_choice(bot, status, callback.from_user.id, lang, url)
+
+
+@router.callback_query(F.data.startswith("rf:"))
+async def on_link_retry(callback: CallbackQuery, bot: Bot) -> None:
+    """Try a failed link again from its message."""
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    url = _pending.get(callback.data.split(":", 1)[1])
+    if not url:
+        await callback.answer(i18n.t(lang, "retry_expired"), show_alert=True)
+        return
+    blocked = quota_exhausted(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer()
+        await replace_with_text(bot, callback.message, blocked)
+        return
+    await callback.answer(i18n.t(lang, "started"))
+    status = callback.message
+    with contextlib.suppress(TelegramAPIError):
+        await status.edit_text(i18n.t(lang, "status_checking"), reply_markup=None)
     await show_link_choice(bot, status, callback.from_user.id, lang, url)
 
 
@@ -4898,6 +4943,7 @@ async def _download_flow(
     )
     typer = asyncio.create_task(keep_uploading(bot, chat_id))
     final_text = ""
+    final_markup: InlineKeyboardMarkup | None = None
     info: dict = {}
     byte_split_name: str | None = None
 
@@ -5015,12 +5061,14 @@ async def _download_flow(
             best=human_bytes(exc.best_bytes),
             limit=human_bytes(exc.limit_bytes),
         )
+        final_markup = retry_keyboard(url, lang)
     except Unsupported as exc:
         remember_failed(user_id, url)
         final_text = i18n.t(
             lang,
             "probe_youtube_signin" if yt_signin_problem(exc) else "unsupported",
         )
+        final_markup = retry_keyboard(url, lang)
         if _stats is not None:
             _stats.add_failed_link()
         log.info("download unsupported for %s: %s", url, exc)
@@ -5030,6 +5078,7 @@ async def _download_flow(
         if _stats is not None:
             _stats.add_failed_link()
         final_text = i18n.t(lang, "error_generic")
+        final_markup = retry_keyboard(url, lang)
     finally:
         _jobs.pop(key, None)
         await stop_task(pumper)
@@ -5037,9 +5086,17 @@ async def _download_flow(
         shutil.rmtree(workdir, ignore_errors=True)
         if final_text:
             with contextlib.suppress(TelegramAPIError):
-                await bot.edit_message_text(
-                    text=final_text, chat_id=chat_id, message_id=status_id
-                )
+                if final_markup is None:
+                    await bot.edit_message_text(
+                        text=final_text, chat_id=chat_id, message_id=status_id
+                    )
+                else:
+                    await bot.edit_message_text(
+                        text=final_text,
+                        chat_id=chat_id,
+                        message_id=status_id,
+                        reply_markup=final_markup,
+                    )
 
 
 async def _playlist_flow(

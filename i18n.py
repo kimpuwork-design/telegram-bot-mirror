@@ -1276,6 +1276,14 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "🔁 ရွေးချယ်စရာ",
         "en": "🔁 More options",
     },
+    "retry_button": {
+        "my": "🔄 ထပ်စမ်း",
+        "en": "🔄 Try again",
+    },
+    "retry_expired": {
+        "my": "⏱ ဒီခလုတ် သက်တမ်းကုန်သွားပါပြီ။ /retry နဲ့ ပြန်စမ်းကြည့်ပါ။",
+        "en": "⏱ This button has expired. Send /retry to try again.",
+    },
     "profile_short": {
         "my": "လင့်ပို့ရုံနဲ့ ဗီဒီယို/အသံ/ဖိုင် ဒေါင်းလုဒ်ဘော့ — YouTube, TikTok, Facebook, Instagram, X, Pinterest, Drive",
         "en": "Send a link to download video, audio or files — YouTube, TikTok, Facebook, Instagram, X, Pinterest, Drive",
