@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 class ScheduleStore:
-    """A single pending broadcast: its text and the moment it is due."""
+    """A single pending broadcast: its text, optional media and the due moment."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -32,17 +32,30 @@ class ScheduleStore:
             pass
 
     def get(self) -> dict | None:
-        """The pending message as {'text': ..., 'due': ...}, or None."""
+        """The pending message as {'text', 'due'} with optional 'kind'/'file_id'."""
         with self._lock:
-            text = self._data.get("text")
-            due = self._data.get("due")
+            data = dict(self._data)
+        text = data.get("text")
+        due = data.get("due")
         if not isinstance(text, str) or not isinstance(due, str):
             return None
-        return {"text": text, "due": due}
+        pending: dict = {"text": text, "due": due}
+        kind = data.get("kind")
+        file_id = data.get("file_id")
+        if kind in ("photo", "video") and isinstance(file_id, str) and file_id:
+            pending["kind"] = kind
+            pending["file_id"] = file_id
+        return pending
 
-    def set(self, text: str, due: str) -> None:
+    def set(
+        self, text: str, due: str, kind: str = "", file_id: str = ""
+    ) -> None:
         with self._lock:
-            self._data = {"text": text, "due": due}
+            data = {"text": text, "due": due}
+            if kind in ("photo", "video") and file_id:
+                data["kind"] = kind
+                data["file_id"] = file_id
+            self._data = data
             self._save()
 
     def clear(self) -> bool:

@@ -209,8 +209,16 @@
   <section id="broadcast">
     <div class="card">
       <h2>📢 သုံးစွဲသူအားလုံးထံ ပို့စာ</h2>
-      <p class="muted tiny" style="margin:0 0 8px">Bot ကို စတင်ခဲ့ဖူးသူ အားလုံးဆီ စာပို့မယ်။ ပြန်ပြင်လို့ မရပါ။</p>
-      <textarea id="broadcast-text" placeholder="ပို့မယ့် စာသား…"></textarea>
+      <p class="muted tiny" style="margin:0 0 8px">Bot ကို စတင်ခဲ့ဖူးသူ အားလုံးဆီ စာသား (သို့) ဓာတ်ပုံ/ဗီဒီယိုနဲ့ စာပို့မယ်။ ပြန်ပြင်လို့ မရပါ။</p>
+      <textarea id="broadcast-text" placeholder="ပို့မယ့် စာသား / caption…"></textarea>
+      <div class="field" style="margin-top:10px">
+        <label>ဓာတ်ပုံ / ဗီဒီယို (မထည့်လည်း ရသည် · ၂၀ MB အောက်)</label>
+        <input id="broadcast-media" type="file" accept="image/*,video/*" style="width:100%;font:inherit;font-size:13px;color:var(--text)">
+      </div>
+      <div class="row" style="margin-top:8px; align-items:center">
+        <span class="muted tiny" id="broadcast-media-name"></span>
+        <button class="btn ghost tiny" id="broadcast-media-clear" style="display:none">✕ ဖိုင် ဖျက်</button>
+      </div>
       <div class="row" style="margin-top:10px; align-items:center">
         <button class="btn primary" id="broadcast-send">ပို့မည်</button>
         <span class="muted tiny" id="broadcast-status"></span>
@@ -218,7 +226,7 @@
     </div>
     <div class="card">
       <h2>🕒 အချိန်ချိန်း ပို့စာ</h2>
-      <p class="muted tiny" style="margin:0 0 8px">အပေါ်က စာသားကို ချိန်းထားတဲ့အချိန် (မြန်မာချိန်) ရောက်ရင် အလိုအလျောက် ပို့ပါမယ်။</p>
+      <p class="muted tiny" style="margin:0 0 8px">အပေါ်က စာသား/ဖိုင် ကို ချိန်းထားတဲ့အချိန် (မြန်မာချိန်) ရောက်ရင် အလိုအလျောက် ပို့ပါမယ်။</p>
       <div class="field" style="margin-bottom:10px">
         <label>ရက်စွဲ / အချိန် (မြန်မာချိန်)</label>
         <input id="schedule-due" type="datetime-local">
@@ -1283,6 +1291,49 @@ async function loadLogs() {
 }
 
 // ---------------------------------------------------------------- broadcast
+const broadcastMedia = document.getElementById("broadcast-media");
+const broadcastMediaName = document.getElementById("broadcast-media-name");
+const broadcastMediaClear = document.getElementById("broadcast-media-clear");
+const BROADCAST_MEDIA_LIMIT = 20 * 1024 * 1024;
+
+function updateBroadcastMediaLabel() {
+  const file = broadcastMedia && broadcastMedia.files && broadcastMedia.files[0];
+  if (broadcastMediaName) {
+    broadcastMediaName.textContent = file ? "ရွေးထားသည် — " + file.name : "";
+  }
+  if (broadcastMediaClear) broadcastMediaClear.style.display = file ? "" : "none";
+}
+
+if (broadcastMedia) broadcastMedia.onchange = updateBroadcastMediaLabel;
+if (broadcastMediaClear) {
+  broadcastMediaClear.onclick = () => {
+    if (broadcastMedia) broadcastMedia.value = "";
+    updateBroadcastMediaLabel();
+  };
+}
+
+async function readBroadcastMedia() {
+  const file = broadcastMedia && broadcastMedia.files && broadcastMedia.files[0];
+  if (!file) return { kind: "", data_url: "" };
+  const type = String(file.type || "");
+  const kind = type.startsWith("image/") ? "photo" : type.startsWith("video/") ? "video" : "";
+  if (!kind) { toast("ဓာတ်ပုံ သို့မဟုတ် ဗီဒီယိုဖိုင် ရွေးပါ", true); return null; }
+  if (file.size > BROADCAST_MEDIA_LIMIT) {
+    toast("ဖိုင် ကြီးလွန်းသည် (၂၀ MB အောက် ရွေးပါ)", true);
+    return null;
+  }
+  return { kind, data_url: await readFileData(file) };
+}
+
+function clearBroadcastMedia() {
+  if (broadcastMedia) broadcastMedia.value = "";
+  updateBroadcastMediaLabel();
+}
+
+function broadcastKindIcon(kind) {
+  return kind === "photo" ? "🖼 " : kind === "video" ? "🎬 " : "";
+}
+
 function renderBroadcast(state) {
   const btn = document.getElementById("broadcast-send");
   const status = document.getElementById("broadcast-status");
@@ -1292,11 +1343,12 @@ function renderBroadcast(state) {
   const running = !!a.running;
   btn.disabled = running;
   btn.textContent = running ? "ပို့နေသည်…" : "ပို့မည်";
+  const icon = broadcastKindIcon(a.kind);
   if (running) {
-    status.textContent = "ပို့နေသည် " + (a.sent || 0) + "/" + (a.total || 0) +
+    status.textContent = icon + "ပို့နေသည် " + (a.sent || 0) + "/" + (a.total || 0) +
       (a.failed ? " · မပို့နိုင်သူ " + a.failed : "");
   } else if (a.at) {
-    status.textContent = "ပို့ပြီး " + (a.sent || 0) + "/" + (a.total || 0) +
+    status.textContent = icon + "ပို့ပြီး " + (a.sent || 0) + "/" + (a.total || 0) +
       (a.failed ? " · မပို့နိုင်သူ " + a.failed : "") + " · " + fmtTime(a.at);
   } else {
     status.textContent = "";
@@ -1305,24 +1357,37 @@ function renderBroadcast(state) {
 
 document.getElementById("broadcast-send").onclick = async () => {
   const box = document.getElementById("broadcast-text");
-  const text = box.value.trim();
-  if (!text) { toast("စာသား ရိုက်ထည့်ပါ", true); return; }
-  if (!window.confirm("သုံးစွဲသူ အားလုံးဆီ ဒီစာကို ပို့မှာ သေချာလား?")) return;
   const btn = document.getElementById("broadcast-send");
+  const text = box.value.trim();
   btn.disabled = true;
+  let media;
+  try {
+    media = await readBroadcastMedia();
+  } catch (err) {
+    toast("ဖိုင် ဖတ်လို့မရပါ", true);
+    btn.disabled = false;
+    return;
+  }
+  if (!media) { btn.disabled = false; return; }
+  if (!text && !media.kind) { toast("စာသား ရိုက်ထည့်ပါ", true); btn.disabled = false; return; }
+  if (!window.confirm("သုံးစွဲသူ အားလုံးဆီ ဒီစာကို ပို့မှာ သေချာလား?")) { btn.disabled = false; return; }
   haptic("medium");
   try {
     const res = await fetch("api/announce", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, kind: media.kind, data_url: media.data_url }),
     });
     const data = await res.json();
     toast(data.message || (data.ok ? "စတင်ပို့နေပြီ" : "မပို့နိုင်ပါ"), !data.ok);
-    if (data.ok) box.value = "";
+    if (data.ok) {
+      box.value = "";
+      clearBroadcastMedia();
+    }
   } catch (err) {
     toast("Network error", true);
   }
+  btn.disabled = false;
   loadLive();
 };
 
@@ -1334,12 +1399,16 @@ function renderSchedule() {
     box.innerHTML = '<p class="empty" style="margin:0">ချိန်းထားတာ မရှိပါ။</p>';
     return;
   }
+  const kindLabel = s.kind === "photo" ? "🖼 ဓာတ်ပုံ" : s.kind === "video" ? "🎬 ဗီဒီယို" : "";
+  const preview = s.text
+    ? esc(String(s.text).slice(0, 200))
+    : (s.kind ? '<span class="muted">(caption မပါ)</span>' : "");
   box.innerHTML = '<div class="user-box" style="margin-top:0">' +
     '<div class="row" style="justify-content:space-between;align-items:center">' +
-    '<b>⏰ ' + esc(fmtTime(s.due)) + '</b>' +
+    '<b>⏰ ' + esc(fmtTime(s.due)) + (kindLabel ? " · " + kindLabel : "") + '</b>' +
     '<button class="btn danger" id="schedule-cancel">🗑 ဖျက်မည်</button></div>' +
     '<div class="muted tiny" style="margin-top:6px;white-space:pre-wrap">' +
-    esc(String(s.text || "").slice(0, 200)) + '</div></div>';
+    preview + '</div></div>';
   const btn = document.getElementById("schedule-cancel");
   if (btn) {
     btn.onclick = async () => {
@@ -1363,24 +1432,37 @@ function renderSchedule() {
 
 document.getElementById("schedule-send").onclick = async () => {
   const box = document.getElementById("broadcast-text");
-  const text = box.value.trim();
-  if (!text) { toast("စာသား ရိုက်ထည့်ပါ", true); return; }
+  const btn = document.getElementById("schedule-send");
   const dueInput = document.getElementById("schedule-due");
+  const text = box.value.trim();
   const raw = dueInput.value;
   if (!raw) { toast("ရက်စွဲ / အချိန် ရွေးပါ", true); return; }
-  const due = raw.length === 16 ? raw + ":00+06:30" : raw;
-  const btn = document.getElementById("schedule-send");
   btn.disabled = true;
+  let media;
+  try {
+    media = await readBroadcastMedia();
+  } catch (err) {
+    toast("ဖိုင် ဖတ်လို့မရပါ", true);
+    btn.disabled = false;
+    return;
+  }
+  if (!media) { btn.disabled = false; return; }
+  if (!text && !media.kind) { toast("စာသား ရိုက်ထည့်ပါ", true); btn.disabled = false; return; }
+  const due = raw.length === 16 ? raw + ":00+06:30" : raw;
   haptic("medium");
   try {
     const res = await fetch("api/schedule", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, due }),
+      body: JSON.stringify({ text, due, kind: media.kind, data_url: media.data_url }),
     });
     const data = await res.json();
     toast(data.message || (data.ok ? "အချိန်ချိန်းပြီးပါပြီ" : "မအောင်မြင်ပါ"), !data.ok);
-    if (data.ok) { box.value = ""; dueInput.value = ""; }
+    if (data.ok) {
+      box.value = "";
+      dueInput.value = "";
+      clearBroadcastMedia();
+    }
   } catch (err) {
     toast("Network error", true);
   }

@@ -205,6 +205,7 @@ _announce_state: dict = {
     "sent": 0,
     "failed": 0,
     "total": 0,
+    "kind": "",
     "at": "",
 }
 _started_at = 0.0
@@ -8405,6 +8406,7 @@ async def _media_flow(
 
 
 ANNOUNCE_PAUSE_SECONDS = 0.25
+MAX_ANNOUNCE_MEDIA_BYTES = 20 * 1024 * 1024
 
 
 async def _announce_flow(
@@ -9267,14 +9269,87 @@ def web_jobs() -> dict:
     }
 
 
-async def _web_announce_flow(user_ids: list[int], text: str) -> None:
+async def _upload_announce_media(
+    kind: str, data_url: str
+) -> tuple[bool, str, str]:
+    """Send a broadcast photo/video to the owner chat to get its file id.
+
+    Returns (ok, file_id, error_message).
+    """
+    if _bot is None or _owner_id is None:
+        return False, "", "Bot is not ready"
+    if kind not in ("photo", "video"):
+        return False, "", "Unsupported media kind"
+    raw = str(data_url or "").strip()
+    if raw.startswith("data:"):
+        header, _, raw = raw.partition(",")
+        prefix = "data:image/" if kind == "photo" else "data:video/"
+        if not header.startswith(prefix):
+            return (
+                False,
+                "",
+                "Only image files are allowed"
+                if kind == "photo"
+                else "Only video files are allowed",
+            )
+    try:
+        data = base64.b64decode(raw, validate=True)
+    except (ValueError, binascii.Error):
+        return False, "", "Invalid file data"
+    if not data:
+        return False, "", "Invalid file data"
+    if len(data) > MAX_ANNOUNCE_MEDIA_BYTES:
+        return False, "", "File is too large"
+    try:
+        if kind == "photo":
+            sent = await _bot.send_photo(
+                _owner_id,
+                BufferedInputFile(data, filename="announce.jpg"),
+                disable_notification=True,
+            )
+        else:
+            sent = await _bot.send_video(
+                _owner_id,
+                BufferedInputFile(data, filename="announce.mp4"),
+                disable_notification=True,
+            )
+    except TelegramAPIError:
+        log.exception("sending broadcast %s to Telegram failed", kind)
+        return False, "", "Telegram rejected the file"
+    if kind == "photo":
+        file_id = sent.photo[-1].file_id if sent.photo else ""
+    else:
+        file_id = sent.video.file_id if sent.video else ""
+    if not file_id:
+        return False, "", "Telegram rejected the file"
+    with contextlib.suppress(TelegramAPIError):
+        await _bot.delete_message(_owner_id, sent.message_id)
+    return True, file_id, ""
+
+
+async def _web_announce_flow(
+    user_ids: list[int], text: str, kind: str = "", file_id: str = ""
+) -> None:
     assert _bot is not None
     sent = 0
     failed = 0
     try:
         for user_id in user_ids:
             try:
-                await _bot.send_message(user_id, text)
+                if kind == "photo" and file_id:
+                    await _bot.send_photo(
+                        user_id, file_id, caption=text or None, parse_mode=None
+                    )
+                elif kind == "video" and file_id:
+                    await _bot.send_video(
+                        user_id,
+                        file_id,
+                        caption=text or None,
+                        supports_streaming=True,
+                        parse_mode=None,
+                    )
+                else:
+                    await _bot.send_message(user_id, text)
                 sent += 1
                 _announce_state["sent"] = sent
             except TelegramAPIError:
@@ -9287,11 +9362,15 @@ async def _web_announce_flow(user_ids: list[int], text: str) -> None:
         )
 
 
-async def web_announce(text: str) -> tuple[bool, str]:
+async def _start_broadcast(
+    text: str, kind: str = "", file_id: str = ""
+) -> tuple[bool, str]:
+    """Start sending one text or photo/video broadcast to every known user."""
     if _bot is None:
         return False, "Bot is not ready"
-    text = text.strip()
-    if not text:
+    caption = text.strip()
+    media_kind = kind if file_id and kind in ("photo", "video") else ""
+    if not media_kind and not caption:
         return False, "Message is empty"
     if _announce_state.get("running"):
         return False, "A broadcast is already running"
@@ -9303,18 +9382,40 @@ async def web_announce(text: str) -> tuple[bool, str]:
         sent=0,
         failed=0,
         total=len(user_ids),
+        kind=media_kind or "text",
         at=time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()),
     )
-    asyncio.create_task(_web_announce_flow(user_ids, text))
+    asyncio.create_task(_web_announce_flow(user_ids, caption, media_kind, file_id))
     return True, f"Sending to {len(user_ids)} user(s)"
 
 
-async def web_schedule(text: str, due: str) -> tuple[bool, str]:
+async def web_announce(
+    text: str, kind: str = "", data_url: str = ""
+) -> tuple[bool, str]:
+    """Broadcast text, or a photo/video with an optional caption, to every user."""
+    if _bot is None:
+        return False, "Bot is not ready"
+    file_id = ""
+    media_kind = ""
+    if str(data_url or "").strip():
+        if _announce_state.get("running"):
+            return False, "A broadcast is already running"
+        media_kind = str(kind or "")
+        ok, file_id, error = await _upload_announce_media(media_kind, data_url)
+        if not ok:
+            return False, error
+    return await _start_broadcast(str(text or ""), media_kind, file_id)
+
+
+async def web_schedule(
+    text: str, due: str, kind: str = "", data_url: str = ""
+) -> tuple[bool, str]:
     """Keep one broadcast message for the given Myanmar-time moment."""
     if _schedule is None:
         return False, "Schedule store is not loaded"
     message = text.strip()
-    if not message:
+    has_media = bool(str(data_url or "").strip())
+    if not has_media and not message:
         return False, "Message is empty"
     try:
         moment = datetime.fromisoformat(str(due).strip())
@@ -9323,7 +9424,14 @@ async def web_schedule(text: str, due: str) -> tuple[bool, str]:
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=MYANMAR_TZ)
     moment = moment.astimezone(MYANMAR_TZ)
-    _schedule.set(message, moment.isoformat(timespec="seconds"))
+    media_kind = ""
+    file_id = ""
+    if has_media:
+        media_kind = str(kind or "")
+        ok, file_id, error = await _upload_announce_media(media_kind, data_url)
+        if not ok:
+            return False, error
+    _schedule.set(message, moment.isoformat(timespec="seconds"), media_kind, file_id)
     return True, "Scheduled for " + moment.strftime("%Y-%m-%d %H:%M")
 
 
@@ -9352,10 +9460,12 @@ async def fire_scheduled_broadcast(bot: Bot) -> bool:
     if due > myanmar_now():
         return False
     text = pending["text"]
+    kind = str(pending.get("kind", ""))
+    file_id = str(pending.get("file_id", ""))
     _schedule.clear()
-    if not text.strip():
+    if not file_id and not text.strip():
         return False
-    ok, message = await web_announce(text)
+    ok, message = await _start_broadcast(text, kind, file_id)
     if not ok:
         log.info("scheduled broadcast not sent: %s", message)
     return ok

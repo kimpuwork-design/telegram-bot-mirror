@@ -124,7 +124,7 @@ def _whole(body: dict, name: str) -> int | None:
 
 
 def make_app(provider: AdminProvider, password: str) -> web.Application:
-    app = web.Application(client_max_size=8 * 1024 * 1024)
+    app = web.Application(client_max_size=32 * 1024 * 1024)
 
     @web.middleware
     async def auth_middleware(
@@ -175,7 +175,11 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         body = await _read_json(request)
         if body is None:
             return _result(False, "JSON body expected")
-        ok, message = await provider.announce(str(body.get("text", "")))
+        ok, message = await provider.announce(
+            str(body.get("text", "")),
+            str(body.get("kind", "")),
+            str(body.get("data_url", "")),
+        )
         return _result(ok, message)
 
     async def schedule(request: web.Request) -> web.StreamResponse:
@@ -183,7 +187,10 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         if body is None:
             return _result(False, "JSON body expected")
         ok, message = await provider.schedule(
-            str(body.get("text", "")), str(body.get("due", ""))
+            str(body.get("text", "")),
+            str(body.get("due", "")),
+            str(body.get("kind", "")),
+            str(body.get("data_url", "")),
         )
         return _result(ok, message)
 
