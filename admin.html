@@ -252,8 +252,8 @@ function uptime(sec) {
 // ------------------------------------------------------------------ overview
 function renderOverview(d) {
   const s = d.stats || { downloads: 0, users: 0, failed_links: 0 };
-  const mem = d.memory ? d.memory : null;
-  const memPct = mem ? Math.round((mem[1] - mem[0]) / mem[1] * 100) : 0;
+  const mem = d.memory_info || null;
+  const memPct = mem ? Math.round(mem.used_mb / mem.total_mb * 100) : 0;
   const sum = (d.payments && d.payments.summary) || null;
   const month = sum ? money(sum.month.Ks, sum.month.USDT) : "-";
   const active = (d.subs || []).length;
@@ -266,8 +266,11 @@ function renderOverview(d) {
     '<div class="stat"><span>လက်ရှိ Subscriber</span><b>' + esc(active) + '</b></div>' +
     '<div class="stat"><span>ဒီလ ငွေဝင်မှု</span><b class="small">' + esc(month) + '</b></div>' +
     '<div class="stat"><span>Server မှတ်ဉာဏ်</span><b class="small">' +
-      (mem ? Math.round(mem[0]) + " / " + Math.round(mem[1]) + " MB" : "-") +
-      '</b><div class="progress"><i style="width:' + memPct + '%"></i></div></div>' +
+      (mem ? "ကျန် " + esc(mem.free_mb) + " MB / " + esc(mem.total_mb) + " MB" : "-") +
+      '</b><div class="progress"><i style="width:' + memPct + '%"></i></div>' +
+      (mem ? '<span class="tiny muted">သုံးထား ' + esc(memPct) + '%' +
+        (mem.app_mb != null ? ' · App ' + esc(mem.app_mb) + ' MB' : '') + '</span>' : '') +
+      '</div>' +
     '</div>';
 
   html += '<div class="card"><h2>⚡ အခု လုပ်နေတဲ့ ဒေါင်းလုဒ် <small>' +

@@ -242,6 +242,20 @@ class DailyGrowth:
         return rows
 
 
+def process_memory_mb() -> float | None:
+    """This Python process's resident memory in MB, or None off Linux."""
+    try:
+        lines = Path("/proc/self/status").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        if line.startswith("VmRSS:"):
+            parts = line.split()
+            if len(parts) >= 2 and parts[1].isdigit():
+                return int(parts[1]) / 1024
+    return None
+
+
 def memory_free() -> tuple[float, float] | None:
     """(available MB, total MB) from /proc/meminfo, or None off Linux."""
     try:

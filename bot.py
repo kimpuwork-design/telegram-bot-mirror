@@ -71,7 +71,13 @@ from premium import (
     TrialClaims,
     usdt_text,
 )
-from stats import DailyGrowth, PlatformStats, StatsStore, memory_free
+from stats import (
+    DailyGrowth,
+    PlatformStats,
+    StatsStore,
+    memory_free,
+    process_memory_mb,
+)
 from downloader import (
     AUDIO_EXT,
     FOLLOW_ENTRIES,
@@ -8197,6 +8203,7 @@ def web_admin_state() -> dict:
     """Everything the web admin panel shows, as plain JSON data."""
     stats_data = _stats.read() if _stats is not None else None
     memory = memory_free()
+    app_memory = process_memory_mb()
     growth = _growth.recent(7) if _growth is not None else []
     platforms = []
     if _platform_stats is not None:
@@ -8256,6 +8263,16 @@ def web_admin_state() -> dict:
             else {"downloads": 0, "users": 0, "failed_links": 0}
         ),
         "memory": list(memory) if memory is not None else None,
+        "memory_info": (
+            {
+                "total_mb": round(memory[1]),
+                "free_mb": round(memory[0]),
+                "used_mb": round(memory[1] - memory[0]),
+                "app_mb": round(app_memory) if app_memory is not None else None,
+            }
+            if memory is not None
+            else None
+        ),
         "growth": growth,
         "platforms": platforms,
         "jobs": web_jobs_data(),
