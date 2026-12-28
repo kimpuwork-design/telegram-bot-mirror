@@ -14,20 +14,35 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from telethon import TelegramClient, utils
-from telethon.errors import (
-    AuthKeyUnregisteredError,
-    ChannelPrivateError,
-    FloodWaitError,
-    PasswordHashInvalidError,
-    PhoneCodeExpiredError,
-    PhoneCodeInvalidError,
-    SessionPasswordNeededError,
-    UsernameInvalidError,
-    UsernameNotOccupiedError,
-)
-from telethon.sessions import StringSession
-from telethon.tl import types
+_TELETHON_READY = False
+
+
+def _load_telethon() -> None:
+    """Import telethon on first use, so the bot starts with less memory."""
+    global _TELETHON_READY
+    if _TELETHON_READY:
+        return
+    global TelegramClient, utils, StringSession, types
+    global AuthKeyUnregisteredError, ChannelPrivateError, FloodWaitError
+    global PasswordHashInvalidError, PhoneCodeExpiredError, PhoneCodeInvalidError
+    global SessionPasswordNeededError, UsernameInvalidError, UsernameNotOccupiedError
+    from telethon import TelegramClient, utils
+    from telethon.errors import (
+        AuthKeyUnregisteredError,
+        ChannelPrivateError,
+        FloodWaitError,
+        PasswordHashInvalidError,
+        PhoneCodeExpiredError,
+        PhoneCodeInvalidError,
+        SessionPasswordNeededError,
+        UsernameInvalidError,
+        UsernameNotOccupiedError,
+    )
+    from telethon.sessions import StringSession
+    from telethon.tl import types
+
+    _TELETHON_READY = True
+
 
 DEFAULT_PATH = Path("tg_sessions.json")
 ALBUM_SPAN = 20
@@ -163,6 +178,7 @@ _pending: dict[int, _Pending] = {}
 
 
 def _new_client(session: str, api_id: int, api_hash: str) -> TelegramClient:
+    _load_telethon()
     return TelegramClient(
         StringSession(session),
         api_id,
@@ -180,6 +196,7 @@ async def _close(client: TelegramClient) -> None:
 
 async def request_code(user_id: int, api_id: int, api_hash: str, phone: str) -> None:
     """Ask Telegram to send the login code to this phone number."""
+    _load_telethon()
     client = _new_client("", api_id, api_hash)
     try:
         await client.connect()
@@ -201,6 +218,7 @@ async def request_code(user_id: int, api_id: int, api_hash: str, phone: str) -> 
 
 async def submit_code(user_id: int, code: str) -> Account:
     """Finish signing in with the code Telegram sent to the phone."""
+    _load_telethon()
     pending = _pending.get(user_id)
     if pending is None:
         raise AccountError("expired")
@@ -223,6 +241,7 @@ async def submit_code(user_id: int, code: str) -> Account:
 
 async def submit_password(user_id: int, password: str) -> Account:
     """Finish signing in with the account's two-step verification password."""
+    _load_telethon()
     pending = _pending.get(user_id)
     if pending is None:
         raise AccountError("expired")
@@ -265,6 +284,7 @@ async def revoke(account: Account) -> None:
 
 async def _connected(account: Account) -> TelegramClient:
     """A connected client for the account, checked to still be signed in."""
+    _load_telethon()
     client = _new_client(account.session, account.api_id, account.api_hash)
     await client.connect()
     try:
@@ -280,6 +300,7 @@ async def _connected(account: Account) -> TelegramClient:
 
 
 async def _entity_for(client: TelegramClient, chat_ref: str | int):
+    _load_telethon()
     try:
         return await client.get_entity(chat_ref)
     except (
@@ -297,6 +318,7 @@ async def _entity_for(client: TelegramClient, chat_ref: str | int):
 
 async def list_chats(account: Account) -> list[ChatInfo]:
     """Every channel and group the account is in, newest first."""
+    _load_telethon()
     client = await _connected(account)
     try:
         try:
@@ -330,6 +352,7 @@ async def list_media(
     limit: int = 10,
 ) -> list[MediaItem]:
     """The latest media posts of one chat, newest first."""
+    _load_telethon()
     client = await _connected(account)
     try:
         entity = await _entity_for(client, chat_ref)
@@ -361,6 +384,7 @@ async def list_media(
 
 
 def _kind_of(message: object) -> str | None:
+    _load_telethon()
     for name in ("photo", "video_note", "video", "animation", "voice", "audio", "document"):
         if getattr(message, name, None):
             return name
@@ -406,6 +430,7 @@ async def resolve_post(
     message_id: int,
 ) -> list[int]:
     """The media message ids of the post, or of its whole album when it is in one."""
+    _load_telethon()
     client = _new_client(account.session, account.api_id, account.api_hash)
     await client.connect()
     try:
@@ -481,6 +506,7 @@ async def download_post(
     stop: threading.Event,
 ) -> Post:
     """Download the media of one post the account can see."""
+    _load_telethon()
     client = _new_client(account.session, account.api_id, account.api_hash)
     await client.connect()
     try:

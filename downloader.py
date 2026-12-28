@@ -17,26 +17,46 @@ from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl, unquote, urlencode, urlparse, urlunparse
 
 import httpx
-import yt_dlp
-from yt_dlp.utils import DownloadError
 
 from config import Config
 
 log = logging.getLogger(__name__)
 
-# curl_cffi lets yt-dlp look like a real browser (TLS fingerprint + headers),
-# so sites with login walls or bot checks work without any cookies.
-try:
-    import curl_cffi  # noqa: F401
+# yt-dlp and curl_cffi are imported on first use by _ensure_ytdlp(), so the bot
+# starts without paying for them in memory.
+yt_dlp = None
+DownloadError: type[Exception] = Exception
+HAS_CURL_CFFI = False
+ImpersonateTarget = None
+_YTDLP_READY = False
 
-    HAS_CURL_CFFI = True
-except Exception:
-    HAS_CURL_CFFI = False
 
-try:
-    from yt_dlp.networking.impersonate import ImpersonateTarget
-except Exception:  # very old yt-dlp
-    ImpersonateTarget = None  # type: ignore[assignment,misc]
+def _ensure_ytdlp() -> None:
+    """Import yt-dlp (and curl_cffi) once, before the first yt-dlp call."""
+    global _YTDLP_READY, yt_dlp, DownloadError, HAS_CURL_CFFI, ImpersonateTarget
+    if _YTDLP_READY:
+        return
+    _YTDLP_READY = True
+    import yt_dlp as module
+    from yt_dlp.utils import DownloadError as download_error
+
+    yt_dlp = module
+    DownloadError = download_error
+    # curl_cffi lets yt-dlp look like a real browser (TLS fingerprint + headers),
+    # so sites with login walls or bot checks work without any cookies.
+    try:
+        import curl_cffi  # noqa: F401
+
+        HAS_CURL_CFFI = True
+    except Exception:
+        HAS_CURL_CFFI = False
+    try:
+        from yt_dlp.networking.impersonate import ImpersonateTarget as target
+
+        ImpersonateTarget = target
+    except Exception:  # very old yt-dlp
+        ImpersonateTarget = None
+    _setup_ytdlp_plugins()
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -993,7 +1013,6 @@ class Downloader:
     def __init__(self, config: Config) -> None:
         self.config = config
         self._direct_urls: dict[str, None] = {}
-        _setup_ytdlp_plugins()
 
     def _remember_direct(self, url: str) -> None:
         self._direct_urls[url] = None
@@ -1010,6 +1029,7 @@ class Downloader:
 
     def _attempts(self, url: str) -> tuple[dict, ...]:
         """Different ways to request the media, trying to need no cookies at all."""
+        _ensure_ytdlp()
         has_cookies = bool(self.config.cookies_file)
         if _is_youtube_url(url):
             ways: list[dict] = [
@@ -1065,6 +1085,7 @@ class Downloader:
         )
 
     async def probe(self, url: str) -> MediaInfo:
+        _ensure_ytdlp()
         if is_direct_file(url):
             return MediaInfo(
                 title=filename_from_url(url),
@@ -1090,6 +1111,7 @@ class Downloader:
 
     async def search(self, query: str, limit: int = SEARCH_RESULTS) -> list[PlaylistEntry]:
         """The top YouTube results for a search phrase."""
+        _ensure_ytdlp()
         first_error: Exception | None = None
         for way in self._attempts("https://www.youtube.com"):
             try:
@@ -1152,6 +1174,7 @@ class Downloader:
         self, url: str, limit: int = FOLLOW_ENTRIES
     ) -> tuple[str, list[PlaylistEntry]]:
         """The channel/playlist title and its newest entries."""
+        _ensure_ytdlp()
         first_error: Exception | None = None
         for way in self._attempts(url):
             try:
@@ -1230,6 +1253,7 @@ class Downloader:
         impersonate: bool = False,
         extractor_args: dict | None = None,
     ) -> MediaInfo:
+        _ensure_ytdlp()
         with yt_dlp.YoutubeDL(
             self._opts(
                 force_ipv6=force_ipv6,
@@ -1579,6 +1603,7 @@ class Downloader:
         extractor_args: dict | None = None,
         audio_format: str = "mp3",
     ) -> DownloadResult:
+        _ensure_ytdlp()
         limit = self.config.max_upload_bytes
         tiers = (AUDIO_TIER,) if mode == "audio" else video_tiers(quality)
         last_error: Exception | None = None
@@ -1793,6 +1818,7 @@ class Downloader:
         impersonate: bool = False,
         extractor_args: dict | None = None,
     ) -> dict:
+        _ensure_ytdlp()
         opts: dict = {
             "noplaylist": True,
             "quiet": True,
