@@ -117,6 +117,7 @@ _pending: dict[str, str] = {}
 _inline_ok = False
 _forward_files: dict[str, tuple[str, str, str]] = {}
 _forward_pending: dict[int, str] = {}
+_forward_targets: dict[int, list[str]] = {}
 _searches: dict[str, list[PlaylistEntry]] = {}
 _search_queries: dict[str, str] = {}
 SEARCH_PAGE_SIZE = 5
@@ -832,6 +833,31 @@ async def send_forward_file(
         await bot.send_document(chat_id, file_id, caption=caption)
 
 
+def parse_forward_target(text: str) -> int | str:
+    """Read @username, t.me/username or a numeric chat id from what was typed."""
+    target = text.strip()
+    if "t.me/" in target:
+        piece = target.split("t.me/", 1)[1].split("?")[0].strip("/")
+        if piece.startswith("c/"):
+            target = piece
+        elif piece:
+            target = "@" + piece.split("/")[0]
+    if target.lstrip("-").isdigit():
+        return int(target)
+    if not target.startswith("@"):
+        target = "@" + target
+    return target
+
+
+def remember_forward_target(user_id: int, target: str) -> None:
+    items = _forward_targets.setdefault(user_id, [])
+    if target in items:
+        items.remove(target)
+    items.insert(0, target)
+    while len(items) > 5:
+        items.pop()
+
+
 async def finish_forward(
     bot: Bot, message: Message, user_id: int, token: str, target: str
 ) -> None:
@@ -842,15 +868,14 @@ async def finish_forward(
         await message.reply(i18n.t(lang, "forward_expired"))
         return
     kind, file_id, caption = entry
-    chat: int | str = target.strip()
-    if chat.lstrip("-").isdigit():
-        chat = int(chat)
+    chat = parse_forward_target(target)
     try:
         await send_forward_file(bot, chat, kind, file_id, caption)
     except TelegramAPIError as exc:
         log.info("forward to %s failed: %s", chat, exc)
         await message.reply(i18n.t(lang, "forward_failed"))
         return
+    remember_forward_target(user_id, target.strip())
     await message.reply(i18n.t(lang, "forward_sent"))
 
 
@@ -1983,13 +2008,18 @@ async def _send_account_post(
                 f"<b>{html.escape(title[:100])}</b>\n"
                 + i18n.t(lang, "part_caption", index=index, total=total)
             )
+            part_key = new_forward_token()
             sent = await bot.send_video(
                 chat_id,
                 FSInputFile(part, filename=part.name),
                 caption=part_caption,
                 supports_streaming=True,
                 request_timeout=upload_timeout(size),
+                reply_markup=InlineKeyboardMarkup(
+                    inline_keyboard=[[forward_button(part_key, lang)]]
+                ),
             )
+            register_forward(part_key, sent, part_caption)
             schedule_auto_delete(bot, chat_id, sent.message_id, lang)
         return total
 
@@ -2411,13 +2441,18 @@ async def _send_gallery_file(
                 f"<b>{html.escape(title[:100])}</b>\n"
                 + i18n.t(lang, "part_caption", index=number, total=total_parts)
             )
+            part_key = new_forward_token()
             sent = await bot.send_video(
                 chat_id,
                 FSInputFile(part, filename=part.name),
                 caption=part_caption,
                 supports_streaming=True,
                 request_timeout=upload_timeout(part_size),
+                reply_markup=InlineKeyboardMarkup(
+                    inline_keyboard=[[forward_button(part_key, lang)]]
+                ),
             )
+            register_forward(part_key, sent, part_caption)
             schedule_auto_delete(bot, chat_id, sent.message_id, lang)
         for part in parts:
             with contextlib.suppress(OSError):
@@ -3973,7 +4008,37 @@ async def on_forward(callback: CallbackQuery, bot: Bot) -> None:
         return
     await callback.answer()
     _forward_pending[callback.from_user.id] = token
-    await callback.message.reply(i18n.t(lang, "forward_prompt"))
+    rows: list[list[InlineKeyboardButton]] = []
+    for index, target in enumerate(_forward_targets.get(callback.from_user.id) or []):
+        rows.append([button(f"📤 {target}", f"fq:{token}:{index}", "success")])
+    markup = InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+    await callback.message.reply(i18n.t(lang, "forward_prompt"), reply_markup=markup)
+
+
+@router.callback_query(F.data.startswith("fq:"))
+async def on_forward_quick(callback: CallbackQuery, bot: Bot) -> None:
+    """Send the file to one of the places this user sent files before."""
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    if len(parts) != 3:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+    token, index_text = parts[1], parts[2]
+    targets = _forward_targets.get(callback.from_user.id) or []
+    entry = _forward_files.get(token)
+    if (
+        not entry
+        or not entry[1]
+        or not index_text.isdigit()
+        or int(index_text) >= len(targets)
+    ):
+        await callback.answer(i18n.t(lang, "forward_expired"), show_alert=True)
+        return
+    await callback.answer()
+    await finish_forward(
+        bot, callback.message, callback.from_user.id, token, targets[int(index_text)]
+    )
 
 
 @router.inline_query()
@@ -4934,9 +4999,16 @@ async def _send_one(
             lang=i18n.t(lang, f"subtitle_lang_{subtitle}"),
         )
         for sub in result.subtitles:
+            sub_key = new_forward_token()
             sub_sent = await bot.send_document(
-                chat_id, FSInputFile(sub, filename=sub.name), caption=sub_caption
+                chat_id,
+                FSInputFile(sub, filename=sub.name),
+                caption=sub_caption,
+                reply_markup=InlineKeyboardMarkup(
+                    inline_keyboard=[[forward_button(sub_key, lang)]]
+                ),
             )
+            register_forward(sub_key, sub_sent, sub_caption)
             schedule_auto_delete(bot, chat_id, sub_sent.message_id, lang)
 
     # The file has been delivered — drop it from the server right away.
@@ -5001,13 +5073,18 @@ async def _split_video_flow(
             f"<b>{html.escape(title[:100])}</b>\n"
             + i18n.t(lang, "part_caption", index=index, total=total)
         )
+        forward_key = new_forward_token()
         sent = await bot.send_video(
             chat_id,
             FSInputFile(part, filename=part.name),
             caption=caption,
             supports_streaming=True,
             request_timeout=upload_timeout(size),
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[[forward_button(forward_key, lang)]]
+            ),
         )
+        register_forward(forward_key, sent, caption)
         schedule_auto_delete(bot, chat_id, sent.message_id, lang)
         sent_bytes += size
 
@@ -5048,12 +5125,18 @@ async def _send_split_documents(
         progress.stage = "uploading"
         progress.downloaded = size
         progress.total = size
+        caption = _split_caption(lang, name, index, total)
+        forward_key = new_forward_token()
         sent = await bot.send_document(
             chat_id,
             FSInputFile(part, filename=part.name),
-            caption=_split_caption(lang, name, index, total),
+            caption=caption,
             request_timeout=upload_timeout(size),
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[[forward_button(forward_key, lang)]]
+            ),
         )
+        register_forward(forward_key, sent, caption)
         schedule_auto_delete(bot, chat_id, sent.message_id, lang)
         sent_bytes += size
         with contextlib.suppress(OSError):
@@ -5126,6 +5209,10 @@ async def _send_direct_single(
     suffix = Path(display).suffix.lower()
     file = FSInputFile(path, filename=display)
     timeout = upload_timeout(size)
+    forward_key = new_forward_token()
+    forward_markup = InlineKeyboardMarkup(
+        inline_keyboard=[[forward_button(forward_key, lang)]]
+    )
     if suffix in AUDIO_EXT:
         sent = await bot.send_audio(
             chat_id,
@@ -5133,6 +5220,7 @@ async def _send_direct_single(
             caption=caption,
             title=Path(display).stem[:64],
             request_timeout=timeout,
+            reply_markup=forward_markup,
         )
     elif suffix == ".mp4":
         sent = await bot.send_video(
@@ -5141,11 +5229,17 @@ async def _send_direct_single(
             caption=caption,
             supports_streaming=True,
             request_timeout=timeout,
+            reply_markup=forward_markup,
         )
     else:
         sent = await bot.send_document(
-            chat_id, file, caption=caption, request_timeout=timeout
+            chat_id,
+            file,
+            caption=caption,
+            request_timeout=timeout,
+            reply_markup=forward_markup,
         )
+    register_forward(forward_key, sent, caption)
     schedule_auto_delete(bot, chat_id, sent.message_id, lang)
 
 
@@ -5188,12 +5282,18 @@ async def _split_direct_flow(
         progress.stage = "uploading"
         progress.downloaded = size
         progress.total = size
+        caption = _split_caption(lang, name, number, total)
+        forward_key = new_forward_token()
         sent = await bot.send_document(
             chat_id,
             FSInputFile(path, filename=path.name),
-            caption=_split_caption(lang, name, number, total),
+            caption=caption,
             request_timeout=upload_timeout(size),
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[[forward_button(forward_key, lang)]]
+            ),
         )
+        register_forward(forward_key, sent, caption)
         schedule_auto_delete(bot, chat_id, sent.message_id, lang)
         sent_bytes += size
         parts_sent += 1

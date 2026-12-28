@@ -249,13 +249,13 @@ _STRINGS: dict[str, dict[str, str]] = {
     "forward_prompt": {
         "my": (
             "📤 <b>ဘယ်ချတ်ကို ပို့မလဲ?</b>\n\n"
-            "• @username — bot ရှိတဲ့ ဂရုပ်/ချန်နယ်\n"
+            "• @username / t.me/username — bot ရှိတဲ့ ဂရုပ်/ချန်နယ်\n"
             "• chat id — ဥပမာ -1001234567890\n\n"
             "ပယ်ဖျက်ရန် /cancel"
         ),
         "en": (
             "📤 <b>Where should it go?</b>\n\n"
-            "• @username — a group or channel the bot is in\n"
+            "• @username / t.me/username — a group or channel the bot is in\n"
             "• chat id — for example -1001234567890\n\n"
             "Send /cancel to stop"
         ),
