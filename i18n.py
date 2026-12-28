@@ -1275,6 +1275,28 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "  ↳ 🎬 {platforms}",
     },
     "platforms_none": {"my": "မရှိ", "en": "none"},
+    "growth_header": {
+        "my": "📈 <b>နောက်ဆုံး ၇ ရက် တိုးတက်မှု</b>",
+        "en": "📈 <b>Last 7 days</b>",
+    },
+    "growth_total_line": {
+        "my": (
+            "• ၇ ရက်စုစုပေါင်း — ဒေါင်းလုဒ် {downloads} ခု · "
+            "သုံးစွဲသူအသစ် {users} ယောက် · ငွေဝင်မှု {money}"
+        ),
+        "en": (
+            "• 7-day total — {downloads} downloads · "
+            "{users} new users · {money}"
+        ),
+    },
+    "growth_best_line": {
+        "my": "• အကောင်းဆုံးနေ့ — {day} ({downloads} ခု)",
+        "en": "• Best day — {day} ({downloads})",
+    },
+    "growth_day_line": {
+        "my": "• {day} · {bar} {downloads} ခု · 👤 {users} · {money}",
+        "en": "• {day} · {bar} {downloads} · 👤 {users} · {money}",
+    },
     "platformstats_header": {
         "my": "📊 <b>Platform အလိုက် ဒေါင်းလုဒ် စာရင်း</b>",
         "en": "📊 <b>Downloads by platform</b>",

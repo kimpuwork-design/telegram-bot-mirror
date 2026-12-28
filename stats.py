@@ -5,10 +5,13 @@ from __future__ import annotations
 import json
 import threading
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 DEFAULT_PATH = Path("stats.json")
 PLATFORM_STATS_PATH = Path("platform_stats.json")
+GROWTH_PATH = Path("growth.json")
+GROWTH_KEEP_DAYS = 60
 
 
 @dataclass(frozen=True)
@@ -46,12 +49,15 @@ class StatsStore:
         except OSError:
             pass
 
-    def see_user(self, user_id: int) -> None:
+    def see_user(self, user_id: int) -> bool:
+        """Remember a user, True when this id was not seen before."""
         with self._lock:
             key = str(user_id)
-            if key not in self._data["users"]:
-                self._data["users"].append(key)
-                self._save()
+            if key in self._data["users"]:
+                return False
+            self._data["users"].append(key)
+            self._save()
+            return True
 
     def add_download(self) -> None:
         with self._lock:
@@ -128,6 +134,111 @@ class PlatformStats:
         with self._lock:
             rows = list(self._data.items())
         rows.sort(key=lambda row: (-row[1], row[0]))
+        return rows
+
+
+class DailyGrowth:
+    """Per-day downloads, new users and money totals, kept in a small JSON file."""
+
+    def __init__(self, path: Path = GROWTH_PATH) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._data = self._load()
+
+    @staticmethod
+    def _today() -> str:
+        return datetime.now(timezone.utc).date().isoformat()
+
+    def _load(self) -> dict:
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"days": {}}
+        days = raw.get("days") if isinstance(raw, dict) else None
+        if not isinstance(days, dict):
+            return {"days": {}}
+        cleaned: dict[str, dict] = {}
+        for day, entry in days.items():
+            if not isinstance(entry, dict):
+                continue
+            cleaned[str(day)] = {
+                "downloads": int(entry.get("downloads", 0) or 0),
+                "users": int(entry.get("users", 0) or 0),
+                "Ks": int(entry.get("Ks", 0) or 0),
+                "USDT": float(entry.get("USDT", 0) or 0),
+            }
+        return {"days": cleaned}
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            tmp.write_text(json.dumps(self._data), encoding="utf-8")
+            tmp.replace(self.path)
+        except OSError:
+            pass
+
+    def _day(self) -> dict:
+        """Caller holds the lock."""
+        days = self._data.setdefault("days", {})
+        key = self._today()
+        if key not in days:
+            days[key] = {"downloads": 0, "users": 0, "Ks": 0, "USDT": 0.0}
+        return days[key]
+
+    def _prune(self) -> None:
+        """Caller holds the lock. Keeps the newest days only."""
+        days = self._data.get("days", {})
+        if len(days) <= GROWTH_KEEP_DAYS:
+            return
+        keep = sorted(days)[-GROWTH_KEEP_DAYS:]
+        self._data["days"] = {day: days[day] for day in keep}
+
+    def add_download(self) -> None:
+        with self._lock:
+            self._day()["downloads"] += 1
+            self._prune()
+            self._save()
+
+    def add_user(self) -> None:
+        with self._lock:
+            self._day()["users"] += 1
+            self._prune()
+            self._save()
+
+    def add_money(self, amount: int | float, currency: str) -> None:
+        with self._lock:
+            entry = self._day()
+            if currency == "Ks":
+                entry["Ks"] += int(amount)
+            elif currency == "USDT":
+                entry["USDT"] = round(entry["USDT"] + float(amount), 2)
+            else:
+                return
+            self._prune()
+            self._save()
+
+    def recent(self, days: int = 7) -> list[dict]:
+        """The last days, oldest first, with days that have no record filled in."""
+        today = datetime.now(timezone.utc).date()
+        keys = [
+            (today - timedelta(days=offset)).isoformat()
+            for offset in range(days - 1, -1, -1)
+        ]
+        with self._lock:
+            stored = self._data.get("days", {})
+            rows = []
+            for key in keys:
+                entry = stored.get(key) or {}
+                rows.append(
+                    {
+                        "date": key,
+                        "downloads": int(entry.get("downloads", 0) or 0),
+                        "users": int(entry.get("users", 0) or 0),
+                        "Ks": int(entry.get("Ks", 0) or 0),
+                        "USDT": float(entry.get("USDT", 0) or 0),
+                    }
+                )
         return rows
 
 

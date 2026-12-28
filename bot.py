@@ -68,7 +68,7 @@ from premium import (
     TrialClaims,
     usdt_text,
 )
-from stats import PlatformStats, StatsStore, memory_free
+from stats import DailyGrowth, PlatformStats, StatsStore, memory_free
 from downloader import (
     AUDIO_EXT,
     FOLLOW_ENTRIES,
@@ -167,6 +167,7 @@ _fav_tokens: dict[str, tuple[str, str]] = {}
 _failed_links: dict[int, list[str]] = {}
 _stats: StatsStore | None = None
 _platform_stats: PlatformStats | None = None
+_growth: DailyGrowth | None = None
 _owner_id: int | None = None
 _upload_limit = 49 * 1024 * 1024
 _media_download_limit = CLOUD_MEDIA_DOWNLOAD_LIMIT
@@ -1237,6 +1238,55 @@ def count_platform_download(platform_key: str) -> None:
         _platform_stats.add(platform_key)
 
 
+def count_daily_download() -> None:
+    """Add one successful download to today's growth numbers."""
+    if _growth is not None:
+        _growth.add_download()
+
+
+GROWTH_BARS = "▁▂▃▄▅▆▇"
+
+
+def growth_text(lang: str) -> str:
+    """The owner's last seven days: downloads, new users and money per day."""
+    rows = _growth.recent(7) if _growth is not None else []
+    total_downloads = sum(row["downloads"] for row in rows)
+    total_users = sum(row["users"] for row in rows)
+    total_ks = sum(row["Ks"] for row in rows)
+    total_usdt = round(sum(row["USDT"] for row in rows), 2)
+    peak = max((row["downloads"] for row in rows), default=0)
+    best_day = "-"
+    if peak:
+        best_day = next(row["date"] for row in rows if row["downloads"] == peak)
+    lines = [
+        i18n.t(lang, "growth_header"),
+        "",
+        i18n.t(
+            lang,
+            "growth_total_line",
+            downloads=total_downloads,
+            users=total_users,
+            money=money_text(total_ks, total_usdt),
+        ),
+        i18n.t(lang, "growth_best_line", day=best_day, downloads=peak),
+        "",
+    ]
+    for row in rows:
+        index = round(row["downloads"] / peak * (len(GROWTH_BARS) - 1)) if peak else 0
+        lines.append(
+            i18n.t(
+                lang,
+                "growth_day_line",
+                day=row["date"][5:],
+                bar=GROWTH_BARS[index],
+                downloads=row["downloads"],
+                users=row["users"],
+                money=money_text(row["Ks"], row["USDT"]),
+            )
+        )
+    return "\n".join(lines)
+
+
 def platformstats_text(lang: str) -> str:
     rows = _platform_stats.items() if _platform_stats is not None else []
     if not rows:
@@ -1877,6 +1927,8 @@ async def on_premium_decide(callback: CallbackQuery, bot: Bot) -> None:
                 promo=str(request.get("promo", "")),
                 discount=discount if percent else 0,
             )
+            if _growth is not None:
+                _growth.add_money(amount, currency)
         with contextlib.suppress(TelegramAPIError):
             await bot.send_message(
                 int(request["user_id"]),
@@ -3031,6 +3083,7 @@ async def _session_flow(
                 if _stats is not None:
                     _stats.add_download()
                 count_platform_download("telegram")
+                count_daily_download()
                 record_download(user_id, url, post.title)
                 await notify_low_quota(bot, chat_id, user_id, lang)
                 total_bytes += post.size
@@ -3185,6 +3238,7 @@ async def _copy_posts_task(
         if _stats is not None:
             _stats.add_download()
         count_platform_download(url_platform(url))
+        count_daily_download()
         record_download(user_id, url, url)
         await notify_low_quota(bot, chat_id, user_id, lang)
     if sent:
@@ -3483,6 +3537,7 @@ async def _gallery_flow(
                 if _stats is not None:
                     _stats.add_download()
                 count_platform_download(url_platform(url))
+                count_daily_download()
                 await notify_low_quota(bot, chat_id, user_id, lang)
                 total_bytes += size
                 sent_files += 1
@@ -4420,7 +4475,8 @@ async def on_message(message: Message, bot: Bot) -> None:
     global _autodelete_minutes, _group_auto, _maintenance
     text = (message.text or "").strip()
     if _stats is not None and message.from_user is not None:
-        _stats.see_user(message.from_user.id)
+        if _stats.see_user(message.from_user.id) and _growth is not None:
+            _growth.add_user()
 
     command = (text.split()[0].split("@")[0].lower() if text else "")
     if message.from_user is not None and message.from_user.id in _announce_pending:
@@ -4550,6 +4606,14 @@ async def on_message(message: Message, bot: Bot) -> None:
             await message.answer(i18n.t(lang, "admin_denied"))
             return
         await message.reply(platformstats_text(lang))
+        return
+
+    if command == "/growth":
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id or _growth is None:
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        await message.reply(growth_text(lang))
         return
 
     if command == "/platforms":
@@ -5866,6 +5930,7 @@ async def on_thumbnail(callback: CallbackQuery, bot: Bot) -> None:
     if _stats is not None:
         _stats.add_download()
     count_platform_download(url_platform(url))
+    count_daily_download()
     await notify_low_quota(bot, chat_id, callback.from_user.id, lang)
 
 
@@ -7081,6 +7146,7 @@ async def _download_flow(
         if _stats is not None:
             _stats.add_download()
         count_platform_download(url_platform(url))
+        count_daily_download()
         record_download(user_id, url, title)
         await notify_low_quota(bot, chat_id, user_id, lang)
 
@@ -7240,6 +7306,7 @@ async def _playlist_flow(
                 if _stats is not None:
                     _stats.add_download()
                 count_platform_download(url_platform(url))
+                count_daily_download()
                 record_download(user_id, url, title)
                 await notify_low_quota(bot, chat_id, user_id, lang)
                 done += 1
@@ -7335,6 +7402,7 @@ async def _queue_gallery_item(
                 if _stats is not None:
                     _stats.add_download()
                 count_platform_download(url_platform(url))
+                count_daily_download()
                 await notify_low_quota(bot, chat_id, user_id, lang)
                 sent_bytes += size
                 with contextlib.suppress(OSError):
@@ -7578,6 +7646,7 @@ async def _queue_flow(
                 if _stats is not None:
                     _stats.add_download()
                 count_platform_download(url_platform(url))
+                count_daily_download()
                 record_download(user_id, url, info.title)
                 await notify_low_quota(bot, chat_id, user_id, lang)
                 done += 1
@@ -7758,6 +7827,7 @@ async def _media_flow(
         if _stats is not None:
             _stats.add_download()
         count_platform_download("telegram")
+        count_daily_download()
         await notify_low_quota(bot, chat_id, user_id, lang)
         if split_parts > 1:
             final_text = i18n.t(
@@ -8010,6 +8080,7 @@ async def main() -> None:
     global _premium_settings, _payments, _promos, _trials
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
     global _platform_stats
+    global _growth
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
     cfg = config.load()
@@ -8032,6 +8103,7 @@ async def main() -> None:
     _trials = TrialClaims(state_dir / "trials.json")
     _stats = StatsStore(state_dir / "stats.json")
     _platform_stats = PlatformStats(state_dir / "platform_stats.json")
+    _growth = DailyGrowth(state_dir / "growth.json")
     _owner_id = cfg.owner_id
     _upload_limit = cfg.max_upload_bytes
     _media_download_limit = (
