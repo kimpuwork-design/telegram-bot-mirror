@@ -43,6 +43,7 @@ from aiogram.types import (
     InlineQueryResultCachedVideo,
     Message,
     SwitchInlineQueryChosenChat,
+    WebAppInfo,
 )
 
 import adminweb
@@ -173,6 +174,7 @@ _platform_stats: PlatformStats | None = None
 _growth: DailyGrowth | None = None
 _bot: Bot | None = None
 _web_runner: object | None = None
+_admin_webapp_url: str | None = None
 _started_at = 0.0
 _owner_id: int | None = None
 _upload_limit = 49 * 1024 * 1024
@@ -4632,7 +4634,25 @@ async def on_message(message: Message, bot: Bot) -> None:
         if _owner_id is None or message.from_user.id != _owner_id:
             await message.answer(i18n.t(lang, "admin_denied"))
             return
-        await message.answer(admin_panel_text(lang))
+        markup = None
+        if _admin_webapp_url:
+            markup = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [
+                        InlineKeyboardButton(
+                            text=i18n.t(lang, "admin_open_button"),
+                            web_app=WebAppInfo(url=_admin_webapp_url),
+                        )
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            text=i18n.t(lang, "admin_open_browser"),
+                            url=_admin_webapp_url,
+                        )
+                    ],
+                ]
+            )
+        await message.answer(admin_panel_text(lang), reply_markup=markup)
         return
 
     if command == "/language":
@@ -8442,6 +8462,7 @@ async def main() -> None:
     global _growth
     global _bot
     global _web_runner
+    global _admin_webapp_url
     global _started_at
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
@@ -8518,6 +8539,12 @@ async def main() -> None:
             _web_runner = await adminweb.start_web(
                 provider, cfg.admin_password, cfg.web_port
             )
+            if cfg.public_url:
+                _admin_webapp_url = (
+                    f"{cfg.public_url}/?k={adminweb.login_token(cfg.admin_password)}"
+                )
+            else:
+                log.info("set PUBLIC_URL to enable the /keimah mini app button")
         except OSError:
             log.exception("admin panel could not start on port %d", cfg.web_port)
     else:

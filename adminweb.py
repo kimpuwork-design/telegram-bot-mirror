@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import hmac
 import json
 import logging
@@ -12,6 +13,8 @@ from typing import Any
 from aiohttp import web
 
 PAGE_PATH = Path(__file__).with_name("admin.html")
+COOKIE_NAME = "kls_admin"
+COOKIE_MAX_AGE = 30 * 24 * 3600
 log = logging.getLogger("bot")
 
 PROVIDER_METHODS = (
@@ -42,7 +45,32 @@ class AdminProvider:
             setattr(self, name, methods[name])
 
 
+def login_token(password: str) -> str:
+    """A bearer token for the mini app link, derived from the admin password."""
+    return hmac.new(
+        password.encode("utf-8"), b"kls-admin-miniapp", hashlib.sha256
+    ).hexdigest()[:32]
+
+
+def _link_token_ok(request: web.Request, password: str) -> bool:
+    query = getattr(request, "query", None) or {}
+    given = ""
+    if hasattr(query, "get"):
+        given = str(query.get("k", "") or "")
+    return bool(given) and hmac.compare_digest(given, login_token(password))
+
+
+def _cookie_ok(request: web.Request, password: str) -> bool:
+    cookies = getattr(request, "cookies", None) or {}
+    value = ""
+    if hasattr(cookies, "get"):
+        value = str(cookies.get(COOKIE_NAME, "") or "")
+    return bool(value) and hmac.compare_digest(value, login_token(password))
+
+
 def _authorized(request: web.Request, password: str) -> bool:
+    if _cookie_ok(request, password):
+        return True
     header = request.headers.get("Authorization", "")
     if not header.startswith("Basic "):
         return False
@@ -83,7 +111,9 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     async def auth_middleware(
         request: web.Request, handler: Any
     ) -> web.StreamResponse:
-        if not _authorized(request, password):
+        if not _authorized(request, password) and not (
+            request.path == "/" and _link_token_ok(request, password)
+        ):
             return web.Response(
                 status=401,
                 text="Login required",
@@ -96,6 +126,17 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     app.middlewares.append(auth_middleware)
 
     async def index(request: web.Request) -> web.StreamResponse:
+        if _link_token_ok(request, password):
+            return web.Response(
+                status=302,
+                headers={
+                    "Location": "/",
+                    "Set-Cookie": (
+                        f"{COOKIE_NAME}={login_token(password)}; Path=/; "
+                        f"Max-Age={COOKIE_MAX_AGE}; HttpOnly; Secure; SameSite=Lax"
+                    ),
+                },
+            )
         try:
             html = PAGE_PATH.read_text(encoding="utf-8")
         except OSError:

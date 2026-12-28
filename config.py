@@ -25,6 +25,7 @@ class Config:
     tg_api_hash: str | None
     admin_password: str | None
     web_port: int
+    public_url: str | None
 
 
 def _int_env(name: str, default: int) -> int:
@@ -96,6 +97,13 @@ def load() -> Config:
     web_port = _int_env("PORT", 8080)
     if not 1 <= web_port <= 65535:
         raise ConfigError("PORT must be between 1 and 65535")
+    public_url = (
+        os.getenv("PUBLIC_URL", "").strip()
+        or os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip()
+    ).rstrip("/")
+    if public_url and not public_url.startswith(("http://", "https://")):
+        public_url = "https://" + public_url
+    public_url = public_url or None
 
     return Config(
         bot_token=token,
@@ -111,4 +119,5 @@ def load() -> Config:
         tg_api_hash=tg_api_hash,
         admin_password=admin_password,
         web_port=web_port,
+        public_url=public_url,
     )

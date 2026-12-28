@@ -1418,6 +1418,14 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "✅ Approved — until {until}",
     },
     "premium_rejected_note": {"my": "❌ ပယ်လိုက်ပြီ", "en": "❌ Rejected"},
+    "admin_open_button": {
+        "my": "📊 Admin Panel ဖွင့်ရန်",
+        "en": "📊 Open Admin Panel",
+    },
+    "admin_open_browser": {
+        "my": "🌐 Browser မှာ ဖွင့်ရန်",
+        "en": "🌐 Open in browser",
+    },
     "premium_reject_reason_ask": {
         "my": "❌ ပယ်ရတဲ့ အကြောင်းပြချက်ကို ရိုက်ထည့်ပြီး ပို့ပါ — ဝယ်သူဆီ ချက်ချင်း ပို့ပေးမယ်။",
         "en": "❌ Type the reason for rejecting, then send it — it goes straight to the buyer.",
