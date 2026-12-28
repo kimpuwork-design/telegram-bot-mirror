@@ -1247,6 +1247,14 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "🔎 စစ်ဆေးနေတယ်",
         "en": "🔎 checking the link",
     },
+    "queue_stop_button": {
+        "my": "🛑 {title}",
+        "en": "🛑 {title}",
+    },
+    "queue_stop_gone": {
+        "my": "🛑 ဒီဒေါင်းလုဒ် ပြီးသွားပါပြီ။",
+        "en": "🛑 That download has already finished.",
+    },
     "link_file_reading": {
         "my": "📄 ဖိုင်ထဲက လင့်တွေကို ဖတ်နေတယ်…",
         "en": "📄 Reading links from the file…",
