@@ -1191,6 +1191,50 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "📬 <b>ပိုင်ရှင်ဆီက ပြန်စာ</b>\n\n{text}",
         "en": "📬 <b>Reply from the owner</b>\n\n{text}",
     },
+    "queue_empty": {
+        "my": "📋 တန်းစီနေတာ မရှိပါဘူး။",
+        "en": "📋 Nothing is downloading or queued right now.",
+    },
+    "queue_title": {
+        "my": "📋 <b>ဒေါင်းလုဒ် တန်းစီနေမှု</b>",
+        "en": "📋 <b>Download queue</b>",
+    },
+    "queue_running_header": {
+        "my": "▶️ <b>လက်ရှိ ဒေါင်းလုဒ်လုပ်နေတာ — {count} ခု</b>",
+        "en": "▶️ <b>Downloading now — {count}</b>",
+    },
+    "queue_waiting_header": {
+        "my": "⏳ <b>တန်းစီနေတာ — {count} ခု</b>",
+        "en": "⏳ <b>Waiting — {count}</b>",
+    },
+    "queue_running_line": {
+        "my": "▶️ {title}\n   {detail}",
+        "en": "▶️ {title}\n   {detail}",
+    },
+    "queue_waiting_line": {
+        "my": "{position}. {title}",
+        "en": "{position}. {title}",
+    },
+    "queue_owner": {
+        "my": " (ID {user_id})",
+        "en": " (ID {user_id})",
+    },
+    "queue_stage_downloading": {
+        "my": "⬇️ ဒေါင်းလုဒ်လုပ်နေတယ်",
+        "en": "⬇️ downloading",
+    },
+    "queue_stage_converting": {
+        "my": "🔄 ဖိုင်ကို ပြင်ဆင်နေတယ်",
+        "en": "🔄 preparing the file",
+    },
+    "queue_stage_uploading": {
+        "my": "📤 ပို့နေတယ်",
+        "en": "📤 uploading",
+    },
+    "queue_stage_starting": {
+        "my": "🔎 စစ်ဆေးနေတယ်",
+        "en": "🔎 checking the link",
+    },
 }
 
 

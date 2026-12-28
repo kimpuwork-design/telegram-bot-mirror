@@ -922,6 +922,71 @@ async def handle_reply(
     await message.reply(i18n.t(lang, "reply_sent", user_id=target))
 
 
+def queue_detail(progress: Progress, lang: str) -> str:
+    if progress.stage == "downloading":
+        parts = [i18n.t(lang, "queue_stage_downloading")]
+        percent = progress.percent
+        if percent is not None:
+            parts.append(f"{percent:.0f}%")
+        parts.append(
+            f"{human_bytes(progress.downloaded)} / {human_bytes(progress.total)}"
+        )
+        if progress.speed:
+            parts.append(f"{human_bytes(progress.speed)}/s")
+        return " • ".join(parts)
+    if progress.stage == "converting":
+        return i18n.t(lang, "queue_stage_converting")
+    if progress.stage == "uploading":
+        return i18n.t(lang, "queue_stage_uploading")
+    return i18n.t(lang, "queue_stage_starting")
+
+
+def queue_item_title(progress: Progress, title: str) -> str:
+    if progress.label:
+        return progress.label.split("\n")[0][:120]
+    clean = re.sub(r"<[^>]+>", "", title or "").strip() or "…"
+    short = clean[:80] + ("…" if len(clean) > 80 else "")
+    return html.escape(short)
+
+
+async def show_queue(message: Message, lang: str, user_id: int) -> None:
+    """List the downloads running now and those waiting in line."""
+    assert _slots is not None
+    running, waiting = _slots.snapshot()
+    is_owner = _owner_id is not None and user_id == _owner_id
+    if not is_owner:
+        running = [item for item in running if item[0] == user_id]
+        waiting = [item for item in waiting if item[0] == user_id]
+    if not running and not waiting:
+        await message.reply(i18n.t(lang, "queue_empty"))
+        return
+    lines = [i18n.t(lang, "queue_title")]
+    if running:
+        lines += ["", i18n.t(lang, "queue_running_header", count=len(running))]
+        for owner, title, progress in running:
+            name = queue_item_title(progress, title)
+            if is_owner:
+                name += i18n.t(lang, "queue_owner", user_id=owner)
+            lines.append(
+                i18n.t(
+                    lang,
+                    "queue_running_line",
+                    title=name,
+                    detail=queue_detail(progress, lang),
+                )
+            )
+    if waiting:
+        lines += ["", i18n.t(lang, "queue_waiting_header", count=len(waiting))]
+        for position, (owner, title, progress) in enumerate(waiting, 1):
+            name = queue_item_title(progress, title)
+            if is_owner:
+                name += i18n.t(lang, "queue_owner", user_id=owner)
+            lines.append(
+                i18n.t(lang, "queue_waiting_line", position=position, title=name)
+            )
+    await message.reply("\n".join(lines))
+
+
 def remember_favourite(url: str, title: str) -> str:
     token = secrets.token_hex(6)
     _fav_tokens[token] = (url, title)
@@ -1062,6 +1127,19 @@ class DownloadSlots:
         self.limit = max(1, size)
         self._free = self.limit
         self._waiters: list[asyncio.Future[None]] = []
+        self._waiting: dict[int, tuple[int, str, Progress]] = {}
+        self._running: dict[int, tuple[int, str, Progress]] = {}
+
+    def snapshot(
+        self,
+    ) -> tuple[list[tuple[int, str, Progress]], list[tuple[int, str, Progress]]]:
+        """Downloads holding a slot, then those still waiting in line."""
+        waiting = [
+            self._waiting[id(ticket)]
+            for ticket in self._waiters
+            if not ticket.done() and id(ticket) in self._waiting
+        ]
+        return list(self._running.values()), waiting
 
     def _release(self) -> None:
         while self._waiters:
@@ -1072,12 +1150,14 @@ class DownloadSlots:
         self._free += 1
 
     @contextlib.asynccontextmanager
-    async def hold(self, progress: Progress):
+    async def hold(self, progress: Progress, owner: int = 0, title: str = ""):
+        entry = (owner, title, progress)
         if self._free > 0:
             self._free -= 1
         else:
             ticket: asyncio.Future[None] = asyncio.get_running_loop().create_future()
             self._waiters.append(ticket)
+            self._waiting[id(ticket)] = entry
             try:
                 while True:
                     progress.queue = self._waiters.index(ticket) + 1
@@ -1090,16 +1170,20 @@ class DownloadSlots:
             except BaseException:
                 with contextlib.suppress(ValueError):
                     self._waiters.remove(ticket)
+                self._waiting.pop(id(ticket), None)
                 if ticket.done() and not ticket.cancelled():
                     self._release()
                 progress.queue = 0
                 raise
             with contextlib.suppress(ValueError):
                 self._waiters.remove(ticket)
+            self._waiting.pop(id(ticket), None)
             progress.queue = 0
+        self._running[id(progress)] = entry
         try:
             yield
         finally:
+            self._running.pop(id(progress), None)
             self._release()
 
 
@@ -1617,7 +1701,7 @@ async def _session_flow(
     split_parts = 0
 
     try:
-        async with _slots.hold(progress):
+        async with _slots.hold(progress, user_id, url):
             ids = await telegram_user.resolve_post(account, chat_ref, message_id)
             total_files = len(ids)
             for index, mid in enumerate(ids, 1):
@@ -1936,7 +2020,7 @@ async def _gallery_flow(
     total_bytes = 0
 
     try:
-        async with _slots.hold(progress):
+        async with _slots.hold(progress, user_id, url):
             progress.stage = "downloading"
             progress.downloaded = 0
             progress.total = None
@@ -2810,6 +2894,12 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if command == "/reply":
         await handle_reply(bot, message, user_lang(message.from_user.id), text)
+        return
+
+    if command == "/queue":
+        await show_queue(
+            message, user_lang(message.from_user.id), message.from_user.id
+        )
         return
 
     if command == "/favorites":
@@ -4417,7 +4507,7 @@ async def _download_flow(
 
     try:
         split_parts = 0
-        async with _slots.hold(progress):
+        async with _slots.hold(progress, user_id, title):
             try:
                 size, subs_state = await _send_one_retrying(
                     bot,
@@ -4604,7 +4694,7 @@ async def _playlist_flow(
 
             workdir = Path(tempfile.mkdtemp(prefix="tgpl-"))
             try:
-                async with _slots.hold(progress):
+                async with _slots.hold(progress, user_id, clean):
                     size, _ = await _send_one_retrying(
                         bot,
                         chat_id,
@@ -4769,7 +4859,7 @@ async def _queue_flow(
 
             workdir = Path(tempfile.mkdtemp(prefix="tgq-"))
             try:
-                async with _slots.hold(progress):
+                async with _slots.hold(progress, user_id, info.title):
                     size, _ = await _send_one(
                         bot,
                         chat_id,
@@ -4865,7 +4955,7 @@ async def _media_flow(
     final_text = ""
 
     try:
-        async with _slots.hold(progress):
+        async with _slots.hold(progress, user_id, file_name):
             path = workdir / media_filename(file_name, kind)
             remote = await bot.get_file(file_id)
             if not remote.file_path:
@@ -5170,6 +5260,10 @@ async def main() -> None:
                 BotCommand(
                     command="feedback",
                     description="ပိုင်ရှင်ဆီ စာပို့ရန်",
+                ),
+                BotCommand(
+                    command="queue",
+                    description="တန်းစီနေတဲ့ ဒေါင်းလုဒ်တွေ ကြည့်ရန်",
                 ),
             ]
         )
