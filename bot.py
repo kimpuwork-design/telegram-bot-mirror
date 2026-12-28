@@ -1471,6 +1471,25 @@ def substats_text(lang: str, payments: PaymentLog) -> str:
     return "\n".join(lines)
 
 
+def promocode_stats_text(lang: str, payments: PaymentLog) -> str:
+    """The owner's promo code usage report: uses and total discount per code."""
+    rows = payments.promo_stats()
+    if not rows:
+        return i18n.t(lang, "promostats_empty")
+    lines = [i18n.t(lang, "promostats_header")]
+    for row in rows:
+        lines.append(
+            i18n.t(
+                lang,
+                "promostats_line",
+                code=html.escape(row["code"]),
+                count=row["count"],
+                money=money_text(row["Ks"], row["USDT"]),
+            )
+        )
+    return "\n".join(lines)
+
+
 def setpremium_text(lang: str) -> str:
     """What the owner sees for /setpremium with no arguments."""
     lines = [
@@ -1839,12 +1858,15 @@ async def on_premium_decide(callback: CallbackQuery, bot: Bot) -> None:
             except (TypeError, ValueError):
                 percent = 0
             if method_key == "binance":
+                base_usdt = float(plan.price_usdt) if plan.price_usdt else 0.0
                 usdt = plan_prices(plan, percent or None)[1]
                 amount: int | float = float(usdt)
                 currency = "USDT"
+                discount: int | float = round(base_usdt - amount, 2)
             else:
                 amount = discounted_ks(plan, percent) if percent else plan.price_ks
                 currency = "Ks"
+                discount = plan.price_ks - int(amount)
             _payments.record(
                 int(request["user_id"]),
                 plan.name,
@@ -1852,6 +1874,8 @@ async def on_premium_decide(callback: CallbackQuery, bot: Bot) -> None:
                 method["label"] if method else method_key,
                 amount,
                 currency,
+                promo=str(request.get("promo", "")),
+                discount=discount if percent else 0,
             )
         with contextlib.suppress(TelegramAPIError):
             await bot.send_message(
@@ -4651,6 +4675,12 @@ async def on_message(message: Message, bot: Bot) -> None:
                     )
                 )
             await message.reply("\n".join(lines))
+            return
+        if action == "stats":
+            if _payments is None:
+                await message.reply(i18n.t(lang, "promostats_empty"))
+                return
+            await message.reply(promocode_stats_text(lang, _payments))
             return
         if action == "add":
             if len(pieces) != 4:

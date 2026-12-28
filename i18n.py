@@ -1609,14 +1609,28 @@ _STRINGS: dict[str, dict[str, str]] = {
             "🎟 အသုံးပြုနည်း —\n"
             "/promocode add <code> <percent> — ကုဒ်အသစ်\n"
             "/promocode list — စာရင်းကြည့်ရန်\n"
+            "/promocode stats — အသုံးပြုမှု စာရင်း\n"
             "/promocode del <code> — ဖျက်ရန် (percent = 1 မှ 99)"
         ),
         "en": (
             "🎟 Usage —\n"
             "/promocode add <code> <percent> — new code\n"
             "/promocode list — show codes\n"
+            "/promocode stats — usage report\n"
             "/promocode del <code> — remove a code (percent = 1 to 99)"
         ),
+    },
+    "promostats_header": {
+        "my": "📊 <b>ပရိုမိုကုဒ် အသုံးပြုမှု</b>",
+        "en": "📊 <b>Promo code usage</b>",
+    },
+    "promostats_empty": {
+        "my": "📊 ပရိုမိုကုဒ် သုံးထားတာ မရှိသေးပါ။",
+        "en": "📊 No promo code has been used yet.",
+    },
+    "promostats_line": {
+        "my": "• <code>{code}</code> — {count} ခု · လျှော့ပေးထား {money}",
+        "en": "• <code>{code}</code> — {count} use(s) · discount {money}",
     },
     "promocode_bad_percent": {
         "my": "❌ ရာခိုင်နှုန်းက 1 မှ 99 အတွင်း ဖြစ်ရမယ်။",

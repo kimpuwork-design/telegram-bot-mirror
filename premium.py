@@ -513,6 +513,8 @@ class PaymentLog:
         method: str,
         amount: int | float,
         currency: str,
+        promo: str = "",
+        discount: int | float = 0,
     ) -> None:
         """Add one approved payment with its amount and the time it was approved."""
         entry = {
@@ -522,6 +524,8 @@ class PaymentLog:
             "method": method,
             "amount": amount,
             "currency": currency,
+            "promo": promo,
+            "discount": discount,
             "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
         with self._lock:
@@ -599,6 +603,36 @@ class PaymentLog:
             "by_plan": list(by_plan.values()),
             "by_method": list(by_method.values()),
         }
+
+    def promo_stats(self) -> list[dict]:
+        """Uses and total discount given by each promo code, most used first."""
+        buckets: dict[str, dict] = {}
+        with self._lock:
+            items = [dict(item) for item in self._data]
+        for entry in items:
+            code = str(entry.get("promo", "") or "")
+            if not code:
+                continue
+            if code not in buckets:
+                buckets[code] = {
+                    "code": code,
+                    "count": 0,
+                    "Ks": 0,
+                    "USDT": 0.0,
+                }
+            bucket = buckets[code]
+            bucket["count"] += 1
+            discount = entry.get("discount", 0)
+            if isinstance(discount, bool) or not isinstance(discount, (int, float)):
+                continue
+            currency = entry.get("currency")
+            if currency == "Ks":
+                bucket["Ks"] += int(discount)
+            elif currency == "USDT":
+                bucket["USDT"] = round(bucket["USDT"] + float(discount), 2)
+        rows = list(buckets.values())
+        rows.sort(key=lambda row: (-row["count"], row["code"]))
+        return rows
 
 
 class PromoCodes:
