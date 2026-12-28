@@ -39,6 +39,7 @@ class _Record:
     history: list[dict[str, str]] = field(default_factory=list)
     favourites: list[dict[str, str]] = field(default_factory=list)
     follows: list[dict[str, str]] = field(default_factory=list)
+    report: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -48,6 +49,7 @@ class _Record:
             "h": self.history,
             "f": self.favourites,
             "w": self.follows,
+            "r": self.report,
         }
 
     @classmethod
@@ -85,6 +87,7 @@ class _Record:
         lang = raw.get("l")
         quality = raw.get("q")
         bitrate = raw.get("b")
+        report = raw.get("r")
         return cls(
             lang=lang if isinstance(lang, str) else None,
             quality=quality if isinstance(quality, str) else None,
@@ -92,6 +95,7 @@ class _Record:
             history=pairs("h")[:MAX_HISTORY],
             favourites=pairs("f")[:MAX_FAVOURITES],
             follows=follows[:MAX_FOLLOWS],
+            report=report if isinstance(report, str) else None,
         )
 
 
@@ -260,6 +264,17 @@ class ChatNotes:
                 item["s"] = seen
                 self._touch(user_id)
                 return
+
+    def report_day(self, user_id: int) -> str | None:
+        """The ISO date this user's chat note last recorded a weekly report."""
+        value = self._record(user_id).report
+        return value if isinstance(value, str) else None
+
+    def set_report_day(self, user_id: int, day: str) -> None:
+        record = self._record(user_id)
+        if record.report != day:
+            record.report = day
+            self._touch(user_id)
 
     # ------------------------------------------------------------- saving
 

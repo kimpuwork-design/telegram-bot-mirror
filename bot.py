@@ -4840,10 +4840,20 @@ async def send_weekly_report(bot: Bot) -> bool:
     if _owner_id is None or _report_state is None:
         return False
     now = myanmar_now()
-    if not report_due(now, _report_state.last()):
+    day = now.date().isoformat()
+    sent_day = _report_state.last()
+    if _notes is not None:
+        with contextlib.suppress(Exception):
+            await _notes.ensure(_owner_id)
+        note_day = _notes.report_day(_owner_id) or ""
+        if note_day > sent_day:
+            sent_day = note_day
+    if not report_due(now, sent_day):
         return False
     await bot.send_message(_owner_id, weekly_report_text(user_lang(_owner_id)))
-    _report_state.mark(now.date().isoformat())
+    _report_state.mark(day)
+    if _notes is not None:
+        _notes.set_report_day(_owner_id, day)
     return True
 
 
