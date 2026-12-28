@@ -56,6 +56,7 @@ from quota import DailyQuota, QuotaOverrides, Usage
 from premium import (
     PAYMENT_METHODS,
     PLANS,
+    PaymentLog,
     Plan,
     PremiumSettings,
     SubscriptionStore,
@@ -148,6 +149,7 @@ _bans: BanStore | None = None
 _quota_overrides: QuotaOverrides | None = None
 _subs: SubscriptionStore | None = None
 _premium_settings: PremiumSettings | None = None
+_payments: PaymentLog | None = None
 _premium_pending: dict[int, dict[str, str]] = {}
 _premium_requests: dict[str, dict] = {}
 _fav_tokens: dict[str, tuple[str, str]] = {}
@@ -1143,6 +1145,25 @@ def premium_text(user_id: int, lang: str) -> str:
     return "\n".join(lines)
 
 
+def payment_lines_text(lang: str, entries: list[dict], own: bool) -> str:
+    """One line per approved payment, newest first as given."""
+    key = "mypayments_line" if own else "payment_line"
+    lines: list[str] = []
+    for index, entry in enumerate(entries, 1):
+        at = str(entry.get("at", ""))[:16].replace("T", " ")
+        fields: dict[str, object] = {
+            "index": index,
+            "plan": entry.get("plan", ""),
+            "days": entry.get("days", ""),
+            "method": entry.get("method", ""),
+            "at": at + " UTC",
+        }
+        if not own:
+            fields["user_id"] = entry.get("user_id", "")
+        lines.append(i18n.t(lang, key, **fields))
+    return "\n".join(lines)
+
+
 def setpremium_text(lang: str) -> str:
     """What the owner sees for /setpremium with no arguments."""
     lines = [i18n.t(lang, "setpremium_header"), ""]
@@ -1379,6 +1400,14 @@ async def on_premium_decide(callback: CallbackQuery, bot: Bot) -> None:
     plan = PLANS[request["plan"]]
     if action == "ok":
         until = _subs.activate(int(request["user_id"]), plan.key)
+        if _payments is not None:
+            method = PAYMENT_METHODS.get(request.get("method", ""))
+            _payments.record(
+                int(request["user_id"]),
+                plan.name,
+                plan.days,
+                method["label"] if method else str(request.get("method", "")),
+            )
         with contextlib.suppress(TelegramAPIError):
             await bot.send_message(
                 int(request["user_id"]),
@@ -4047,6 +4076,33 @@ async def on_message(message: Message, bot: Bot) -> None:
                 urls=urls,
             )
         )
+        return
+
+    if command in ("/subhistory", "/mypayments"):
+        lang = user_lang(message.from_user.id)
+        own = command == "/mypayments"
+        if not own and (
+            _owner_id is None
+            or message.from_user.id != _owner_id
+            or _payments is None
+        ):
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        if own:
+            rows = (
+                _payments.recent(50, message.from_user.id)
+                if _payments is not None
+                else []
+            )
+        else:
+            rows = _payments.recent(50) if _payments is not None else []
+        if not rows:
+            await message.reply(
+                i18n.t(lang, "mypayments_empty" if own else "subhistory_empty")
+            )
+            return
+        header = i18n.t(lang, "mypayments_header" if own else "subhistory_header")
+        await message.reply(header + "\n\n" + payment_lines_text(lang, rows, own))
         return
 
     if command == "/setpremium":
@@ -7119,6 +7175,7 @@ BOT_COMMANDS = (
     "queue",
     "usage",
     "premium",
+    "mypayments",
     "history",
     "favorites",
     "follow",
@@ -7140,7 +7197,7 @@ def bot_commands(lang: str) -> list[BotCommand]:
 
 async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides, _subs
-    global _premium_settings
+    global _premium_settings, _payments
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
@@ -7156,6 +7213,7 @@ async def main() -> None:
     _quota_overrides = QuotaOverrides(state_dir / "quota_overrides.json")
     _premium_settings = PremiumSettings(state_dir / "premium.json")
     _subs = SubscriptionStore(state_dir / "subscriptions.json")
+    _payments = PaymentLog(state_dir / "payments.json")
     _stats = StatsStore(state_dir / "stats.json")
     _owner_id = cfg.owner_id
     _upload_limit = cfg.max_upload_bytes

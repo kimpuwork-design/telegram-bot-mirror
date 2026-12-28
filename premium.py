@@ -10,7 +10,9 @@ from pathlib import Path
 
 DEFAULT_PATH = Path("subscriptions.json")
 SETTINGS_PATH = Path("premium.json")
+PAYMENT_LOG_PATH = Path("payments.json")
 REMIND_DAYS = 3
+MAX_PAYMENTS = 500
 
 
 @dataclass(frozen=True)
@@ -335,3 +337,54 @@ class SubscriptionStore:
             if changed:
                 self._save()
         return expiring, expired
+
+
+class PaymentLog:
+    """Approved Premium payments, oldest first, kept in a small JSON file."""
+
+    def __init__(self, path: Path = PAYMENT_LOG_PATH) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._data = self._load()
+
+    def _load(self) -> list[dict]:
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        if not isinstance(raw, list):
+            return []
+        return [item for item in raw if isinstance(item, dict)]
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            tmp.write_text(json.dumps(self._data), encoding="utf-8")
+            tmp.replace(self.path)
+        except OSError:
+            pass
+
+    def record(self, user_id: int, plan: str, days: int, method: str) -> None:
+        """Add one approved payment with the time it was approved."""
+        entry = {
+            "user_id": user_id,
+            "plan": plan,
+            "days": days,
+            "method": method,
+            "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        with self._lock:
+            self._data.append(entry)
+            if len(self._data) > MAX_PAYMENTS:
+                del self._data[:-MAX_PAYMENTS]
+            self._save()
+
+    def recent(self, limit: int = 50, user_id: int | None = None) -> list[dict]:
+        """Payments newest first, optionally only one user's."""
+        with self._lock:
+            items = [dict(item) for item in self._data]
+        if user_id is not None:
+            items = [item for item in items if item.get("user_id") == user_id]
+        items.reverse()
+        return items[:limit]

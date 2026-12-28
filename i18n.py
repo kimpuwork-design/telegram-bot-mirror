@@ -1454,6 +1454,30 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "❌ တန်ဖိုး မမှန်ပါ — /setpremium နဲ့ အသုံးပြုနည်း ကြည့်ပါ။",
         "en": "❌ Invalid value — send /setpremium to see how to use it.",
     },
+    "subhistory_header": {
+        "my": "🧾 <b>နောက်ဆုံး ငွေပေးချေမှု မှတ်တမ်း</b> (၅၀ ခုအထိ)",
+        "en": "🧾 <b>Recent payments</b> (last 50)",
+    },
+    "subhistory_empty": {
+        "my": "🧾 အတည်ပြုထားတဲ့ ငွေပေးချေမှု မရှိသေးပါ။",
+        "en": "🧾 No approved payments yet.",
+    },
+    "payment_line": {
+        "my": "{index}. <code>{user_id}</code> — {plan} · {days} ရက် · {method} · {at}",
+        "en": "{index}. <code>{user_id}</code> — {plan} · {days} days · {method} · {at}",
+    },
+    "mypayments_header": {
+        "my": "🧾 <b>သင့် ငွေပေးချေမှု မှတ်တမ်း</b>",
+        "en": "🧾 <b>Your payments</b>",
+    },
+    "mypayments_empty": {
+        "my": "🧾 ဝယ်ထားတဲ့ မှတ်တမ်း မရှိသေးပါ။",
+        "en": "🧾 You have no payments yet.",
+    },
+    "mypayments_line": {
+        "my": "{index}. {plan} · {days} ရက် · {method} · {at}",
+        "en": "{index}. {plan} · {days} days · {method} · {at}",
+    },
     "clear_usage": {
         "my": (
             "🧹 /clear history • /clear favorites • /clear follows • /clear all "
@@ -1703,6 +1727,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "Your chats and videos",
     },
     "cmd_language": {"my": "ဘာသာစကား ပြောင်းရန်", "en": "Change language"},
+    "cmd_mypayments": {
+        "my": "ငွေပေးချေမှု မှတ်တမ်း ကြည့်ရန်",
+        "en": "Your payment history",
+    },
     "cmd_feedback": {"my": "ပိုင်ရှင်ဆီ စာပို့ရန်", "en": "Message the owner"},
     "cmd_clear": {
         "my": "သိမ်းထားတဲ့ မှတ်တမ်း ဖျက်ရန်",
