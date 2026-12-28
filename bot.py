@@ -1020,6 +1020,8 @@ def usage_with_limits(user_id: int) -> tuple[Usage, int, int]:
 
 def quota_exhausted(user_id: int, lang: str) -> str | None:
     """Returns the message to show when this user is out of quota today."""
+    if _owner_id is not None and user_id == _owner_id:
+        return None
     usage, _max_count, _max_bytes = usage_with_limits(user_id)
     if usage.allowed:
         return None
@@ -1031,6 +1033,15 @@ async def show_usage(message: Message, lang: str, user_id: int | None = None) ->
     if user_id is None:
         user_id = message.from_user.id if message.from_user else message.chat.id
     usage, max_count, max_bytes = usage_with_limits(user_id)
+    if _owner_id is not None and user_id == _owner_id:
+        text = i18n.t(
+            lang,
+            "usage_text_owner",
+            count=usage.count,
+            used_mb=f"{usage.bytes_used / (1024 * 1024):.1f}",
+        )
+        await message.reply(text, disable_web_page_preview=True)
+        return
     text = i18n.t(
         lang,
         "usage_text",

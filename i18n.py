@@ -1214,6 +1214,20 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "⏳ ဒီနေ့ ကန့်သတ်ချက် ပြည့်သွားပါပြီ — မနက်ဖြန် ပြန်သုံးနိုင်ပါတယ်။",
         "en": "⏳ Today's limit is reached — you can download again tomorrow.",
     },
+    "usage_text_owner": {
+        "my": (
+            "📊 <b>ယနေ့ ဒေါင်းလုဒ် အသုံးပြုမှု</b>\n\n"
+            "• ဒေါင်းလုဒ် — {count} ခု\n"
+            "• ဆိုဒ် — {used_mb} MB\n\n"
+            "👑 Admin — ကန့်သတ်ချက် မရှိဘူး၊ ကြိုက်သလောက် ဒေါင်းလုဒ်လုပ်နိုင်ပါတယ်။"
+        ),
+        "en": (
+            "📊 <b>Today's download usage</b>\n\n"
+            "• Downloads — {count}\n"
+            "• Size — {used_mb} MB\n\n"
+            "👑 Admin — no daily limit, download as much as you like."
+        ),
+    },
     "clear_usage": {
         "my": (
             "🧹 /clear history • /clear favorites • /clear follows • /clear all "
