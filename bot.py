@@ -3717,6 +3717,41 @@ async def _follow_loop(bot: Bot) -> None:
         await asyncio.sleep(FOLLOW_CHECK_SECONDS)
 
 
+PREMIUM_CHECK_SECONDS = 1800
+
+
+async def notify_premium_notices(bot: Bot) -> None:
+    """Remind users whose plan is ending soon, and tell once when it ends."""
+    if _subs is None:
+        return
+    expiring, expired = _subs.take_notices()
+    for user_id, plan_name, until in expiring:
+        lang = user_lang(user_id)
+        with contextlib.suppress(TelegramAPIError):
+            await bot.send_message(
+                user_id,
+                i18n.t(lang, "premium_expiring", plan=plan_name, until=until[:10]),
+            )
+    for user_id, plan_name in expired:
+        lang = user_lang(user_id)
+        with contextlib.suppress(TelegramAPIError):
+            await bot.send_message(
+                user_id, i18n.t(lang, "premium_expired_notice", plan=plan_name)
+            )
+
+
+async def _premium_loop(bot: Bot) -> None:
+    """Check for ending plans every half hour."""
+    while True:
+        try:
+            await notify_premium_notices(bot)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("premium check failed")
+        await asyncio.sleep(PREMIUM_CHECK_SECONDS)
+
+
 async def _check_follows(bot: Bot) -> None:
     if _downloader is None or _notes is None:
         return
@@ -6996,6 +7031,9 @@ async def main() -> None:
     follow_task = asyncio.create_task(_follow_loop(bot))
     _background_tasks.add(follow_task)
     follow_task.add_done_callback(_background_tasks.discard)
+    premium_task = asyncio.create_task(_premium_loop(bot))
+    _background_tasks.add(premium_task)
+    premium_task.add_done_callback(_background_tasks.discard)
     await dispatcher.start_polling(
         bot, allowed_updates=["message", "callback_query", "inline_query"]
     )

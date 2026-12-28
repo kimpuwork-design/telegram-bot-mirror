@@ -1362,6 +1362,14 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "↩️ ငွေပေးချေမှု ပယ်ဖျက်ပြီးပါပြီ။",
         "en": "↩️ Payment cancelled.",
     },
+    "premium_expiring": {
+        "my": "⏳ <b>{plan}</b> သက်တမ်း {until} မှာ ကုန်မည် — ဆက်သုံးချင်ရင် /premium နဲ့ ဝယ်နိုင်ပါတယ်။",
+        "en": "⏳ Your <b>{plan}</b> ends on {until} — send /premium to renew it.",
+    },
+    "premium_expired_notice": {
+        "my": "⌛ <b>{plan}</b> သက်တမ်း ကုန်သွားပါပြီ — Free plan ပြန်ဖြစ်သွားပြီ။ ဆက်သုံးချင်ရင် /premium ပို့ပါ။",
+        "en": "⌛ Your <b>{plan}</b> has ended — you are back on the Free plan. Send /premium to continue.",
+    },
     "clear_usage": {
         "my": (
             "🧹 /clear history • /clear favorites • /clear follows • /clear all "

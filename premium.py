@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 DEFAULT_PATH = Path("subscriptions.json")
+REMIND_DAYS = 3
 
 
 @dataclass(frozen=True)
@@ -82,11 +83,66 @@ class SubscriptionStore:
         return plan, until.isoformat(timespec="seconds")
 
     def activate(self, user_id: int, plan_key: str) -> str:
-        """Start the plan today and return the end time."""
+        """Start the plan, or add to the days still left, and return the end."""
         plan = PLANS[plan_key]
-        until = datetime.now(timezone.utc) + timedelta(days=plan.days)
-        until_text = until.isoformat(timespec="seconds")
+        now = datetime.now(timezone.utc)
+        start = now
         with self._lock:
-            self._data[str(user_id)] = {"plan": plan_key, "until": until_text}
+            existing = self._data.get(str(user_id))
+        if isinstance(existing, dict):
+            try:
+                previous = datetime.fromisoformat(str(existing.get("until")))
+            except ValueError:
+                previous = None
+            if previous is not None:
+                if previous.tzinfo is None:
+                    previous = previous.replace(tzinfo=timezone.utc)
+                if previous > now:
+                    start = previous
+        until_text = (start + timedelta(days=plan.days)).isoformat(timespec="seconds")
+        with self._lock:
+            self._data[str(user_id)] = {
+                "plan": plan_key,
+                "until": until_text,
+                "reminder_sent": False,
+                "expired_notice": False,
+            }
             self._save()
         return until_text
+
+    def take_notices(self) -> tuple[list[tuple[int, str, str]], list[tuple[int, str]]]:
+        """Users to remind of an ending plan, then those whose plan just ended.
+
+        Each notice is handed out once; renewing resets both flags.
+        """
+        now = datetime.now(timezone.utc)
+        soon = now + timedelta(days=REMIND_DAYS)
+        expiring: list[tuple[int, str, str]] = []
+        expired: list[tuple[int, str]] = []
+        changed = False
+        with self._lock:
+            for key, entry in list(self._data.items()):
+                if not isinstance(entry, dict):
+                    continue
+                plan = PLANS.get(str(entry.get("plan", "")))
+                try:
+                    user_id = int(key)
+                    until = datetime.fromisoformat(str(entry.get("until")))
+                except (TypeError, ValueError):
+                    continue
+                if plan is None:
+                    continue
+                if until.tzinfo is None:
+                    until = until.replace(tzinfo=timezone.utc)
+                if until <= now:
+                    if not entry.get("expired_notice"):
+                        entry["expired_notice"] = True
+                        changed = True
+                        expired.append((user_id, plan.name))
+                elif until <= soon and not entry.get("reminder_sent"):
+                    entry["reminder_sent"] = True
+                    changed = True
+                    expiring.append((user_id, plan.name, until.isoformat(timespec="seconds")))
+            if changed:
+                self._save()
+        return expiring, expired
