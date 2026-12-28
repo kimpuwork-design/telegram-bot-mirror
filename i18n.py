@@ -576,6 +576,14 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "🕘 မှတ်တမ်း မရှိသေးပါဘူး။ လင့်တစ်ခု ဒေါင်းလုဒ်လုပ်ပြီးရင် ဒီမှာ ပေါ်လာမယ်။",
         "en": "🕘 No history yet. Links you download will show up here.",
     },
+    "history_search_header": {
+        "my": "🔎 <b>ရှာဖွေမှု — {query}</b> ({count} ခု)",
+        "en": "🔎 <b>Search — {query}</b> ({count})",
+    },
+    "history_search_empty": {
+        "my": "🔎 “{query}” နဲ့ ကိုက်ညီတဲ့ မှတ်တမ်း မတွေ့ပါ။",
+        "en": "🔎 No history matches “{query}”.",
+    },
     "history_header": {
         "my": "🕘 <b>မကြာသေးခင်က ဒေါင်းလုဒ် ၅ ခု</b>\n\nပြန်ဒေါင်းလုဒ်လုပ်ချင်တာကို ရွေးပါ။",
         "en": "🕘 <b>Your last 5 downloads</b>\n\nPick one to download again.",

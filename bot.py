@@ -48,6 +48,7 @@ from aiogram.types import (
 
 import adminweb
 import config
+from adminlog import LogBuffer
 import gallery
 import i18n
 import telegram_user
@@ -181,6 +182,14 @@ _growth: DailyGrowth | None = None
 _bot: Bot | None = None
 _web_runner: object | None = None
 _admin_webapp_url: str | None = None
+_log_buffer: LogBuffer | None = None
+_announce_state: dict = {
+    "running": False,
+    "sent": 0,
+    "failed": 0,
+    "total": 0,
+    "at": "",
+}
 _started_at = 0.0
 _owner_id: int | None = None
 _upload_limit = 49 * 1024 * 1024
@@ -979,14 +988,37 @@ async def show_favorites(
     )
 
 
-async def show_history(message: Message, lang: str, user_id: int | None = None) -> None:
+async def show_history(
+    message: Message, lang: str, user_id: int | None = None, query: str = ""
+) -> None:
     if user_id is None:
         user_id = message.from_user.id
     entries = _notes.recent(user_id) if _notes is not None else []
-    if not entries:
-        await message.answer(i18n.t(lang, "history_empty"))
-        return
-    lines = [i18n.t(lang, "history_header")]
+    needle = query.strip().casefold()
+    if needle:
+        entries = [
+            entry
+            for entry in entries
+            if needle in entry.title.casefold() or needle in entry.url.casefold()
+        ]
+        if not entries:
+            await message.answer(
+                i18n.t(lang, "history_search_empty", query=html.escape(query.strip()))
+            )
+            return
+        lines = [
+            i18n.t(
+                lang,
+                "history_search_header",
+                query=html.escape(query.strip()),
+                count=len(entries),
+            )
+        ]
+    else:
+        if not entries:
+            await message.answer(i18n.t(lang, "history_empty"))
+            return
+        lines = [i18n.t(lang, "history_header")]
     for index, entry in enumerate(entries, 1):
         title = re.sub(r"\s+", " ", entry.title).strip() or entry.url
         lines.append(f"{index}. {html.escape(title[:70])}")
@@ -4697,7 +4729,10 @@ async def on_message(message: Message, bot: Bot) -> None:
         return
 
     if command == "/history":
-        await show_history(message, user_lang(message.from_user.id))
+        lang = user_lang(message.from_user.id)
+        pieces = text.split(None, 1)
+        query = pieces[1].strip() if len(pieces) > 1 else ""
+        await show_history(message, lang, query=query)
         return
 
     if command == "/platformstats":
@@ -8321,6 +8356,11 @@ def web_admin_state() -> dict:
         "free_limit": (
             _premium_settings.free_limit if _premium_settings is not None else None
         ),
+        "log_counts": (
+            _log_buffer.counts()
+            if _log_buffer is not None
+            else {"errors": 0, "warnings": 0}
+        ),
     }
 
 
@@ -8470,6 +8510,64 @@ async def web_set_platforms(key: str, keys: list[str]) -> tuple[bool, str]:
     return True, f"Platforms saved for {plan_display_name(key, 'en')}"
 
 
+def web_logs() -> dict:
+    """Recent warnings and errors kept in memory for the panel."""
+    if _log_buffer is None:
+        return {"entries": [], "counts": {"errors": 0, "warnings": 0}}
+    return {"entries": _log_buffer.entries(100), "counts": _log_buffer.counts()}
+
+
+def web_jobs() -> dict:
+    """The small payload the panel polls for live jobs and broadcast state."""
+    return {
+        "jobs": web_jobs_data(),
+        "uptime_seconds": int(time.time() - _started_at) if _started_at else 0,
+        "announce": dict(_announce_state),
+    }
+
+
+async def _web_announce_flow(user_ids: list[int], text: str) -> None:
+    assert _bot is not None
+    sent = 0
+    failed = 0
+    try:
+        for user_id in user_ids:
+            try:
+                await _bot.send_message(user_id, text)
+                sent += 1
+                _announce_state["sent"] = sent
+            except TelegramAPIError:
+                failed += 1
+                _announce_state["failed"] = failed
+            await asyncio.sleep(ANNOUNCE_PAUSE_SECONDS)
+    finally:
+        _announce_state.update(
+            running=False, sent=sent, failed=failed, total=len(user_ids)
+        )
+
+
+async def web_announce(text: str) -> tuple[bool, str]:
+    if _bot is None:
+        return False, "Bot is not ready"
+    text = text.strip()
+    if not text:
+        return False, "Message is empty"
+    if _announce_state.get("running"):
+        return False, "A broadcast is already running"
+    user_ids = _stats.user_ids() if _stats is not None else []
+    if not user_ids:
+        return False, "No users to send to"
+    _announce_state.update(
+        running=True,
+        sent=0,
+        failed=0,
+        total=len(user_ids),
+        at=time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()),
+    )
+    asyncio.create_task(_web_announce_flow(user_ids, text))
+    return True, f"Sending to {len(user_ids)} user(s)"
+
+
 async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides, _subs
     global _quota_notices
@@ -8480,10 +8578,13 @@ async def main() -> None:
     global _bot
     global _web_runner
     global _admin_webapp_url
+    global _log_buffer
     global _started_at
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
     _started_at = time.time()
+    _log_buffer = LogBuffer()
+    logging.getLogger().addHandler(_log_buffer)
     cfg = config.load()
     state_dir = Path(cfg.state_dir)
     with contextlib.suppress(OSError):
@@ -8551,6 +8652,9 @@ async def main() -> None:
             unban_user=web_unban_user,
             set_payment=web_set_payment,
             set_platforms=web_set_platforms,
+            logs=web_logs,
+            jobs=web_jobs,
+            announce=web_announce,
         )
         try:
             _web_runner = await adminweb.start_web(
