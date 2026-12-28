@@ -53,6 +53,7 @@ from bans import BanStore
 from chatstore import MAX_FOLLOWS, ChatNotes
 from history import Entry
 from quota import DailyQuota, QuotaOverrides, Usage
+from premium import PAYMENT_METHODS, PLANS, Plan, SubscriptionStore
 from stats import StatsStore, memory_free
 from downloader import (
     AUDIO_EXT,
@@ -138,6 +139,9 @@ _quota: DailyQuota | None = None
 _notes: ChatNotes | None = None
 _bans: BanStore | None = None
 _quota_overrides: QuotaOverrides | None = None
+_subs: SubscriptionStore | None = None
+_premium_pending: dict[int, dict[str, str]] = {}
+_premium_requests: dict[str, dict] = {}
 _fav_tokens: dict[str, tuple[str, str]] = {}
 _failed_links: dict[int, list[str]] = {}
 _stats: StatsStore | None = None
@@ -904,6 +908,7 @@ def favourite_keyboard(
     rows = [row]
     if forward_key:
         rows.append([forward_button(forward_key, lang)])
+    rows.append([button(i18n.t(lang, "premium_button"), "pr:open", "primary")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -999,6 +1004,12 @@ def quota_text(usage: Usage, lang: str) -> str:
     )
 
 
+def active_subscription(user_id: int) -> tuple[Plan, str] | None:
+    if _subs is None:
+        return None
+    return _subs.active(user_id)
+
+
 def usage_with_limits(user_id: int) -> tuple[Usage, int]:
     """Today's usage and the user's effective download count limit."""
     assert _quota is not None
@@ -1009,6 +1020,9 @@ def usage_with_limits(user_id: int) -> tuple[Usage, int]:
     )
     if override is not None:
         max_count = override
+    plan = active_subscription(user_id)
+    if plan is not None and plan[0].daily_limit is not None:
+        max_count = plan[0].daily_limit
     usage = Usage(
         count=usage.count,
         bytes_used=usage.bytes_used,
@@ -1020,6 +1034,9 @@ def usage_with_limits(user_id: int) -> tuple[Usage, int]:
 def quota_exhausted(user_id: int, lang: str) -> str | None:
     """Returns the message to show when this user is out of quota today."""
     if _owner_id is not None and user_id == _owner_id:
+        return None
+    plan = active_subscription(user_id)
+    if plan is not None and plan[0].daily_limit is None:
         return None
     usage, _max_count = usage_with_limits(user_id)
     if usage.allowed:
@@ -1041,17 +1058,311 @@ async def show_usage(message: Message, lang: str, user_id: int | None = None) ->
         )
         await message.reply(text, disable_web_page_preview=True)
         return
+    plan = active_subscription(user_id)
+    used_mb = f"{usage.bytes_used / (1024 * 1024):.1f}"
+    if plan is not None and plan[0].daily_limit is None:
+        text = i18n.t(
+            lang,
+            "usage_text_unlimited",
+            count=usage.count,
+            used_mb=used_mb,
+            plan=plan[0].name,
+            until=plan[1][:10],
+        )
+        await message.reply(text, disable_web_page_preview=True)
+        return
     text = i18n.t(
         lang,
         "usage_text",
         count=usage.count,
         max_count=max_count,
         remaining_count=usage.remaining_count,
-        used_mb=f"{usage.bytes_used / (1024 * 1024):.1f}",
+        used_mb=used_mb,
     )
+    if plan is not None:
+        text += "\n\n" + i18n.t(
+            lang,
+            "usage_plan_line",
+            plan=plan[0].name,
+            until=plan[1][:10],
+            limit=plan_limit_text(plan[0], lang),
+        )
     if not usage.allowed:
         text += "\n\n" + i18n.t(lang, "usage_limit_reached")
     await message.reply(text, disable_web_page_preview=True)
+
+
+def plan_limit_text(plan: Plan, lang: str) -> str:
+    if plan.daily_limit is None:
+        return i18n.t(lang, "premium_unlimited")
+    return i18n.t(lang, "premium_per_day", count=plan.daily_limit)
+
+
+def premium_status_line(user_id: int, lang: str) -> str:
+    plan = active_subscription(user_id)
+    if plan is None:
+        return ""
+    return i18n.t(lang, "premium_status_line", plan=plan[0].name, until=plan[1][:10])
+
+
+def premium_text(user_id: int, lang: str) -> str:
+    lines = [i18n.t(lang, "premium_header"), ""]
+    for plan in PLANS.values():
+        lines.append(
+            i18n.t(
+                lang,
+                "premium_plan_line",
+                name=plan.name,
+                days=plan.days,
+                limit=plan_limit_text(plan, lang),
+                ks=f"{plan.price_ks:,}",
+                usdt=plan.price_usdt,
+            )
+        )
+    lines += ["", i18n.t(lang, "premium_pay_header")]
+    for method in PAYMENT_METHODS.values():
+        lines.append(
+            i18n.t(
+                lang,
+                "premium_pay_line",
+                method=method["label"],
+                account=method["account"],
+            )
+        )
+    lines.append("")
+    status = premium_status_line(user_id, lang)
+    lines.append(status or i18n.t(lang, "premium_free_line"))
+    return "\n".join(lines)
+
+
+def premium_keyboard(lang: str) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for plan in PLANS.values():
+        rows.append(
+            [
+                button(
+                    i18n.t(
+                        lang,
+                        "premium_buy_button",
+                        name=plan.name,
+                        ks=f"{plan.price_ks:,}",
+                        usdt=plan.price_usdt,
+                    ),
+                    f"pr:plan:{plan.key}",
+                    "success",
+                )
+            ]
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def premium_methods_keyboard(plan: Plan, lang: str) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for key, method in PAYMENT_METHODS.items():
+        rows.append(
+            [button(f"💳 {method['label']}", f"pr:pay:{plan.key}:{key}", "primary")]
+        )
+    rows.append([button(i18n.t(lang, "premium_back"), "pr:open", "primary")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def premium_price(plan: Plan, method_key: str) -> str:
+    if method_key == "binance":
+        return f"{plan.price_usdt} USDT"
+    return f"{plan.price_ks:,} Ks"
+
+
+async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
+    """Send a payment receipt to the owner for approval."""
+    user_id = message.from_user.id if message.from_user else message.chat.id
+    pending = _premium_pending.pop(user_id, None)
+    if pending is None:
+        return
+    plan = PLANS.get(pending.get("plan", ""))
+    method_key = pending.get("method", "")
+    method = PAYMENT_METHODS.get(method_key)
+    if plan is None or method is None:
+        await message.reply(i18n.t(lang, "premium_expired"))
+        return
+    token = secrets.token_hex(6)
+    _premium_requests[token] = {
+        "user_id": user_id,
+        "plan": plan.key,
+        "method": method_key,
+        "lang": lang,
+    }
+    while len(_premium_requests) > 500:
+        _premium_requests.pop(next(iter(_premium_requests)), None)
+    await message.reply(i18n.t(lang, "premium_receipt_sent"))
+    if _owner_id is None:
+        return
+    owner_lang = user_lang(_owner_id)
+    name = (message.from_user.full_name if message.from_user else "") or str(user_id)
+    caption = i18n.t(
+        owner_lang,
+        "premium_request_caption",
+        name=html.escape(name),
+        user_id=user_id,
+        plan=plan.name,
+        method=method["label"],
+        price=premium_price(plan, method_key),
+    )
+    markup = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                button(i18n.t(owner_lang, "premium_approve"), f"pa:ok:{token}", "success"),
+                button(i18n.t(owner_lang, "premium_reject"), f"pa:no:{token}", "danger"),
+            ]
+        ]
+    )
+    try:
+        if message.photo:
+            await bot.send_photo(
+                _owner_id,
+                message.photo[-1].file_id,
+                caption=caption,
+                reply_markup=markup,
+            )
+        elif message.video:
+            await bot.send_video(
+                _owner_id, message.video.file_id, caption=caption, reply_markup=markup
+            )
+        elif message.animation:
+            await bot.send_animation(
+                _owner_id,
+                message.animation.file_id,
+                caption=caption,
+                reply_markup=markup,
+            )
+        elif message.document:
+            await bot.send_document(
+                _owner_id, message.document.file_id, caption=caption, reply_markup=markup
+            )
+        else:
+            text = caption
+            if message.text:
+                text += "\n\n<code>" + html.escape(message.text[:300]) + "</code>"
+            await bot.send_message(_owner_id, text, reply_markup=markup)
+    except TelegramAPIError:
+        log.exception("premium receipt to owner failed")
+
+
+async def mark_premium_request(message: Message, note: str) -> None:
+    with contextlib.suppress(TelegramAPIError):
+        if message.caption is not None:
+            await message.edit_caption(
+                caption=(message.caption or "") + "\n\n" + note, reply_markup=None
+            )
+        else:
+            await message.edit_text(
+                (message.text or "") + "\n\n" + note, reply_markup=None
+            )
+
+
+@router.callback_query(F.data == "pr:open")
+async def on_premium_open(callback: CallbackQuery) -> None:
+    assert callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    await callback.answer()
+    await callback.message.answer(
+        premium_text(callback.from_user.id, lang),
+        reply_markup=premium_keyboard(lang),
+        disable_web_page_preview=True,
+    )
+
+
+@router.callback_query(F.data.startswith("pr:plan:"))
+async def on_premium_plan(callback: CallbackQuery) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    plan = PLANS.get(parts[2]) if len(parts) == 3 else None
+    if plan is None:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+    await callback.answer()
+    text = i18n.t(
+        lang,
+        "premium_plan_summary",
+        name=plan.name,
+        days=plan.days,
+        limit=plan_limit_text(plan, lang),
+        ks=f"{plan.price_ks:,}",
+        usdt=plan.price_usdt,
+    )
+    await callback.message.answer(
+        text + "\n\n" + i18n.t(lang, "premium_choose_method"),
+        reply_markup=premium_methods_keyboard(plan, lang),
+    )
+
+
+@router.callback_query(F.data.startswith("pr:pay:"))
+async def on_premium_pay(callback: CallbackQuery) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    plan = PLANS.get(parts[2]) if len(parts) == 4 else None
+    method = PAYMENT_METHODS.get(parts[3]) if len(parts) == 4 else None
+    if plan is None or method is None:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+    await callback.answer()
+    _premium_pending[callback.from_user.id] = {
+        "plan": plan.key,
+        "method": parts[3],
+    }
+    await callback.message.answer(
+        i18n.t(
+            lang,
+            "premium_pay_instructions",
+            plan=plan.name,
+            method=method["label"],
+            price=premium_price(plan, parts[3]),
+            account=html.escape(method["account"]),
+        ),
+        reply_markup=None,
+    )
+
+
+@router.callback_query(F.data.startswith("pa:"))
+async def on_premium_decide(callback: CallbackQuery, bot: Bot) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    if _owner_id is None or callback.from_user.id != _owner_id:
+        await callback.answer(i18n.t(lang, "admin_denied"), show_alert=True)
+        return
+    parts = callback.data.split(":")
+    action = parts[1] if len(parts) == 3 else ""
+    token = parts[2] if len(parts) == 3 else ""
+    request = _premium_requests.get(token)
+    if request is None or action not in ("ok", "no") or _subs is None:
+        await callback.answer(i18n.t(lang, "premium_expired"), show_alert=True)
+        return
+    _premium_requests.pop(token, None)
+    plan = PLANS[request["plan"]]
+    if action == "ok":
+        until = _subs.activate(int(request["user_id"]), plan.key)
+        with contextlib.suppress(TelegramAPIError):
+            await bot.send_message(
+                int(request["user_id"]),
+                i18n.t(
+                    request["lang"],
+                    "premium_activated",
+                    plan=plan.name,
+                    until=until[:10],
+                ),
+            )
+        await callback.answer(i18n.t(lang, "premium_approved_note", until=until[:10]))
+        await mark_premium_request(
+            callback.message, i18n.t(lang, "premium_approved_note", until=until[:10])
+        )
+        return
+    with contextlib.suppress(TelegramAPIError):
+        await bot.send_message(
+            int(request["user_id"]), i18n.t(request["lang"], "premium_rejected")
+        )
+    await callback.answer(i18n.t(lang, "premium_rejected_note"))
+    await mark_premium_request(callback.message, i18n.t(lang, "premium_rejected_note"))
 
 
 CLEAR_TARGETS = ("history", "favorites", "follows", "all")
@@ -3529,10 +3840,20 @@ async def on_message(message: Message, bot: Bot) -> None:
         await finish_forward(bot, message, message.from_user.id, token, text)
         return
 
+    if (
+        message.from_user is not None
+        and message.from_user.id in _premium_pending
+        and not text.startswith("/")
+    ):
+        await handle_premium_receipt(bot, message, user_lang(message.from_user.id))
+        return
+
     if command == "/cancel":
         lang = user_lang(message.from_user.id)
         if _forward_pending.pop(message.from_user.id, None) is not None:
             await message.reply(i18n.t(lang, "forward_cancelled"))
+        if _premium_pending.pop(message.from_user.id, None) is not None:
+            await message.reply(i18n.t(lang, "premium_cancelled"))
         return
 
     if command == "/keimah":
@@ -3580,6 +3901,14 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if command == "/history":
         await show_history(message, user_lang(message.from_user.id))
+        return
+
+    if command == "/premium":
+        await message.answer(
+            premium_text(message.from_user.id, user_lang(message.from_user.id)),
+            reply_markup=premium_keyboard(user_lang(message.from_user.id)),
+            disable_web_page_preview=True,
+        )
         return
 
     if command == "/usage":
@@ -3855,7 +4184,11 @@ async def on_message(message: Message, bot: Bot) -> None:
             )
             return
         lang = user_lang(message.from_user.id)
-        await message.answer(help_text(lang), reply_markup=main_keyboard(lang))
+        text = help_text(lang)
+        status_line = premium_status_line(message.from_user.id, lang)
+        if status_line:
+            text += "\n\n" + status_line
+        await message.answer(text, reply_markup=main_keyboard(lang))
         return
 
     lang = user_lang(message.from_user.id)
@@ -3943,6 +4276,13 @@ async def on_media(message: Message, bot: Bot) -> None:
             await save_cookies(bot, message, message, lang)
         else:
             await delete_cookies(message, lang)
+        return
+    if (
+        message.from_user is not None
+        and message.from_user.id in _premium_pending
+        and not caption_command
+    ):
+        await handle_premium_receipt(bot, message, user_lang(message.from_user.id))
         return
     if (
         message.document is not None
@@ -6540,6 +6880,7 @@ BOT_COMMANDS = (
     "settings",
     "queue",
     "usage",
+    "premium",
     "history",
     "favorites",
     "follow",
@@ -6560,7 +6901,7 @@ def bot_commands(lang: str) -> list[BotCommand]:
 
 
 async def main() -> None:
-    global _slots, _downloader, _quota, _notes, _bans, _quota_overrides
+    global _slots, _downloader, _quota, _notes, _bans, _quota_overrides, _subs
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
@@ -6574,6 +6915,7 @@ async def main() -> None:
     _notes = ChatNotes()
     _bans = BanStore(state_dir / "bans.json")
     _quota_overrides = QuotaOverrides(state_dir / "quota_overrides.json")
+    _subs = SubscriptionStore(state_dir / "subscriptions.json")
     _stats = StatsStore(state_dir / "stats.json")
     _owner_id = cfg.owner_id
     _upload_limit = cfg.max_upload_bytes

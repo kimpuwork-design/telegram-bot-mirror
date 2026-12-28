@@ -1229,6 +1229,139 @@ _STRINGS: dict[str, dict[str, str]] = {
             "👑 Admin — no daily limit, download as much as you like."
         ),
     },
+    "usage_text_unlimited": {
+        "my": (
+            "📊 <b>ယနေ့ ဒေါင်းလုဒ် အသုံးပြုမှု</b>\n\n"
+            "• ဒေါင်းလုဒ် — {count} ခု\n"
+            "• ဆိုဒ် — {used_mb} MB\n\n"
+            "👑 {plan} — {until} အထိ (ကန့်သတ်ချက် မရှိဘူး)"
+        ),
+        "en": (
+            "📊 <b>Today's download usage</b>\n\n"
+            "• Downloads — {count}\n"
+            "• Size — {used_mb} MB\n\n"
+            "👑 {plan} — until {until} (no limit)"
+        ),
+    },
+    "usage_plan_line": {
+        "my": "⭐ အစီအစဉ် — {plan} ({until} အထိ) · {limit}",
+        "en": "⭐ Plan — {plan} (until {until}) · {limit}",
+    },
+    "premium_button": {"my": "👑 Premium", "en": "👑 Premium"},
+    "premium_header": {
+        "my": "👑 <b>Premium အစီအစဉ်များ</b>\n\nနေ့စဉ် ဒေါင်းလုဒ် ကန့်သတ်ချက် ပိုမြင့်မားစွာ သုံးနိုင်ပါတယ် —",
+        "en": "👑 <b>Premium plans</b>\n\nGet a higher daily download limit —",
+    },
+    "premium_plan_line": {
+        "my": "• <b>{name}</b> — {days} ရက် · {limit} · {ks} Ks / {usdt} USDT",
+        "en": "• <b>{name}</b> — {days} days · {limit} · {ks} Ks / {usdt} USDT",
+    },
+    "premium_per_day": {
+        "my": "တစ်နေ့ {count} ခု",
+        "en": "{count} per day",
+    },
+    "premium_unlimited": {
+        "my": "ကန့်သတ်ချက် မရှိဘူး",
+        "en": "Unlimited",
+    },
+    "premium_pay_header": {
+        "my": "💳 <b>ငွေပေးချေနည်း</b>",
+        "en": "💳 <b>Payment methods</b>",
+    },
+    "premium_pay_line": {
+        "my": "• <b>{method}</b> — <code>{account}</code>",
+        "en": "• <b>{method}</b> — <code>{account}</code>",
+    },
+    "premium_status_line": {
+        "my": "✅ လက်ရှိ အစီအစဉ် — <b>{plan}</b> (ကုန်မည့်ရက် {until})",
+        "en": "✅ Current plan — <b>{plan}</b> (until {until})",
+    },
+    "premium_free_line": {
+        "my": "📦 လက်ရှိ — Free plan",
+        "en": "📦 Current — Free plan",
+    },
+    "premium_buy_button": {
+        "my": "⭐ {name} — {ks} Ks / {usdt} USDT ဝယ်မယ်",
+        "en": "⭐ {name} — {ks} Ks / {usdt} USDT",
+    },
+    "premium_back": {"my": "⬅️ နောက်သို့", "en": "⬅️ Back"},
+    "premium_plan_summary": {
+        "my": (
+            "⭐ <b>{name}</b>\n"
+            "• ရက် — {days} ရက်\n"
+            "• ဒေါင်းလုဒ် — {limit}\n"
+            "• ဈေးနှုန်း — {ks} Ks / {usdt} USDT"
+        ),
+        "en": (
+            "⭐ <b>{name}</b>\n"
+            "• Days — {days}\n"
+            "• Downloads — {limit}\n"
+            "• Price — {ks} Ks / {usdt} USDT"
+        ),
+    },
+    "premium_choose_method": {
+        "my": "ငွေပေးချေနည်း ရွေးပါ —",
+        "en": "Choose how you will pay —",
+    },
+    "premium_pay_instructions": {
+        "my": (
+            "💳 <b>{method}</b>\n\n"
+            "<b>{plan}</b> အတွက် <b>{price}</b> ကို အောက်က အကောင့်သို့ လွှဲပြီး "
+            "ပြေစာ (screenshot) ကို ဒီ chat ထဲ ပို့ပါ။\n\n"
+            "<code>{account}</code>\n\n"
+            "ပယ်ဖျက်ချင်ရင် /cancel ပို့ပါ။"
+        ),
+        "en": (
+            "💳 <b>{method}</b>\n\n"
+            "Send <b>{price}</b> for <b>{plan}</b> to the account below, then send "
+            "the receipt (screenshot) to this chat.\n\n"
+            "<code>{account}</code>\n\n"
+            "Send /cancel to cancel."
+        ),
+    },
+    "premium_receipt_sent": {
+        "my": "📨 ပြေစာ ပို့ပြီးပါပြီ — ပိုင်ရှင် အတည်ပြုပေးရင် Premium စသုံးနိုင်ပါပြီ။",
+        "en": "📨 Receipt sent — you can start using Premium once the owner approves it.",
+    },
+    "premium_request_caption": {
+        "my": (
+            "💳 <b>Premium ငွေပေးချေမှု</b>\n\n"
+            "• User — {name} (<code>{user_id}</code>)\n"
+            "• အစီအစဉ် — {plan}\n"
+            "• နည်းလမ်း — {method}\n"
+            "• ငွေ — {price}"
+        ),
+        "en": (
+            "💳 <b>Premium payment</b>\n\n"
+            "• User — {name} (<code>{user_id}</code>)\n"
+            "• Plan — {plan}\n"
+            "• Method — {method}\n"
+            "• Amount — {price}"
+        ),
+    },
+    "premium_approve": {"my": "✅ အတည်ပြု", "en": "✅ Approve"},
+    "premium_reject": {"my": "❌ ပယ်", "en": "❌ Reject"},
+    "premium_activated": {
+        "my": "🎉 <b>{plan}</b> စတင်သုံးနိုင်ပါပြီ — {until} အထိ။",
+        "en": "🎉 <b>{plan}</b> is active until {until}.",
+    },
+    "premium_rejected": {
+        "my": "❌ ပြေစာကို အတည်မပြုနိုင်ပါဘူး — /premium နဲ့ ပြန်စမ်းနိုင်ပါတယ်။",
+        "en": "❌ The payment could not be confirmed — try again with /premium.",
+    },
+    "premium_approved_note": {
+        "my": "✅ အတည်ပြုပြီး — {until} အထိ",
+        "en": "✅ Approved — until {until}",
+    },
+    "premium_rejected_note": {"my": "❌ ပယ်လိုက်ပြီ", "en": "❌ Rejected"},
+    "premium_expired": {
+        "my": "⌛ ဒီတောင်းဆိုမှုက သက်တမ်းကုန်သွားပါပြီ။",
+        "en": "⌛ This request has expired.",
+    },
+    "premium_cancelled": {
+        "my": "↩️ ငွေပေးချေမှု ပယ်ဖျက်ပြီးပါပြီ။",
+        "en": "↩️ Payment cancelled.",
+    },
     "clear_usage": {
         "my": (
             "🧹 /clear history • /clear favorites • /clear follows • /clear all "
@@ -1462,6 +1595,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "Download queue",
     },
     "cmd_usage": {"my": "ဒီနေ့ အသုံးပြုမှု", "en": "Today's usage"},
+    "cmd_premium": {"my": "👑 Premium ဝယ်ရန်", "en": "👑 Get Premium"},
     "cmd_history": {"my": "မကြာသေးခင် လင့်တွေ", "en": "Recent links"},
     "cmd_favorites": {"my": "⭐ သိမ်းထားတာတွေ", "en": "⭐ Saved favourites"},
     "cmd_follow": {
