@@ -1204,6 +1204,14 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "📋 <b>ဒေါင်းလုဒ် တန်းစီနေမှု</b>",
         "en": "📋 <b>Download queue</b>",
     },
+    "batch_header": {
+        "my": "📋 <b>လင့်စာရင်း {done}/{total}</b>",
+        "en": "📋 <b>Link list {done}/{total}</b>",
+    },
+    "batch_more": {
+        "my": "… {count} ခု",
+        "en": "… {count} more",
+    },
     "queue_running_header": {
         "my": "▶️ <b>လက်ရှိ ဒေါင်းလုဒ်လုပ်နေတာ — {count} ခု</b>",
         "en": "▶️ <b>Downloading now — {count}</b>",

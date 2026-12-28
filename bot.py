@@ -110,6 +110,7 @@ _searches: dict[str, list[PlaylistEntry]] = {}
 _search_queries: dict[str, str] = {}
 SEARCH_PAGE_SIZE = 5
 SEARCH_MAX = 25
+BATCH_VISIBLE = 15
 _background_tasks: set[asyncio.Task] = set()
 _thumbnails: dict[str, str] = {}
 _playlists: dict[str, list[tuple[str, str]]] = {}
@@ -5343,6 +5344,62 @@ async def _queue_gallery_item(
     return sent_bytes
 
 
+async def pump_batch_progress(
+    bot: Bot,
+    chat_id: int,
+    message_id: int,
+    progress: Progress,
+    lang: str,
+    states: list[dict],
+    reply_markup: InlineKeyboardMarkup | None = None,
+) -> None:
+    """Keep the batch checklist message alive while the links run."""
+    last = ""
+    while True:
+        text = batch_text(states, progress, lang)
+        if text != last:
+            last = text
+            with contextlib.suppress(TelegramAPIError):
+                await bot.edit_message_text(
+                    text=text,
+                    chat_id=chat_id,
+                    message_id=message_id,
+                    reply_markup=reply_markup,
+                )
+        await asyncio.sleep(3)
+
+
+def batch_text(states: list[dict], progress: Progress, lang: str) -> str:
+    total = len(states)
+    done = sum(1 for item in states if item["state"] in ("done", "failed"))
+    marks = {"pending": "•", "running": "⏳", "done": "✅", "failed": "❌"}
+    lines = [i18n.t(lang, "batch_header", done=done, total=total), ""]
+    if total <= BATCH_VISIBLE:
+        numbers = list(range(1, total + 1))
+    else:
+        active = next(
+            (i for i, item in enumerate(states, 1) if item["state"] == "running"),
+            min(done + 1, total),
+        )
+        start = max(1, min(active - BATCH_VISIBLE // 2, total - BATCH_VISIBLE + 1))
+        numbers = list(range(start, start + BATCH_VISIBLE))
+        if start > 1:
+            lines.append(i18n.t(lang, "batch_more", count=start - 1))
+    for number in numbers:
+        item = states[number - 1]
+        line = f"{marks[item['state']]} {number}. {item['title']}"
+        if item["state"] == "running":
+            if progress.queue > 0:
+                detail = i18n.t(lang, "queue_waiting", position=progress.queue)
+            else:
+                detail = queue_detail(progress, lang)
+            line += f"\n   {detail}"
+        lines.append(line)
+    if total > BATCH_VISIBLE and numbers and numbers[-1] < total:
+        lines.append(i18n.t(lang, "batch_more", count=total - numbers[-1]))
+    return "\n".join(lines)[:3900]
+
+
 async def _queue_flow(
     bot: Bot,
     chat_id: int,
@@ -5357,8 +5414,17 @@ async def _queue_flow(
     cancel = threading.Event()
     key = job_key(chat_id, status_id)
     _jobs[key] = cancel
+    states: list[dict] = [
+        {
+            "state": "pending",
+            "title": html.escape(url if len(url) <= 60 else url[:57] + "…"),
+        }
+        for url in urls
+    ]
     pumper = asyncio.create_task(
-        pump_progress(bot, chat_id, status_id, progress, lang, stop_keyboard(lang))
+        pump_batch_progress(
+            bot, chat_id, status_id, progress, lang, states, stop_keyboard(lang)
+        )
     )
     typer = asyncio.create_task(keep_uploading(bot, chat_id))
     final_text = ""
@@ -5389,6 +5455,9 @@ async def _queue_flow(
 
             short_url = url if len(url) <= 60 else url[:57] + "…"
             shown_url = html.escape(short_url)
+            item_state = states[index - 1]
+            item_state["state"] = "running"
+            item_state["title"] = shown_url
             reset_progress(
                 i18n.t(
                     lang, "progress_label", index=index, total=total, title=shown_url
@@ -5421,11 +5490,14 @@ async def _queue_flow(
                                 user_id, url, filename_from_url(url) or url
                             )
                         done += 1
-                        sent.append(
-                            f"{index}. "
-                            + html.escape((filename_from_url(url) or url)[:60])
+                        gallery_title = html.escape(
+                            (filename_from_url(url) or url)[:60]
                         )
+                        item_state["state"] = "done"
+                        item_state["title"] = gallery_title
+                        sent.append(f"{index}. {gallery_title}")
                         continue
+                item_state["state"] = "failed"
                 if _stats is not None:
                     _stats.add_failed_link()
                 remember_failed(user_id, url)
@@ -5440,6 +5512,7 @@ async def _queue_flow(
                 continue
 
             if info.is_playlist:
+                item_state["state"] = "failed"
                 remember_failed(user_id, url)
                 failed.append(
                     i18n.t(lang, "fail_unsupported", n=index, title=shown_url)
@@ -5447,6 +5520,7 @@ async def _queue_flow(
                 continue
 
             if info.duration and info.duration > MAX_VIDEO_SECONDS:
+                item_state["state"] = "failed"
                 remember_failed(user_id, url)
                 failed.append(
                     i18n.t(
@@ -5459,6 +5533,7 @@ async def _queue_flow(
                 continue
 
             short_title = html.escape(info.title[:60])
+            item_state["title"] = short_title
             reset_progress(
                 i18n.t(
                     lang, "progress_label", index=index, total=total, title=short_title
@@ -5488,14 +5563,17 @@ async def _queue_flow(
                 if _notes is not None:
                     _notes.add_history(user_id, url, info.title)
                 done += 1
+                item_state["state"] = "done"
                 sent.append(f"{index}. {short_title}")
             except Stopped:
                 stopped_by_button = True
                 break
             except TooLarge:
+                item_state["state"] = "failed"
                 remember_failed(user_id, url)
                 failed.append(i18n.t(lang, "fail_too_large", n=index, title=short_title))
             except Unsupported as exc:
+                item_state["state"] = "failed"
                 log.info("queue item unsupported %s: %s", url, exc)
                 if _stats is not None:
                     _stats.add_failed_link()
@@ -5504,6 +5582,7 @@ async def _queue_flow(
                     i18n.t(lang, "fail_unsupported", n=index, title=short_title)
                 )
             except Exception:
+                item_state["state"] = "failed"
                 log.exception("queue item failed: %s", url)
                 if _stats is not None:
                     _stats.add_failed_link()
