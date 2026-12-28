@@ -639,6 +639,47 @@ class PaymentLog:
             "by_method": list(by_method.values()),
         }
 
+    def top_spenders(self, limit: int = 5) -> list[dict]:
+        """Users who paid the most, ranked by Ks then USDT, highest first."""
+        buckets: dict[int, dict] = {}
+        with self._lock:
+            items = [dict(item) for item in self._data]
+        for entry in items:
+            if entry.get("status") == "rejected":
+                continue
+            user_id = entry.get("user_id")
+            if isinstance(user_id, bool) or not isinstance(user_id, int):
+                continue
+            if user_id <= 0:
+                continue
+            if user_id not in buckets:
+                buckets[user_id] = {
+                    "user_id": user_id,
+                    "count": 0,
+                    "Ks": 0,
+                    "USDT": 0.0,
+                }
+            bucket = buckets[user_id]
+            bucket["count"] += 1
+            amount = entry.get("amount")
+            currency = entry.get("currency")
+            if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+                continue
+            if currency == "Ks":
+                bucket["Ks"] += int(amount)
+            elif currency == "USDT":
+                bucket["USDT"] = round(bucket["USDT"] + float(amount), 2)
+        rows = list(buckets.values())
+        rows.sort(
+            key=lambda row: (
+                -row["Ks"],
+                -row["USDT"],
+                -row["count"],
+                row["user_id"],
+            )
+        )
+        return rows[:limit]
+
     def promo_stats(self) -> list[dict]:
         """Uses and total discount given by each promo code, most used first."""
         buckets: dict[str, dict] = {}

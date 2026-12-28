@@ -1750,6 +1750,30 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "• <code>{code}</code> — {count} ခု · လျှော့ပေးထား {money}",
         "en": "• <code>{code}</code> — {count} use(s) · discount {money}",
     },
+    "top_header": {
+        "my": "🏆 <b>ထိပ်တန်း စာရင်း</b>",
+        "en": "🏆 <b>Top lists</b>",
+    },
+    "top_inviters_header": {
+        "my": "🤝 <b>မိတ်ဆက်သူ အများဆုံး</b>",
+        "en": "🤝 <b>Most invites</b>",
+    },
+    "top_spenders_header": {
+        "my": "💰 <b>ငွေအများဆုံးသုံးသူ</b>",
+        "en": "💰 <b>Top spenders</b>",
+    },
+    "top_inviter_line": {
+        "my": "{index}. user {user_id} — ဖိတ်ခဲ့ {count} ဦး",
+        "en": "{index}. user {user_id} — {count} invited",
+    },
+    "top_spender_line": {
+        "my": "{index}. user {user_id} — {money}",
+        "en": "{index}. user {user_id} — {money}",
+    },
+    "top_empty": {
+        "my": "မရှိသေးပါ။",
+        "en": "None yet.",
+    },
     "promocode_bad_percent": {
         "my": "❌ ရာခိုင်နှုန်းက 1 မှ 99 အတွင်း ဖြစ်ရမယ်။",
         "en": "❌ The percent must be between 1 and 99.",

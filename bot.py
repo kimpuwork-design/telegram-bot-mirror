@@ -1768,6 +1768,42 @@ def substats_text(lang: str, payments: PaymentLog) -> str:
     return "\n".join(lines)
 
 
+def top_text(lang: str) -> str:
+    """The owner's top five inviters and top five spending users."""
+    inviters = _referrals.top(5) if _referrals is not None else []
+    spenders = _payments.top_spenders(5) if _payments is not None else []
+    lines = [i18n.t(lang, "top_header"), ""]
+    lines.append(i18n.t(lang, "top_inviters_header"))
+    if inviters:
+        for index, (user_id, count) in enumerate(inviters, 1):
+            lines.append(
+                i18n.t(
+                    lang,
+                    "top_inviter_line",
+                    index=index,
+                    user_id=user_id,
+                    count=count,
+                )
+            )
+    else:
+        lines.append(i18n.t(lang, "top_empty"))
+    lines += ["", i18n.t(lang, "top_spenders_header")]
+    if spenders:
+        for index, row in enumerate(spenders, 1):
+            lines.append(
+                i18n.t(
+                    lang,
+                    "top_spender_line",
+                    index=index,
+                    user_id=row["user_id"],
+                    money=money_text(row["Ks"], row["USDT"]),
+                )
+            )
+    else:
+        lines.append(i18n.t(lang, "top_empty"))
+    return "\n".join(lines)
+
+
 def promocode_stats_text(lang: str, payments: PaymentLog) -> str:
     """The owner's promo code usage report: uses and total discount per code."""
     rows = payments.promo_stats()
@@ -5003,6 +5039,14 @@ async def on_message(message: Message, bot: Bot) -> None:
             await message.answer(i18n.t(lang, "admin_denied"))
             return
         await message.reply(weekly_report_text(lang))
+        return
+
+    if command == "/top":
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id:
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        await message.reply(top_text(lang))
         return
 
     if command == "/platforms":

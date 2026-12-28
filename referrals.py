@@ -63,6 +63,21 @@ class ReferralStore:
                 if isinstance(entry, dict) and entry.get("inviter") == inviter_id
             )
 
+    def top(self, limit: int = 5) -> list[tuple[int, int]]:
+        """The inviters with the most invited users, most first."""
+        with self._lock:
+            entries = list(self._data.values())
+        counts: dict[int, int] = {}
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            inviter = entry.get("inviter")
+            if isinstance(inviter, bool) or not isinstance(inviter, int) or inviter <= 0:
+                continue
+            counts[inviter] = counts.get(inviter, 0) + 1
+        rows = sorted(counts.items(), key=lambda row: (-row[1], row[0]))
+        return rows[:limit]
+
     def bonus(self, user_id: int) -> int:
         """Extra downloads this user earned in the current UTC month."""
         month = self._month()
