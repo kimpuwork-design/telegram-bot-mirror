@@ -1006,6 +1006,18 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "🔍 <b>{query}</b> — ရလဒ်များ",
         "en": "🔍 <b>{query}</b> — results",
     },
+    "search_header_page": {
+        "my": "🔍 <b>{query}</b> — ရလဒ်များ ({page}/{pages})",
+        "en": "🔍 <b>{query}</b> — results ({page}/{pages})",
+    },
+    "search_prev": {
+        "my": "⬅️ ရှေ့စာ",
+        "en": "⬅️ Prev",
+    },
+    "search_next": {
+        "my": "➡️ နောက်စာ",
+        "en": "➡️ Next",
+    },
     "search_pick": {
         "my": "ဒေါင်းလုဒ်လုပ်ချင်တဲ့ ရလဒ်ကို ရွေးပါ။",
         "en": "Pick the result you want to download.",

@@ -107,6 +107,9 @@ DEFAULT_COOKIES_FILE = "cookies.txt"
 router = Router()
 _pending: dict[str, str] = {}
 _searches: dict[str, list[PlaylistEntry]] = {}
+_search_queries: dict[str, str] = {}
+SEARCH_PAGE_SIZE = 5
+SEARCH_MAX = 25
 _background_tasks: set[asyncio.Task] = set()
 _thumbnails: dict[str, str] = {}
 _playlists: dict[str, list[tuple[str, str]]] = {}
@@ -2654,22 +2657,68 @@ async def on_tgchat_media(callback: CallbackQuery, bot: Bot) -> None:
     )
 
 
-def remember_search(entries: list[PlaylistEntry]) -> str:
+def remember_search(entries: list[PlaylistEntry], query: str = "") -> str:
     key = secrets.token_hex(6)
     _searches[key] = entries
+    _search_queries[key] = query
     while len(_searches) > 200:
-        _searches.pop(next(iter(_searches)), None)
+        oldest = next(iter(_searches))
+        _searches.pop(oldest, None)
+        _search_queries.pop(oldest, None)
     return key
 
 
-def search_keyboard(token: str, entries: list[PlaylistEntry]) -> InlineKeyboardMarkup:
+def search_keyboard(
+    token: str, entries: list[PlaylistEntry], lang: str = "my", page: int = 0
+) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
-    for index, entry in enumerate(entries, 1):
-        label = f"⬇️ {index}. {entry.title[:30]}"
+    start = page * SEARCH_PAGE_SIZE
+    shown = entries[start : start + SEARCH_PAGE_SIZE]
+    for offset, entry in enumerate(shown):
+        index = start + offset
+        label = f"⬇️ {index + 1}. {entry.title[:30]}"
         rows.append(
-            [button(label, f"sr:{token}:{index - 1}", "success")]
+            [button(label, f"sr:{token}:{index}", "success")]
         )
+    nav: list[InlineKeyboardButton] = []
+    if page > 0:
+        nav.append(
+            button(i18n.t(lang, "search_prev"), f"sp:{token}:{page - 1}", "primary")
+        )
+    if start + SEARCH_PAGE_SIZE < len(entries):
+        nav.append(
+            button(i18n.t(lang, "search_next"), f"sp:{token}:{page + 1}", "primary")
+        )
+    if nav:
+        rows.append(nav)
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def search_page_text(
+    query: str, entries: list[PlaylistEntry], page: int, lang: str
+) -> str:
+    start = page * SEARCH_PAGE_SIZE
+    shown = entries[start : start + SEARCH_PAGE_SIZE]
+    pages = max(1, (len(entries) + SEARCH_PAGE_SIZE - 1) // SEARCH_PAGE_SIZE)
+    lines = [
+        i18n.t(
+            lang,
+            "search_header_page",
+            query=html.escape(query[:80]),
+            page=page + 1,
+            pages=pages,
+        ),
+        "",
+    ]
+    for offset, entry in enumerate(shown):
+        index = start + offset + 1
+        duration = ""
+        if entry.duration:
+            minutes, seconds = divmod(int(entry.duration), 60)
+            duration = f" ({minutes}:{seconds:02d})"
+        lines.append(f"{index}. {html.escape(entry.title[:70])}{duration}")
+    lines += ["", i18n.t(lang, "search_pick")]
+    return "\n".join(lines)
 
 
 async def show_link_choice(
@@ -2827,7 +2876,7 @@ async def run_search(bot: Bot, message: Message, lang: str, text: str) -> None:
         return
     status = await message.reply(i18n.t(lang, "search_searching"))
     try:
-        entries = await _downloader.search(query, SEARCH_RESULTS)
+        entries = await _downloader.search(query, SEARCH_MAX)
     except Unsupported as exc:
         log.info("search failed for %s: %s", query, exc)
         with contextlib.suppress(TelegramAPIError):
@@ -2842,18 +2891,39 @@ async def run_search(bot: Bot, message: Message, lang: str, text: str) -> None:
         with contextlib.suppress(TelegramAPIError):
             await status.edit_text(i18n.t(lang, "search_empty"))
         return
-    lines = [i18n.t(lang, "search_header", query=html.escape(query[:80])), ""]
-    for index, entry in enumerate(entries, 1):
-        duration = ""
-        if entry.duration:
-            minutes, seconds = divmod(int(entry.duration), 60)
-            duration = f" ({minutes}:{seconds:02d})"
-        lines.append(f"{index}. {html.escape(entry.title[:70])}{duration}")
-    lines += ["", i18n.t(lang, "search_pick")]
+    token = remember_search(entries, query)
     with contextlib.suppress(TelegramAPIError):
         await status.edit_text(
-            "\n".join(lines),
-            reply_markup=search_keyboard(remember_search(entries), entries),
+            search_page_text(query, entries, 0, lang),
+            reply_markup=search_keyboard(token, entries, lang, 0),
+            disable_web_page_preview=True,
+        )
+
+
+@router.callback_query(F.data.startswith("sp:"))
+async def on_search_page(callback: CallbackQuery) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    if len(parts) != 3:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+    token = parts[1]
+    entries = _searches.get(token)
+    try:
+        page = int(parts[2])
+    except ValueError:
+        page = -1
+    pages = max(1, (len(entries or []) + SEARCH_PAGE_SIZE - 1) // SEARCH_PAGE_SIZE)
+    if not entries or not 0 <= page < pages:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+    await callback.answer()
+    query = _search_queries.get(token, "")
+    with contextlib.suppress(TelegramAPIError):
+        await callback.message.edit_text(
+            search_page_text(query, entries, page, lang),
+            reply_markup=search_keyboard(token, entries, lang, page),
             disable_web_page_preview=True,
         )
 
