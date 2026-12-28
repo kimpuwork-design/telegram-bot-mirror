@@ -6,10 +6,12 @@ import asyncio
 import contextlib
 import csv
 import html
+import json
 import logging
 import re
 import secrets
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -6341,6 +6343,61 @@ async def _announce_media_flow(
 # ------------------------------------------------------------------------ main
 
 
+LOGO_FILES = (".freemilk/icon.png", "logo.jpg", "logo.png")
+
+
+async def set_bot_logo(
+    token: str, api_base_url: str | None, logo_files: tuple[str, ...] = LOGO_FILES
+) -> None:
+    """Give the bot this project's logo as its Telegram profile photo."""
+    logo = next((Path(name) for name in logo_files if Path(name).is_file()), None)
+    if logo is None:
+        return
+    workdir = Path(tempfile.mkdtemp(prefix="tglogo-"))
+    try:
+        source = logo
+        if logo.suffix.lower() not in (".jpg", ".jpeg"):
+            ffmpeg = shutil.which("ffmpeg")
+            if not ffmpeg:
+                log.info("logo needs ffmpeg to become a JPG; skipping bot photo")
+                return
+            target = workdir / "logo.jpg"
+            cmd = [
+                ffmpeg,
+                "-y",
+                "-i",
+                str(logo),
+                "-vf",
+                "scale=640:640:force_original_aspect_ratio=decrease,"
+                "pad=640:640:(ow-iw)/2:(oh-ih)/2:color=0x071a3a",
+                "-frames:v",
+                "1",
+                str(target),
+            ]
+            result = await asyncio.to_thread(
+                subprocess.run, cmd, capture_output=True, timeout=60
+            )
+            if result.returncode != 0 or not target.is_file():
+                log.info("logo conversion failed: %s", result.stderr[-200:])
+                return
+            source = target
+        base = (api_base_url or "https://api.telegram.org").rstrip("/")
+        url = f"{base}/bot{token}/setMyProfilePhoto"
+        payload = {"photo": json.dumps({"type": "static", "photo": "attach://logo"})}
+        with source.open("rb") as handle:
+            files = {"logo": ("logo.jpg", handle, "image/jpeg")}
+            async with httpx.AsyncClient(timeout=60) as client:
+                response = await client.post(url, data=payload, files=files)
+        if response.status_code == 200 and response.json().get("ok"):
+            log.info("bot profile photo set from %s", logo)
+        else:
+            log.info("bot profile photo not changed: %s", response.text[:200])
+    except Exception:
+        log.exception("setting the bot profile photo failed")
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
 class NotesMiddleware(BaseMiddleware):
     """Loads the user's data from their chat note before handling an update."""
 
@@ -6458,6 +6515,7 @@ async def main() -> None:
         await bot.set_my_description(
             description=i18n.t("en", "profile_description"), language_code="en"
         )
+    await set_bot_logo(cfg.bot_token, cfg.api_base_url)
 
     await bot.delete_webhook(drop_pending_updates=False)
     follow_task = asyncio.create_task(_follow_loop(bot))
