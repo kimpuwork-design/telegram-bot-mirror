@@ -37,7 +37,7 @@ Reddit, Tumblr, Pixiv, DeviantArt, Flickr, Imgur, SoundCloud စတဲ့ ဆိ
    | `BOT_API_URL` | ရွေးချယ်ခွင့် — ကိုယ်ပိုင် Bot API server URL (၂ GB အတွက်)၊ မထည့်ရင် cloud API |
    | `MAX_UPLOAD_MB` | `49` (cloud API) သို့မဟုတ် `1900` (`BOT_API_URL` ရှိရင်) |
    | `MAX_CONCURRENT` | `0` (အားလုံး တစ်ပြိုင်နက် ဒေါင်းလုဒ်လုပ်နိုင်မယ် — ကန့်သတ်ချင်ရင် အရေအတွက် ထည့်ပါ) |
-   | `DAILY_MAX_DOWNLOADS` | `10` (တစ်ဦးချင်း တစ်နေ့ အများဆုံး ဒေါင်းလုဒ် အရေအတွက် — ဆိုဒ် ကန့်သတ်ချက် မရှိပါ) |
+   | `DAILY_MAX_DOWNLOADS` | `10` (Free plan ရဲ့ တစ်လ အများဆုံး ဒေါင်းလုဒ် အရေအတွက် မူလတန်ဖိုး — ပိုင်ရှင်က `/setpremium free limit` နဲ့ ပြင်နိုင်တယ်) |
    | `QUOTA_FILE` | `quota.json` (ကန့်သတ်ချက် မှတ်တမ်း ဖိုင်) |
    | `STATE_DIR` | မှတ်တမ်းဖိုင်တွေ သိမ်းမယ့် folder (Docker volume ချိတ်ရင် `/data`) — မထည့်ရင် ကုဒ်ဘေးမှာပဲ |
    | `OWNER_ID` | သင့် Telegram user ID (`/keimah` admin panel ကို ဒီသူပဲ သုံးနိုင်မယ်) |

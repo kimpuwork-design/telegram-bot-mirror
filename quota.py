@@ -1,4 +1,4 @@
-"""Per-user daily download limits, kept in a small JSON file."""
+"""Per-user monthly download limits, kept in a small JSON file."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ class Usage:
         return self.remaining_count > 0
 
 
-class DailyQuota:
+class MonthlyQuota:
     def __init__(self, path: Path, max_downloads: int) -> None:
         self.path = path
         self.max_downloads = max_downloads
@@ -28,17 +28,17 @@ class DailyQuota:
         self._data = self._load()
 
     @staticmethod
-    def _today() -> str:
-        # UTC day, so the reset moment is the same everywhere.
-        return datetime.now(timezone.utc).date().isoformat()
+    def _month() -> str:
+        # UTC month, so the reset moment is the same everywhere.
+        return datetime.now(timezone.utc).date().isoformat()[:7]
 
     def _load(self) -> dict:
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return {"date": self._today(), "users": {}}
+            return {"month": self._month(), "users": {}}
         if not isinstance(raw, dict) or not isinstance(raw.get("users"), dict):
-            return {"date": self._today(), "users": {}}
+            return {"month": self._month(), "users": {}}
         return raw
 
     def _save(self) -> None:
@@ -51,9 +51,9 @@ class DailyQuota:
             pass  # a lost count is better than a failed download
 
     def _users(self) -> dict:
-        """Caller holds the lock. Rolls the counters over at midnight UTC."""
-        if self._data.get("date") != self._today():
-            self._data = {"date": self._today(), "users": {}}
+        """Caller holds the lock. Rolls the counters over on a new UTC month."""
+        if self._data.get("month") != self._month():
+            self._data = {"month": self._month(), "users": {}}
         return self._data["users"]
 
     def usage(self, user_id: int) -> Usage:
@@ -80,7 +80,7 @@ OVERRIDES_PATH = Path("quota_overrides.json")
 
 
 class QuotaOverrides:
-    """Per-user daily limits set by the owner, overriding the defaults."""
+    """Per-user monthly limits set by the owner, overriding the defaults."""
 
     def __init__(self, path: Path = OVERRIDES_PATH) -> None:
         self.path = path

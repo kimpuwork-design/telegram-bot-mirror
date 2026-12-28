@@ -327,8 +327,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         ),
     },
     "quota_override_set": {
-        "my": "📊 <b>{user_id}</b> — တစ်နေ့ {count} ခု သတ်မှတ်ပြီး။",
-        "en": "📊 <b>{user_id}</b> — set to {count} files per day.",
+        "my": "📊 <b>{user_id}</b> — တစ်လ {count} ခု သတ်မှတ်ပြီး။",
+        "en": "📊 <b>{user_id}</b> — set to {count} files per month.",
     },
     "quota_override_removed": {
         "my": "📊 <b>{user_id}</b> ရဲ့ သီးသန့် ကန့်သတ်ချက် ဖျက်ပြီးပါပြီ။",
@@ -405,17 +405,18 @@ _STRINGS: dict[str, dict[str, str]] = {
     },
     "quota_full": {
         "my": (
-            "⏳ <b>ယနေ့ ဒေါင်းလုဒ် ကန့်သတ်ချက် ပြည့်သွားပါပြီ</b>\n\n"
+            "⏳ <b>ဒီလ ဒေါင်းလုဒ် ကန့်သတ်ချက် ပြည့်သွားပါပြီ</b>\n\n"
             "• ကျန်ရှိတဲ့ အရေအတွက် — {remaining_count} ခု "
-            "(ယနေ့ {count} ခု ဒေါင်းလုဒ်လုပ်ပြီး၊ {used_mb} MB)\n\n"
-            "ဒီနေ့အတွက် ကန့်သတ်ချက် ပြည့်နေပါပြီ။ "
-            "နောက်ရက် (မနက်ဖြန်) ရက်လွန်ရင် ပြန်သုံးနိုင်ပါတယ်။"
+            "(ဒီလ {count} ခု ဒေါင်းလုဒ်လုပ်ပြီး၊ {used_mb} MB)\n\n"
+            "ဒီလအတွက် ကန့်သတ်ချက် ပြည့်နေပါပြီ။ "
+            "နောက်လ ၁ ရက်နေ့ ရက်လွန်ရင် ပြန်သုံးနိုင်ပါတယ်။"
         ),
         "en": (
-            "⏳ <b>Today's download limit is reached</b>\n\n"
-            "• Downloads left — {remaining_count} ({count} used today, {used_mb} MB)\n\n"
-            "You have used today's allowance. You can download again tomorrow "
-            "once the day rolls over."
+            "⏳ <b>This month's download limit is reached</b>\n\n"
+            "• Downloads left — {remaining_count} ({count} used this month, "
+            "{used_mb} MB)\n\n"
+            "You have used this month's allowance. You can download again "
+            "once the next month starts."
         ),
     },
     "done": {
@@ -469,7 +470,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     },
     "playlist_stopped": {
         "my": "⏸ <b>ကန့်သတ်ချက် ပြည့်လို့ ရပ်ထားတယ် — {done}/{total} ပုဒ် ပို့ပြီး</b>",
-        "en": "⏸ <b>Stopped by the daily limit — {done}/{total} sent</b>",
+        "en": "⏸ <b>Stopped by the monthly limit — {done}/{total} sent</b>",
     },
     "playlist_failures": {
         "my": "<b>မအောင်မြင်တာများ</b>",
@@ -525,7 +526,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     },
     "queue_stopped": {
         "my": "⏸ <b>ကန့်သတ်ချက် ပြည့်လို့ ရပ်ထားတယ် — {done}/{total} ခု ပို့ပြီး</b>",
-        "en": "⏸ <b>Stopped by the daily limit — {done}/{total} sent</b>",
+        "en": "⏸ <b>Stopped by the monthly limit — {done}/{total} sent</b>",
     },
     "queue_sent_header": {
         "my": "<b>ပို့ပြီးသော လင့်များ</b>",
@@ -1199,45 +1200,45 @@ _STRINGS: dict[str, dict[str, str]] = {
     },
     "usage_text": {
         "my": (
-            "📊 <b>ယနေ့ ဒေါင်းလုဒ် အသုံးပြုမှု</b>\n\n"
+            "📊 <b>ဒီလ ဒေါင်းလုဒ် အသုံးပြုမှု</b>\n\n"
             "• ဒေါင်းလုဒ် — {count} / {max_count} ခု (ကျန် {remaining_count} ခု)\n"
             "• ဆိုဒ် — {used_mb} MB\n\n"
-            "အချက်အလက်တွေက နေ့စဉ် UTC သန်းခေါင်ယံမှာ ပြန်စပါတယ်။"
+            "အချက်အလက်တွေက လစဉ် (UTC) ၁ ရက်နေ့မှာ ပြန်စပါတယ်။"
         ),
         "en": (
-            "📊 <b>Today's download usage</b>\n\n"
+            "📊 <b>This month's download usage</b>\n\n"
             "• Downloads — {count} / {max_count} (left {remaining_count})\n"
             "• Size — {used_mb} MB\n\n"
-            "Counters reset at midnight UTC."
+            "Counters reset at the start of each UTC month."
         ),
     },
     "usage_limit_reached": {
-        "my": "⏳ ဒီနေ့ ကန့်သတ်ချက် ပြည့်သွားပါပြီ — မနက်ဖြန် ပြန်သုံးနိုင်ပါတယ်။",
-        "en": "⏳ Today's limit is reached — you can download again tomorrow.",
+        "my": "⏳ ဒီလ ကန့်သတ်ချက် ပြည့်သွားပါပြီ — နောက်လ ပြန်သုံးနိုင်ပါတယ်။",
+        "en": "⏳ This month's limit is reached — you can download again next month.",
     },
     "usage_text_owner": {
         "my": (
-            "📊 <b>ယနေ့ ဒေါင်းလုဒ် အသုံးပြုမှု</b>\n\n"
+            "📊 <b>ဒီလ ဒေါင်းလုဒ် အသုံးပြုမှု</b>\n\n"
             "• ဒေါင်းလုဒ် — {count} ခု\n"
             "• ဆိုဒ် — {used_mb} MB\n\n"
             "👑 Admin — ကန့်သတ်ချက် မရှိဘူး၊ ကြိုက်သလောက် ဒေါင်းလုဒ်လုပ်နိုင်ပါတယ်။"
         ),
         "en": (
-            "📊 <b>Today's download usage</b>\n\n"
+            "📊 <b>This month's download usage</b>\n\n"
             "• Downloads — {count}\n"
             "• Size — {used_mb} MB\n\n"
-            "👑 Admin — no daily limit, download as much as you like."
+            "👑 Admin — no monthly limit, download as much as you like."
         ),
     },
     "usage_text_unlimited": {
         "my": (
-            "📊 <b>ယနေ့ ဒေါင်းလုဒ် အသုံးပြုမှု</b>\n\n"
+            "📊 <b>ဒီလ ဒေါင်းလုဒ် အသုံးပြုမှု</b>\n\n"
             "• ဒေါင်းလုဒ် — {count} ခု\n"
             "• ဆိုဒ် — {used_mb} MB\n\n"
             "👑 {plan} — {until} အထိ (ကန့်သတ်ချက် မရှိဘူး)"
         ),
         "en": (
-            "📊 <b>Today's download usage</b>\n\n"
+            "📊 <b>This month's download usage</b>\n\n"
             "• Downloads — {count}\n"
             "• Size — {used_mb} MB\n\n"
             "👑 {plan} — until {until} (no limit)"
@@ -1249,16 +1250,21 @@ _STRINGS: dict[str, dict[str, str]] = {
     },
     "premium_button": {"my": "👑 Premium", "en": "👑 Premium"},
     "premium_header": {
-        "my": "👑 <b>Premium အစီအစဉ်များ</b>\n\nနေ့စဉ် ဒေါင်းလုဒ် ကန့်သတ်ချက် ပိုမြင့်မားစွာ သုံးနိုင်ပါတယ် —",
-        "en": "👑 <b>Premium plans</b>\n\nGet a higher daily download limit —",
+        "my": "👑 <b>Premium အစီအစဉ်များ</b>\n\nလစဉ် ဒေါင်းလုဒ် ကန့်သတ်ချက် ပိုမြင့်မားစွာ သုံးနိုင်ပါတယ် —",
+        "en": "👑 <b>Premium plans</b>\n\nGet a higher monthly download limit —",
     },
     "premium_plan_line": {
         "my": "• <b>{name}</b> — {days} ရက် · {limit} · {ks} Ks / {usdt} USDT",
         "en": "• <b>{name}</b> — {days} days · {limit} · {ks} Ks / {usdt} USDT",
     },
-    "premium_per_day": {
-        "my": "တစ်နေ့ {count} ခု",
-        "en": "{count} per day",
+    "premium_per_month": {
+        "my": "တစ်လ {count} ခု",
+        "en": "{count} per month",
+    },
+    "free_plan_name": {"my": "Free", "en": "Free"},
+    "setpremium_free_line": {
+        "my": "• <b>Free</b> — {limit}",
+        "en": "• <b>Free</b> — {limit}",
     },
     "premium_unlimited": {
         "my": "ကန့်သတ်ချက် မရှိဘူး",
@@ -1415,19 +1421,21 @@ _STRINGS: dict[str, dict[str, str]] = {
     "setpremium_usage": {
         "my": (
             "⚙️ အသုံးပြုနည်း —\n"
+            "• /setpremium free limit [တစ်လ အရေအတွက်] (0 = ကန့်သတ်ချက် မရှိ)\n"
             "• /setpremium [premium|vip] price [Ks]\n"
             "• /setpremium [premium|vip] usdt [USDT]\n"
             "• /setpremium [premium|vip] days [ရက်]\n"
-            "• /setpremium [premium|vip] limit [အရေအတွက်] (0 = ကန့်သတ်ချက် မရှိ)\n"
+            "• /setpremium [premium|vip] limit [တစ်လ အရေအတွက်] (0 = ကန့်သတ်ချက် မရှိ)\n"
             "• /setpremium pay kbzpay|wavepay|binance [အကောင့်/နံပါတ်]\n"
             "လက်ရှိ ကြည့်ရန် — /setpremium"
         ),
         "en": (
             "⚙️ Usage —\n"
+            "• /setpremium free limit [count per month] (0 = unlimited)\n"
             "• /setpremium [premium|vip] price [Ks]\n"
             "• /setpremium [premium|vip] usdt [USDT]\n"
             "• /setpremium [premium|vip] days [days]\n"
-            "• /setpremium [premium|vip] limit [count] (0 = unlimited)\n"
+            "• /setpremium [premium|vip] limit [count per month] (0 = unlimited)\n"
             "• /setpremium pay kbzpay|wavepay|binance [account]\n"
             "To see the current settings — /setpremium"
         ),
@@ -1832,7 +1840,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "တန်းစီနေတဲ့ ဒေါင်းလုဒ်တွေ",
         "en": "Download queue",
     },
-    "cmd_usage": {"my": "ဒီနေ့ အသုံးပြုမှု", "en": "Today's usage"},
+    "cmd_usage": {"my": "ဒီလ အသုံးပြုမှု", "en": "This month's usage"},
     "cmd_premium": {"my": "👑 Premium ဝယ်ရန်", "en": "👑 Get Premium"},
     "cmd_history": {"my": "မကြာသေးခင် လင့်တွေ", "en": "Recent links"},
     "cmd_favorites": {"my": "⭐ သိမ်းထားတာတွေ", "en": "⭐ Saved favourites"},

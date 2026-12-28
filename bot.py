@@ -52,7 +52,7 @@ from telegram_user import Account, AccountError, PasswordNeeded
 from bans import BanStore
 from chatstore import MAX_FOLLOWS, ChatNotes
 from history import Entry
-from quota import DailyQuota, QuotaOverrides, Usage
+from quota import MonthlyQuota, QuotaOverrides, Usage
 from premium import (
     PAYMENT_METHODS,
     PLANS,
@@ -144,7 +144,7 @@ _playlist_selected: dict[str, set[int]] = {}
 _jobs: dict[str, threading.Event] = {}
 _slots: DownloadSlots | None = None
 _downloader: Downloader | None = None
-_quota: DailyQuota | None = None
+_quota: MonthlyQuota | None = None
 _notes: ChatNotes | None = None
 _bans: BanStore | None = None
 _quota_overrides: QuotaOverrides | None = None
@@ -1024,33 +1024,44 @@ def active_subscription(user_id: int) -> tuple[Plan, str] | None:
     return _subs.active(user_id)
 
 
-def usage_with_limits(user_id: int) -> tuple[Usage, int]:
-    """Today's usage and the user's effective download count limit."""
-    assert _quota is not None
-    usage = _quota.usage(user_id)
-    max_count = _quota.max_downloads
+def user_download_limit(user_id: int) -> int | None:
+    """Downloads this user gets a month, None when there is no limit."""
+    plan = active_subscription(user_id)
+    if plan is not None:
+        return plan[0].month_limit
     override = (
         _quota_overrides.get(user_id) if _quota_overrides is not None else None
     )
     if override is not None:
-        max_count = override
-    plan = active_subscription(user_id)
-    if plan is not None and plan[0].daily_limit is not None:
-        max_count = plan[0].daily_limit
+        return override
+    if _premium_settings is not None:
+        return _premium_settings.free_limit
+    assert _quota is not None
+    return _quota.max_downloads
+
+
+def usage_with_limits(user_id: int) -> tuple[Usage, int | None]:
+    """This month's usage and the user's effective download count limit."""
+    assert _quota is not None
+    usage = _quota.usage(user_id)
+    max_count = user_download_limit(user_id)
+    remaining = (
+        usage.count + 1 if max_count is None else max(0, max_count - usage.count)
+    )
     usage = Usage(
         count=usage.count,
         bytes_used=usage.bytes_used,
-        remaining_count=max(0, max_count - usage.count),
+        remaining_count=remaining,
     )
     return usage, max_count
 
 
 def quota_exhausted(user_id: int, lang: str) -> str | None:
-    """Returns the message to show when this user is out of quota today."""
+    """Returns the message to show when this user is out of quota this month."""
     if _owner_id is not None and user_id == _owner_id:
         return None
-    plan = active_subscription(user_id)
-    if plan is not None and plan[0].daily_limit is None:
+    max_count = user_download_limit(user_id)
+    if max_count is None:
         return None
     usage, _max_count = usage_with_limits(user_id)
     if usage.allowed:
@@ -1059,7 +1070,7 @@ def quota_exhausted(user_id: int, lang: str) -> str | None:
 
 
 async def show_usage(message: Message, lang: str, user_id: int | None = None) -> None:
-    """How much of today's download allowance this user has used."""
+    """How much of this month's download allowance this user has used."""
     if user_id is None:
         user_id = message.from_user.id if message.from_user else message.chat.id
     usage, max_count = usage_with_limits(user_id)
@@ -1074,14 +1085,14 @@ async def show_usage(message: Message, lang: str, user_id: int | None = None) ->
         return
     plan = active_subscription(user_id)
     used_mb = f"{usage.bytes_used / (1024 * 1024):.1f}"
-    if plan is not None and plan[0].daily_limit is None:
+    if max_count is None:
         text = i18n.t(
             lang,
             "usage_text_unlimited",
             count=usage.count,
             used_mb=used_mb,
-            plan=plan[0].name,
-            until=plan[1][:10],
+            plan=plan[0].name if plan is not None else i18n.t(lang, "free_plan_name"),
+            until=plan[1][:10] if plan is not None else "-",
         )
         await message.reply(text, disable_web_page_preview=True)
         return
@@ -1107,9 +1118,16 @@ async def show_usage(message: Message, lang: str, user_id: int | None = None) ->
 
 
 def plan_limit_text(plan: Plan, lang: str) -> str:
-    if plan.daily_limit is None:
+    if plan.month_limit is None:
         return i18n.t(lang, "premium_unlimited")
-    return i18n.t(lang, "premium_per_day", count=plan.daily_limit)
+    return i18n.t(lang, "premium_per_month", count=plan.month_limit)
+
+
+def free_limit_text(lang: str) -> str:
+    limit = _premium_settings.free_limit if _premium_settings is not None else None
+    if limit is None:
+        return i18n.t(lang, "premium_unlimited")
+    return i18n.t(lang, "premium_per_month", count=limit)
 
 
 def premium_status_line(user_id: int, lang: str) -> str:
@@ -1323,7 +1341,11 @@ def substats_text(lang: str, payments: PaymentLog) -> str:
 
 def setpremium_text(lang: str) -> str:
     """What the owner sees for /setpremium with no arguments."""
-    lines = [i18n.t(lang, "setpremium_header"), ""]
+    lines = [
+        i18n.t(lang, "setpremium_header"),
+        "",
+        i18n.t(lang, "setpremium_free_line", limit=free_limit_text(lang)),
+    ]
     for plan in PLANS.values():
         lines.append(
             i18n.t(
@@ -4482,6 +4504,32 @@ async def on_message(message: Message, bot: Bot) -> None:
                 )
             )
             return
+        if pieces[1].lower() == "free":
+            if len(pieces) != 4 or pieces[2].lower() != "limit":
+                await message.reply(i18n.t(lang, "setpremium_usage"))
+                return
+            try:
+                number = int(pieces[3])
+            except ValueError:
+                await message.reply(i18n.t(lang, "setpremium_bad"))
+                return
+            if number < 0:
+                await message.reply(i18n.t(lang, "setpremium_bad"))
+                return
+            _premium_settings.set_free_limit(number)
+            shown = (
+                i18n.t(lang, "premium_unlimited") if number == 0 else str(number)
+            )
+            await message.reply(
+                i18n.t(
+                    lang,
+                    "setpremium_done",
+                    name=i18n.t(lang, "free_plan_name"),
+                    field="limit",
+                    value=shown,
+                )
+            )
+            return
         if len(pieces) != 4:
             await message.reply(i18n.t(lang, "setpremium_usage"))
             return
@@ -4521,7 +4569,7 @@ async def on_message(message: Message, bot: Bot) -> None:
                 if number < 0:
                     await message.reply(i18n.t(lang, "setpremium_bad"))
                     return
-                plan = _premium_settings.set_plan(plan_key, daily_limit=number)
+                plan = _premium_settings.set_plan(plan_key, month_limit=number)
                 shown = (
                     i18n.t(lang, "premium_unlimited")
                     if number == 0
@@ -7552,11 +7600,13 @@ async def main() -> None:
         state_dir.mkdir(parents=True, exist_ok=True)
     _slots = DownloadSlots(cfg.max_concurrent)
     _downloader = Downloader(cfg)
-    _quota = DailyQuota(Path(cfg.quota_file), cfg.daily_max_downloads)
+    _quota = MonthlyQuota(Path(cfg.quota_file), cfg.daily_max_downloads)
     _notes = ChatNotes()
     _bans = BanStore(state_dir / "bans.json")
     _quota_overrides = QuotaOverrides(state_dir / "quota_overrides.json")
-    _premium_settings = PremiumSettings(state_dir / "premium.json")
+    _premium_settings = PremiumSettings(
+        state_dir / "premium.json", cfg.daily_max_downloads
+    )
     _subs = SubscriptionStore(state_dir / "subscriptions.json")
     _payments = PaymentLog(state_dir / "payments.json")
     _promos = PromoCodes(state_dir / "promos.json")
@@ -7609,7 +7659,7 @@ async def main() -> None:
     )
     log.info(
         "starting as @%s via %s, upload limit %s, %s download limit, "
-        "daily limit %d files per user, concurrency %s, state in %s",
+        "free plan %d files per month, concurrency %s, state in %s",
         me.username,
         cfg.api_base_url or "api.telegram.org",
         human_bytes(cfg.max_upload_bytes),

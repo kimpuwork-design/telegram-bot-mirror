@@ -14,6 +14,7 @@ PAYMENT_LOG_PATH = Path("payments.json")
 PROMO_PATH = Path("promos.json")
 REMIND_DAYS = 3
 MAX_PAYMENTS = 500
+FREE_DEFAULT_LIMIT = 10
 
 
 @dataclass(frozen=True)
@@ -21,14 +22,14 @@ class Plan:
     key: str
     name: str
     days: int
-    daily_limit: int | None  # None means unlimited
+    month_limit: int | None  # downloads per month; None means unlimited
     price_ks: int
     price_usdt: str
 
 
 DEFAULT_PLANS: dict[str, Plan] = {
     "premium": Plan("premium", "Premium", 30, 50, 3000, "2"),
-    "vip": Plan("vip", "VIP", 90, None, 7000, "5"),
+    "vip": Plan("vip", "VIP", 90, 200, 7000, "5"),
 }
 PLANS: dict[str, Plan] = dict(DEFAULT_PLANS)
 
@@ -77,13 +78,22 @@ def usdt_text(value: object) -> str | None:
 
 
 class PremiumSettings:
-    """The owner's plan prices and payment accounts, kept in a small JSON file."""
+    """The owner's limits, prices and payment accounts, kept in a small JSON file."""
 
-    def __init__(self, path: Path = SETTINGS_PATH) -> None:
+    def __init__(
+        self, path: Path = SETTINGS_PATH, free_default: int = FREE_DEFAULT_LIMIT
+    ) -> None:
         self.path = path
+        self._free_default = free_default
+        self._free_limit: int | None = free_default
         self._lock = threading.Lock()
         self._data = self._load()
         self._apply(self._data)
+
+    @property
+    def free_limit(self) -> int | None:
+        """How many files a Free user may download a month, None if unlimited."""
+        return self._free_limit
 
     def _load(self) -> dict:
         try:
@@ -107,6 +117,12 @@ class PremiumSettings:
         PLANS.update(DEFAULT_PLANS)
         for key, method in PAYMENT_METHODS.items():
             method["account"] = DEFAULT_ACCOUNTS[key]
+        self._free_limit = self._free_default
+        saved_free = data.get("free")
+        if isinstance(saved_free, dict) and "limit" in saved_free:
+            parsed_free = _nonneg_int(saved_free.get("limit"))
+            if parsed_free is not None:
+                self._free_limit = parsed_free or None
         saved_plans = data.get("plans")
         if isinstance(saved_plans, dict):
             for key, saved in saved_plans.items():
@@ -114,18 +130,18 @@ class PremiumSettings:
                 if base is None or not isinstance(saved, dict):
                     continue
                 days = _pos_int(saved.get("days")) or base.days
-                if "daily_limit" in saved:
-                    raw_limit = saved.get("daily_limit")
+                if "month_limit" in saved or "daily_limit" in saved:
+                    raw_limit = saved.get("month_limit", saved.get("daily_limit"))
                     if raw_limit is None:
                         limit = None
                     else:
                         parsed_limit = _nonneg_int(raw_limit)
                         if parsed_limit is None:
-                            limit = base.daily_limit
+                            limit = base.month_limit
                         else:
                             limit = parsed_limit or None
                 else:
-                    limit = base.daily_limit
+                    limit = base.month_limit
                 price_ks = _pos_int(saved.get("price_ks")) or base.price_ks
                 price_usdt = usdt_text(saved.get("price_usdt") or "") or base.price_usdt
                 PLANS[str(key)] = Plan(
@@ -141,6 +157,21 @@ class PremiumSettings:
                 if cleaned:
                     method["account"] = cleaned
 
+    def set_free_limit(self, limit: int) -> int | None:
+        """Change the Free plan's monthly download limit (0 = unlimited)."""
+        if limit < 0:
+            return None
+        with self._lock:
+            value = limit or None
+            self._free_limit = value
+            saved_free = self._data.get("free")
+            if not isinstance(saved_free, dict):
+                saved_free = {}
+                self._data["free"] = saved_free
+            saved_free["limit"] = limit
+            self._save()
+            return value
+
     def set_plan(self, key: str, **changes: object) -> Plan | None:
         """Change one plan's fields, save, and return the new plan."""
         with self._lock:
@@ -150,7 +181,7 @@ class PremiumSettings:
             days = changes.get("days", base.days)
             if not isinstance(days, int) or days <= 0:
                 return None
-            limit = changes.get("daily_limit", base.daily_limit)
+            limit = changes.get("month_limit", base.month_limit)
             if limit is not None:
                 if not isinstance(limit, int) or limit < 0:
                     return None
@@ -170,7 +201,7 @@ class PremiumSettings:
                 self._data["plans"] = saved_plans
             saved_plans[key] = {
                 "days": plan.days,
-                "daily_limit": plan.daily_limit,
+                "month_limit": plan.month_limit,
                 "price_ks": plan.price_ks,
                 "price_usdt": plan.price_usdt,
             }
