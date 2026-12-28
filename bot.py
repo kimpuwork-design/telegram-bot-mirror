@@ -150,12 +150,26 @@ def user_lang(user_id: int) -> str:
     return i18n.DEFAULT
 
 
+_BUTTON_HAS_STYLE = "style" in getattr(InlineKeyboardButton, "model_fields", {})
+
+
+def button(
+    text: str, callback_data: str, style: str | None = None
+) -> InlineKeyboardButton:
+    """An inline button, coloured when the Bot API supports button styles."""
+    if style and _BUTTON_HAS_STYLE:
+        return InlineKeyboardButton(
+            text=text, callback_data=callback_data, style=style
+        )
+    return InlineKeyboardButton(text=text, callback_data=callback_data)
+
+
 def language_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
-                InlineKeyboardButton(text="မြန်မာ", callback_data="lang:my"),
-                InlineKeyboardButton(text="English", callback_data="lang:en"),
+                button("🇲🇲 မြန်မာ", "lang:my", "primary"),
+                button("🇬🇧 English", "lang:en", "primary"),
             ]
         ]
     )
@@ -169,11 +183,12 @@ M4A_BITRATES = ("128", "192", "256")
 def bitrate_keyboard(url_key: str, preferred: int | None = None) -> InlineKeyboardMarkup:
     buttons = []
     for kbps in BITRATES:
-        label = f"{kbps} kbps"
-        if preferred is not None and int(kbps) == preferred:
+        label = f"🎵 {kbps} kbps"
+        chosen = preferred is not None and int(kbps) == preferred
+        if chosen:
             label = f"✅ {label}"
         buttons.append(
-            InlineKeyboardButton(text=label, callback_data=f"mb:{kbps}:{url_key}")
+            button(label, f"mb:{kbps}:{url_key}", "success" if chosen else "primary")
         )
     return InlineKeyboardMarkup(inline_keyboard=[buttons])
 
@@ -182,9 +197,7 @@ def m4a_bitrate_keyboard(url_key: str) -> InlineKeyboardMarkup:
     buttons = []
     for kbps in M4A_BITRATES:
         buttons.append(
-            InlineKeyboardButton(
-                text=f"{kbps} kbps", callback_data=f"mb4:{kbps}:{url_key}"
-            )
+            button(f"🎧 {kbps} kbps", f"mb4:{kbps}:{url_key}", "primary")
         )
     return InlineKeyboardMarkup(inline_keyboard=[buttons])
 
@@ -225,29 +238,31 @@ def settings_keyboard(user_id: int, lang: str) -> InlineKeyboardMarkup:
     current_bitrate = user_bitrate(user_id)
     quality_row = []
     for label, code in QUALITY_CHOICES:
-        text = label
-        if code == current_quality:
-            text = f"✅ {label}"
+        chosen = code == current_quality
+        text = f"✅ {label}" if chosen else label
         quality_row.append(
-            InlineKeyboardButton(text=text, callback_data=f"st:q:{code}")
+            button(text, f"st:q:{code}", "success" if chosen else "primary")
         )
-    quality_row.append(
-        InlineKeyboardButton(
-            text=f"✅ {i18n.t(lang, 'quality_best')}"
-            if current_quality == "best"
-            else i18n.t(lang, "quality_best"),
-            callback_data="st:q:best",
-        )
+    best_chosen = current_quality == "best"
+    best_button = button(
+        f"✅ ⭐ {i18n.t(lang, 'quality_best')}"
+        if best_chosen
+        else f"⭐ {i18n.t(lang, 'quality_best')}",
+        "st:q:best",
+        "success" if best_chosen else "primary",
     )
     bitrate_row = []
     for kbps in BITRATES:
-        text = f"{kbps} kbps"
-        if int(kbps) == current_bitrate:
+        chosen = int(kbps) == current_bitrate
+        text = f"🎵 {kbps} kbps"
+        if chosen:
             text = f"✅ {text}"
         bitrate_row.append(
-            InlineKeyboardButton(text=text, callback_data=f"st:b:{kbps}")
+            button(text, f"st:b:{kbps}", "success" if chosen else "primary")
         )
-    return InlineKeyboardMarkup(inline_keyboard=[quality_row, bitrate_row])
+    return InlineKeyboardMarkup(
+        inline_keyboard=[quality_row, [best_button], bitrate_row]
+    )
 
 
 def subtitle_mode_keyboard(
@@ -256,15 +271,17 @@ def subtitle_mode_keyboard(
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
-                InlineKeyboardButton(
-                    text=i18n.t(lang, "button_subs_file"),
-                    callback_data=f"sb:file:{subcode}:{url_key}",
+                button(
+                    i18n.t(lang, "button_subs_file"),
+                    f"sb:file:{subcode}:{url_key}",
+                    "primary",
                 )
             ],
             [
-                InlineKeyboardButton(
-                    text=i18n.t(lang, "button_subs_burn"),
-                    callback_data=f"sb:burn:{subcode}:{url_key}",
+                button(
+                    i18n.t(lang, "button_subs_burn"),
+                    f"sb:burn:{subcode}:{url_key}",
+                    "success",
                 )
             ],
         ]
@@ -300,13 +317,7 @@ def help_text(lang: str) -> str:
 
 def stop_keyboard(lang: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text=i18n.t(lang, "stop_button"), callback_data="stop"
-                )
-            ]
-        ]
+        inline_keyboard=[[button(i18n.t(lang, "stop_button"), "stop", "danger")]]
     )
 
 
@@ -323,54 +334,42 @@ def keyboard(
     if video and qualities:
         rows.append(
             [
-                InlineKeyboardButton(
-                    text=label, callback_data=f"dl:video:{code}:none:{url_key}"
-                )
+                button(label, f"dl:video:{code}:none:{url_key}", "primary")
                 for label, code in QUALITY_CHOICES
             ]
         )
         rows.append(
             [
-                InlineKeyboardButton(
-                    text=i18n.t(lang, "button_best"),
-                    callback_data=f"dl:video:best:none:{url_key}",
+                button(
+                    i18n.t(lang, "button_best"),
+                    f"dl:video:best:none:{url_key}",
+                    "primary",
                 )
             ]
         )
         rows.append(
             [
-                InlineKeyboardButton(
-                    text=i18n.t(lang, "button_trim"),
-                    callback_data=f"tr:{url_key}",
+                button(
+                    i18n.t(lang, "button_auto"),
+                    f"dl:auto:best:none:{url_key}",
+                    "success",
                 )
             ]
         )
         rows.append(
             [
-                InlineKeyboardButton(
-                    text=i18n.t(lang, "button_auto"),
-                    callback_data=f"dl:auto:best:none:{url_key}",
-                )
-            ]
-        )
-        rows.append(
-            [
-                InlineKeyboardButton(
-                    text=i18n.t(lang, "button_thumbnail"),
-                    callback_data=f"tn:{url_key}",
-                ),
-                InlineKeyboardButton(
-                    text=i18n.t(lang, "button_compress"),
-                    callback_data=f"cp:{url_key}",
-                ),
+                button(i18n.t(lang, "button_trim"), f"tr:{url_key}", "primary"),
+                button(i18n.t(lang, "button_thumbnail"), f"tn:{url_key}", "primary"),
+                button(i18n.t(lang, "button_compress"), f"cp:{url_key}", "primary"),
             ]
         )
     elif video:
         rows.append(
             [
-                InlineKeyboardButton(
-                    text=i18n.t(lang, "button_video"),
-                    callback_data=f"dl:video:best:none:{url_key}",
+                button(
+                    i18n.t(lang, "button_video"),
+                    f"dl:video:best:none:{url_key}",
+                    "success",
                 )
             ]
         )
@@ -379,22 +378,25 @@ def keyboard(
             sub_name = i18n.t(lang, f"subtitle_lang_{code}")
             rows.append(
                 [
-                    InlineKeyboardButton(
-                        text=i18n.t(lang, "button_subs", lang=sub_name),
-                        callback_data=f"dl:video:best:{code}:{url_key}",
+                    button(
+                        i18n.t(lang, "button_subs", lang=sub_name),
+                        f"dl:video:best:{code}:{url_key}",
+                        "primary",
                     )
                 ]
             )
     if audio:
         rows.append(
             [
-                InlineKeyboardButton(
-                    text=i18n.t(lang, "button_audio"),
-                    callback_data=f"dl:audio:best:none:{url_key}",
+                button(
+                    i18n.t(lang, "button_audio"),
+                    f"dl:audio:best:none:{url_key}",
+                    "success",
                 ),
-                InlineKeyboardButton(
-                    text=i18n.t(lang, "button_audio_m4a"),
-                    callback_data=f"dl:m4a:best:none:{url_key}",
+                button(
+                    i18n.t(lang, "button_audio_m4a"),
+                    f"dl:m4a:best:none:{url_key}",
+                    "success",
                 ),
             ]
         )
@@ -467,59 +469,67 @@ def playlist_keyboard(
         label = re.sub(r"\s+", " ", title).strip()[:40] or i18n.t(
             lang, "item_n", n=index + 1
         )
-        if index in selected:
+        picked = index in selected
+        if picked:
             label = f"✅ {label}"
         rows.append(
             [
-                InlineKeyboardButton(
-                    text=f"{index + 1}. {label}",
-                    callback_data=f"pl:tog:{playlist_key}:{index}",
+                button(
+                    f"{index + 1}. {label}",
+                    f"pl:tog:{playlist_key}:{index}",
+                    "success" if picked else "primary",
                 )
             ]
         )
     if selected:
         rows.append(
             [
-                InlineKeyboardButton(
-                    text=i18n.t(lang, "playlist_selected_button", count=len(selected)),
-                    callback_data=f"pl:dl:{playlist_key}:{page}",
+                button(
+                    i18n.t(lang, "playlist_selected_button", count=len(selected)),
+                    f"pl:dl:{playlist_key}:{page}",
+                    "success",
                 ),
-                InlineKeyboardButton(
-                    text=i18n.t(lang, "playlist_selected_mp3_button"),
-                    callback_data=f"pl:smp3:{playlist_key}:{page}",
+                button(
+                    i18n.t(lang, "playlist_selected_mp3_button"),
+                    f"pl:smp3:{playlist_key}:{page}",
+                    "success",
                 ),
             ]
         )
     nav: list[InlineKeyboardButton] = []
     if page > 0:
         nav.append(
-            InlineKeyboardButton(
-                text=i18n.t(lang, "playlist_prev"),
-                callback_data=f"pl:page:{playlist_key}:{page - 1}",
+            button(
+                i18n.t(lang, "playlist_prev"),
+                f"pl:page:{playlist_key}:{page - 1}",
+                "primary",
             )
         )
     if page + 1 < pages:
         nav.append(
-            InlineKeyboardButton(
-                text=i18n.t(lang, "playlist_next"),
-                callback_data=f"pl:page:{playlist_key}:{page + 1}",
+            button(
+                i18n.t(lang, "playlist_next"),
+                f"pl:page:{playlist_key}:{page + 1}",
+                "primary",
             )
         )
     if nav:
         rows.append(nav)
     rows.append(
         [
-            InlineKeyboardButton(
-                text=i18n.t(lang, "playlist_all_button", total=len(shown)),
-                callback_data=f"pl:all:{playlist_key}:{page}",
+            button(
+                i18n.t(lang, "playlist_all_button", total=len(shown)),
+                f"pl:all:{playlist_key}:{page}",
+                "success",
             )
         ]
     )
     rows.append(
         [
-            InlineKeyboardButton(
-                text=i18n.t(lang, "playlist_mp3_button"),
-                callback_data=f"pl:mp3:{playlist_key}:{page}",
+            button(
+                i18n.t(lang, "playlist_mp3_button"),
+                f"pl:mp3:{playlist_key}:{page}",
+                "success",
             )
         ]
     )
@@ -531,12 +541,15 @@ def playlist_mp3_keyboard(
 ) -> InlineKeyboardMarkup:
     buttons = []
     for kbps in BITRATES:
-        label = f"{kbps} kbps"
-        if preferred is not None and int(kbps) == preferred:
+        label = f"🎵 {kbps} kbps"
+        chosen = preferred is not None and int(kbps) == preferred
+        if chosen:
             label = f"✅ {label}"
         buttons.append(
-            InlineKeyboardButton(
-                text=label, callback_data=f"pm:{kbps}:{playlist_key}:{page}"
+            button(
+                label,
+                f"pm:{kbps}:{playlist_key}:{page}",
+                "success" if chosen else "primary",
             )
         )
     return InlineKeyboardMarkup(inline_keyboard=[buttons])
@@ -547,12 +560,15 @@ def playlist_selected_mp3_keyboard(
 ) -> InlineKeyboardMarkup:
     buttons = []
     for kbps in BITRATES:
-        label = f"{kbps} kbps"
-        if preferred is not None and int(kbps) == preferred:
+        label = f"🎵 {kbps} kbps"
+        chosen = preferred is not None and int(kbps) == preferred
+        if chosen:
             label = f"✅ {label}"
         buttons.append(
-            InlineKeyboardButton(
-                text=label, callback_data=f"ps:{kbps}:{playlist_key}"
+            button(
+                label,
+                f"ps:{kbps}:{playlist_key}",
+                "success" if chosen else "primary",
             )
         )
     return InlineKeyboardMarkup(inline_keyboard=[buttons])
@@ -568,9 +584,10 @@ def history_keyboard(
         )
         rows.append(
             [
-                InlineKeyboardButton(
-                    text=f"{index + 1}. {label}",
-                    callback_data=f"pl:one:{playlist_key}:{index}",
+                button(
+                    f"{index + 1}. {label}",
+                    f"pl:one:{playlist_key}:{index}",
+                    "primary",
                 )
             ]
         )
@@ -704,9 +721,10 @@ def favourite_keyboard(url: str, title: str, lang: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
-                InlineKeyboardButton(
-                    text=i18n.t(lang, "fav_button"),
-                    callback_data=f"fv:{remember_favourite(url, title)}",
+                button(
+                    i18n.t(lang, "fav_button"),
+                    f"fv:{remember_favourite(url, title)}",
+                    "primary",
                 )
             ]
         ]
@@ -968,9 +986,10 @@ def queue_item_title(progress: Progress, title: str) -> str:
 def queue_stop_button(entry: QueueEntry, lang: str) -> InlineKeyboardButton:
     plain = re.sub(r"<[^>]+>", "", entry.progress.label or entry.title or "")
     plain = plain.split("\n")[0].strip()[:28] or "download"
-    return InlineKeyboardButton(
-        text=i18n.t(lang, "queue_stop_button", title=plain),
-        callback_data=f"qs:{entry.token}",
+    return button(
+        i18n.t(lang, "queue_stop_button", title=plain),
+        f"qs:{entry.token}",
+        "danger",
     )
 
 
@@ -2327,25 +2346,28 @@ def tgchats_keyboard(
         )
         rows.append(
             [
-                InlineKeyboardButton(
-                    text=f"{index + 1}. {title}",
-                    callback_data=f"tc:{token}:{page}:{index}",
+                button(
+                    f"{index + 1}. {title}",
+                    f"tc:{token}:{page}:{index}",
+                    "primary",
                 )
             ]
         )
     nav: list[InlineKeyboardButton] = []
     if page > 0:
         nav.append(
-            InlineKeyboardButton(
-                text=i18n.t(lang, "playlist_prev"),
-                callback_data=f"tcp:{token}:{page - 1}",
+            button(
+                i18n.t(lang, "playlist_prev"),
+                f"tcp:{token}:{page - 1}",
+                "primary",
             )
         )
     if page + 1 < pages:
         nav.append(
-            InlineKeyboardButton(
-                text=i18n.t(lang, "playlist_next"),
-                callback_data=f"tcp:{token}:{page + 1}",
+            button(
+                i18n.t(lang, "playlist_next"),
+                f"tcp:{token}:{page + 1}",
+                "primary",
             )
         )
     if nav:
@@ -2365,9 +2387,10 @@ def tgmedia_keyboard(
         )
         rows.append(
             [
-                InlineKeyboardButton(
-                    text=f"{index + 1}. {title}",
-                    callback_data=f"tm:{token}:{index}",
+                button(
+                    f"⬇️ {index + 1}. {title}",
+                    f"tm:{token}:{index}",
+                    "success",
                 )
             ]
         )
@@ -2551,11 +2574,7 @@ def search_keyboard(token: str, entries: list[PlaylistEntry]) -> InlineKeyboardM
     for index, entry in enumerate(entries, 1):
         label = f"⬇️ {index}. {entry.title[:30]}"
         rows.append(
-            [
-                InlineKeyboardButton(
-                    text=label, callback_data=f"sr:{token}:{index - 1}"
-                )
-            ]
+            [button(label, f"sr:{token}:{index - 1}", "success")]
         )
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -3572,9 +3591,10 @@ async def on_favourite(callback: CallbackQuery) -> None:
     markup = InlineKeyboardMarkup(
         inline_keyboard=[
             [
-                InlineKeyboardButton(
-                    text=i18n.t(lang, "fav_saved_button"),
-                    callback_data=f"fv:{token}",
+                button(
+                    i18n.t(lang, "fav_saved_button"),
+                    f"fv:{token}",
+                    "success",
                 )
             ]
         ]
