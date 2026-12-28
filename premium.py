@@ -68,7 +68,7 @@ PLATFORMS: dict[str, str] = {
 }
 PLAN_ORDER: tuple[str, ...] = ("free", "premium", "vip")
 DEFAULT_PLAN_PLATFORMS: dict[str, tuple[str, ...]] = {
-    "free": ("youtube", "tiktok", "telegram", "direct"),
+    "free": ("youtube",),
     "premium": (
         "youtube",
         "tiktok",
