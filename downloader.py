@@ -356,6 +356,21 @@ class MediaInfo:
     is_playlist: bool = False
     entries: list[PlaylistEntry] = field(default_factory=list)
     playlist_total: int = 0
+    view_count: int | None = None
+    video_formats: list[tuple[int, int | None]] = field(default_factory=list)
+
+
+def _probe_formats(data: dict) -> list[tuple[int, int | None]]:
+    """The heights this video comes in, each with a rough size in bytes."""
+    sizes: dict[int, int | None] = {}
+    for item in data.get("formats") or []:
+        height = item.get("height")
+        if not height or item.get("vcodec") == "none":
+            continue
+        size = item.get("filesize") or item.get("filesize_approx")
+        if height not in sizes or (size and (sizes[height] is None or size < sizes[height])):
+            sizes[height] = size
+    return sorted(sizes.items(), reverse=True)
 
 
 @dataclass
@@ -1260,6 +1275,8 @@ class Downloader:
                 thumbnail=data.get("thumbnail"),
                 approx_bytes=data.get("filesize_approx") or data.get("filesize"),
                 subtitle_langs=_subtitle_langs(data),
+                view_count=data.get("view_count"),
+                video_formats=_probe_formats(data),
             )
 
     # ------------------------------------------------------------- downloading

@@ -51,6 +51,7 @@ from downloader import (
     SEARCH_RESULTS,
     SUBTITLE_LANGS,
     Downloader,
+    MediaInfo,
     PlaylistEntry,
     Progress,
     Stopped,
@@ -434,6 +435,9 @@ def keyboard(
                 ),
             ]
         )
+    rows.append(
+        [button(i18n.t(lang, "button_details"), f"dt:{url_key}", "primary")]
+    )
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -2722,6 +2726,43 @@ def search_page_text(
     return "\n".join(lines)
 
 
+def views_text(count: int) -> str:
+    if count >= 1_000_000:
+        return f"{count / 1_000_000:.1f}".rstrip("0").rstrip(".") + "M"
+    if count >= 1_000:
+        return f"{count / 1_000:.1f}".rstrip("0").rstrip(".") + "K"
+    return str(count)
+
+
+def details_text(info: MediaInfo, lang: str) -> str:
+    unknown = i18n.t(lang, "details_unknown")
+    duration = format_duration(info.duration) if info.duration else unknown
+    views = views_text(info.view_count) if info.view_count else unknown
+    channel = html.escape((info.uploader or unknown)[:60])
+    lines = [
+        i18n.t(lang, "details_header"),
+        "",
+        i18n.t(lang, "details_title", title=html.escape(info.title[:120])),
+        i18n.t(lang, "details_channel", channel=channel),
+        i18n.t(lang, "details_duration", duration=duration),
+        i18n.t(lang, "details_views", views=views),
+        "",
+        i18n.t(lang, "details_quality_header"),
+    ]
+    rows = []
+    for height, size in info.video_formats[:8]:
+        size_text = human_bytes(size) if size else unknown
+        rows.append(
+            i18n.t(lang, "details_quality_line", height=height, size=size_text)
+        )
+    if not rows and info.approx_bytes:
+        rows.append(i18n.t(lang, "details_size_line", size=human_bytes(info.approx_bytes)))
+    if not rows:
+        rows.append(i18n.t(lang, "details_no_quality"))
+    lines += rows
+    return "\n".join(lines)
+
+
 async def show_link_choice(
     bot: Bot,
     status: Message,
@@ -3661,6 +3702,36 @@ async def on_options(callback: CallbackQuery, bot: Bot) -> None:
     await callback.answer()
     status = await callback.message.answer(i18n.t(lang, "status_checking"))
     await show_link_choice(bot, status, callback.from_user.id, lang, url)
+
+
+@router.callback_query(F.data.startswith("dt:"))
+async def on_details(callback: CallbackQuery, bot: Bot) -> None:
+    """Show a link's full details in its own message, leaving the choices alone."""
+    assert callback.data is not None and callback.message is not None
+    assert _downloader is not None
+    lang = user_lang(callback.from_user.id)
+    url = _pending.get(callback.data.split(":", 1)[1])
+    if not url:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+    await callback.answer()
+    status = await callback.message.reply(i18n.t(lang, "status_checking"))
+    try:
+        info = await _downloader.probe(url)
+    except Unsupported as exc:
+        log.info("details probe failed for %s: %s", url, exc)
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "details_error"))
+        return
+    except Exception:
+        log.exception("details probe error for %s", url)
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "details_error"))
+        return
+    with contextlib.suppress(TelegramAPIError):
+        await status.edit_text(
+            details_text(info, lang), disable_web_page_preview=True
+        )
 
 
 @router.callback_query(F.data.startswith("rf:"))

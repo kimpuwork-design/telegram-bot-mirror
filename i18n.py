@@ -186,6 +186,54 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "🗜️ ဆိုဒ်လျှော့",
         "en": "🗜️ Compress",
     },
+    "button_details": {
+        "my": "ℹ️ အသေးစိတ်",
+        "en": "ℹ️ Details",
+    },
+    "details_header": {
+        "my": "ℹ️ <b>ဗီဒီယို အသေးစိတ်</b>",
+        "en": "ℹ️ <b>Video details</b>",
+    },
+    "details_title": {
+        "my": "📺 <b>ခေါင်းစဉ်</b>\n{title}",
+        "en": "📺 <b>Title</b>\n{title}",
+    },
+    "details_channel": {
+        "my": "👤 <b>ချန်နယ်</b> — {channel}",
+        "en": "👤 <b>Channel</b> — {channel}",
+    },
+    "details_duration": {
+        "my": "⏱ <b>ကြာချိန်</b> — {duration}",
+        "en": "⏱ <b>Duration</b> — {duration}",
+    },
+    "details_views": {
+        "my": "👁 <b>ကြည့်ရှုသူ</b> — {views}",
+        "en": "👁 <b>Views</b> — {views}",
+    },
+    "details_quality_header": {
+        "my": "🎞 <b>ရနိုင်တဲ့ အရည်အသွေးနဲ့ ခန့်မှန်းဆိုဒ်</b>",
+        "en": "🎞 <b>Available quality and estimated size</b>",
+    },
+    "details_quality_line": {
+        "my": "• {height}p — ~{size}",
+        "en": "• {height}p — ~{size}",
+    },
+    "details_size_line": {
+        "my": "• ခန့်မှန်းဆိုဒ် ~{size}",
+        "en": "• Estimated size ~{size}",
+    },
+    "details_no_quality": {
+        "my": "• အရည်အသွေး အချက်အလက် မရပါ",
+        "en": "• Quality details not available",
+    },
+    "details_unknown": {
+        "my": "မသိရ",
+        "en": "unknown",
+    },
+    "details_error": {
+        "my": "ℹ️ အသေးစိတ် ကြည့်လို့ မရပါ။",
+        "en": "ℹ️ Could not read the details.",
+    },
     "done_compressed": {
         "my": "✅ <b>ပြီးပါပြီ</b> — မူလ {original} → ဆိုဒ်လျှော့ပြီး {size}",
         "en": "✅ <b>Done</b> — was {original} → compressed to {size}",
