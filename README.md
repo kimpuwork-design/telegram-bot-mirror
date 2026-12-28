@@ -106,6 +106,11 @@ Railway ပေါ်မှာ redeploy လုပ်တိုင်း container 
   (Railway မှာ Outbound IPv6 ဖွင့်ထားရမယ်)။ Dockerfile မှာ deno နဲ့ yt-dlp-ejs ကို
   အလိုအလျောက် တပ်ဆင်ထားပြီးသားပါ။ လိုအပ်ရင်သာ cookies.txt ကို `/setcookies`
   နဲ့ ထည့်နိုင်ပါတယ်။
+- Cookie လိုတဲ့ တခြား platform (TikTok, Instagram, Facebook, X, Threads …) တွေအတွက်လည်း
+  ဘော့က cookie မပါဘဲ browser အလားတူ (TLS fingerprint + headers) နဲ့ အလိုအလျောက်
+  ထပ်စမ်းပါတယ် (curl_cffi နဲ့ gallery-dl ရဲ့ browser emulation ကို သုံးပြီး)။
+  ဒါကြောင့် cookies.txt မထည့်ဘဲ လွတ်လွတ်လပ်လပ် ဒေါင်းလုဒ်လုပ်နိုင်ပါတယ်။
+  ပုဂ္ဂလိက/လော့ဂ်အင် လိုတဲ့ content တွေမှာသာ cookies သို့ /tglogin ကို သုံးပါ။
 - ပုဂ္ဂလိက၊ လော့ဂ်အင် လိုတဲ့၊ ဒါမှမဟုတ် ငွေပေးရတဲ့ content တွေအတွက် `/tglogin` နဲ့
   ကိုယ်ပိုင် account ချိတ်ထားရင် ရပါတယ်။ မချိတ်ထားရင် bot က အဖွဲ့ဝင်ဖြစ်တဲ့
   ချန်နယ်/ဂရုပ်တွေနဲ့ တိုက်ရိုက် ဖိုင်လင့်တွေပဲ ရပါတယ်။

@@ -24,6 +24,20 @@ from config import Config
 
 log = logging.getLogger(__name__)
 
+# curl_cffi lets yt-dlp look like a real browser (TLS fingerprint + headers),
+# so sites with login walls or bot checks work without any cookies.
+try:
+    import curl_cffi  # noqa: F401
+
+    HAS_CURL_CFFI = True
+except Exception:
+    HAS_CURL_CFFI = False
+
+try:
+    from yt_dlp.networking.impersonate import ImpersonateTarget
+except Exception:  # very old yt-dlp
+    ImpersonateTarget = None  # type: ignore[assignment,misc]
+
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -194,12 +208,49 @@ class _YtSignIn(Unsupported):
     """YouTube wants a signed-in session for this server's IPv4 address."""
 
 
-class _YtBlocked(Unsupported):
-    """YouTube refused the download (HTTP 403, PO token or bot check)."""
+class _Blocked(Unsupported):
+    """The site refused the request (login wall, 403, rate limit, bot check)."""
 
 
 class _Aria2Failed(Exception):
     """aria2c could not finish the download; the plain HTTP path takes over."""
+
+
+# Words that usually mean "try again in a browser-like way" instead of "gone".
+_BLOCK_MARKERS = (
+    "not a bot",
+    "sign in",
+    "log in",
+    "login",
+    "403",
+    "forbidden",
+    "429",
+    "too many requests",
+    "po token",
+    "po_token",
+    "cookie",
+    "consent",
+    "cloudflare",
+    "captcha",
+    "challenge",
+    "requires authentication",
+    "empty response",
+    "unable to download webpage",
+)
+# Words that mean the link itself cannot work, whatever we try.
+_PERMANENT_MARKERS = (
+    "unsupported url",
+    "no suitable extractor",
+    "video unavailable",
+    "this video is unavailable",
+    "private video",
+    "has been removed",
+    "does not exist",
+    "http error 404",
+    "404: not found",
+    "not available in your country",
+    "copyright",
+)
 
 
 def _is_yt_signin(exc: Exception) -> bool:
@@ -207,30 +258,41 @@ def _is_yt_signin(exc: Exception) -> bool:
     return "not a bot" in text or "sign in to confirm" in text
 
 
-def _is_yt_block(exc: Exception) -> bool:
+def _is_blocked_error(exc: Exception) -> bool:
     if _is_yt_signin(exc):
         return True
     text = str(exc).lower()
-    return (
-        "403" in text
-        or "forbidden" in text
-        or "po token" in text
-        or "po_token" in text
-    )
+    return any(marker in text for marker in _BLOCK_MARKERS)
+
+
+def _should_retry(exc: Exception) -> bool:
+    """Whether asking again another way (IPv6, browser-like, no cookies) may help."""
+    if _is_blocked_error(exc):
+        return True
+    text = str(exc).lower()
+    return not any(marker in text for marker in _PERMANENT_MARKERS)
+
+
+def _host_matches(host: str, domain: str) -> bool:
+    return host == domain or host.endswith("." + domain)
 
 
 def _is_youtube_url(url: str) -> bool:
     host = (urlparse(url).hostname or "").lower()
-    return host.endswith("youtu.be") or host.endswith("youtube.com") or host.endswith(
-        "youtube-nocookie.com"
+    return any(
+        _host_matches(host, domain)
+        for domain in ("youtu.be", "youtube.com", "youtube-nocookie.com")
     )
 
 
-def _can_yt_retry(url: str, exc: Exception) -> bool:
-    """Whether another YouTube attempt (other client, IPv6, no cookies) may help."""
-    if _is_yt_signin(exc):
-        return True
-    return _is_youtube_url(url) and _is_yt_block(exc)
+def _site_args(url: str) -> dict | None:
+    """Extractor arguments that read a site without an account or cookies."""
+    host = (urlparse(url).hostname or "").lower()
+    if _host_matches(host, "twitter.com") or _host_matches(host, "x.com"):
+        return {"twitter": {"api": ["syndication"]}}
+    if _host_matches(host, "instagram.com"):
+        return {"instagram": {"app_id": ["ios"]}}
+    return None
 
 
 class Stopped(Exception):
@@ -824,23 +886,44 @@ class Downloader:
         """Point yt-dlp at a cookies file (or none) without rebuilding the bot."""
         self.config = replace(self.config, cookies_file=path)
 
-    def _yt_attempts(
-        self,
-    ) -> tuple[tuple[bool, tuple[str, ...] | None, bool], ...]:
-        """(force_ipv6, player_clients, use_cookies) ways to reach YouTube."""
-        attempts = [
-            (False, None, True),
-            (True, None, True),
-            (False, YOUTUBE_CLIENTS, True),
-            (True, YOUTUBE_CLIENTS, True),
-        ]
-        if self.config.cookies_file:
-            # An old or broken cookies file must not stop a download either.
-            attempts += [
-                (False, None, False),
-                (False, YOUTUBE_CLIENTS, False),
+    def _attempts(self, url: str) -> tuple[dict, ...]:
+        """Different ways to request the media, trying to need no cookies at all."""
+        has_cookies = bool(self.config.cookies_file)
+        if _is_youtube_url(url):
+            ways: list[dict] = [
+                {},
+                {"force_ipv6": True},
+                {"player_clients": YOUTUBE_CLIENTS},
+                {"force_ipv6": True, "player_clients": YOUTUBE_CLIENTS},
             ]
-        return tuple(attempts)
+            if has_cookies:
+                # An old or broken cookies file must not stop a download either.
+                ways += [
+                    {"use_cookies": False},
+                    {"use_cookies": False, "force_ipv6": True},
+                    {"use_cookies": False, "player_clients": YOUTUBE_CLIENTS},
+                ]
+            return tuple(ways)
+        ways = [{}]
+        if HAS_CURL_CFFI:
+            # Same cookies (if any) but looking like a real browser.
+            ways.append({"impersonate": True})
+        if has_cookies:
+            ways.append({"use_cookies": False})
+        if HAS_CURL_CFFI:
+            ways.append({"impersonate": True, "use_cookies": False})
+        site = _site_args(url)
+        if site:
+            ways.append(
+                {
+                    "extractor_args": site,
+                    "use_cookies": False,
+                    "impersonate": HAS_CURL_CFFI,
+                }
+            )
+            if HAS_CURL_CFFI and has_cookies:
+                ways.append({"extractor_args": site, "impersonate": True})
+        return tuple(ways)
 
     # ---------------------------------------------------------------- probing
 
@@ -871,37 +954,31 @@ class Downloader:
             self._remember_direct(url)
             return direct
         first_error: Exception | None = None
-        for force_ipv6, clients, use_cookies in self._yt_attempts():
+        for way in self._attempts(url):
             try:
-                return await asyncio.to_thread(
-                    self._probe_sync, url, force_ipv6, clients, use_cookies
-                )
+                return await asyncio.to_thread(self._probe_sync, url, **way)
             except DownloadError as exc:
-                if not _can_yt_retry(url, exc):
+                if not _should_retry(exc):
                     raise Unsupported(str(exc)) from exc
                 if first_error is None:
                     first_error = exc
-                log.info(
-                    "YouTube probe asked for a sign-in, trying another way (%s): %s",
-                    "IPv6" if force_ipv6 else "IPv4",
-                    url,
-                )
+                log.info("probe blocked, trying another way %s: %s", way, url)
         assert first_error is not None
         raise Unsupported(str(first_error)) from first_error
 
     async def search(self, query: str, limit: int = SEARCH_RESULTS) -> list[PlaylistEntry]:
         """The top YouTube results for a search phrase."""
         first_error: Exception | None = None
-        for force_ipv6, clients, use_cookies in self._yt_attempts():
+        for way in self._attempts("https://www.youtube.com"):
             try:
                 return await asyncio.to_thread(
-                    self._search_sync, query, limit, force_ipv6, clients, use_cookies
+                    self._search_sync, query, limit, **way
                 )
             except DownloadError as exc:
                 if not _is_yt_signin(exc):
                     if "no results" in str(exc).lower():
                         return []
-                    if not _is_yt_block(exc):
+                    if not _should_retry(exc):
                         raise Unsupported(str(exc)) from exc
                 if first_error is None:
                     first_error = exc
@@ -916,11 +993,15 @@ class Downloader:
         force_ipv6: bool = False,
         player_clients: tuple[str, ...] | None = None,
         use_cookies: bool = True,
+        impersonate: bool = False,
+        extractor_args: dict | None = None,
     ) -> list[PlaylistEntry]:
         opts = self._opts(
             force_ipv6=force_ipv6,
             player_clients=player_clients,
             use_cookies=use_cookies,
+            impersonate=impersonate,
+            extractor_args=extractor_args,
         )
         opts.update(noplaylist=False, extract_flat="in_playlist")
         entries: list[PlaylistEntry] = []
@@ -950,17 +1031,15 @@ class Downloader:
     ) -> tuple[str, list[PlaylistEntry]]:
         """The channel/playlist title and its newest entries."""
         first_error: Exception | None = None
-        for force_ipv6, clients, use_cookies in self._yt_attempts():
+        for way in self._attempts(url):
             try:
-                return await asyncio.to_thread(
-                    self._follow_sync, url, limit, force_ipv6, clients, use_cookies
-                )
+                return await asyncio.to_thread(self._follow_sync, url, limit, **way)
             except DownloadError as exc:
-                if not _can_yt_retry(url, exc):
+                if not _should_retry(exc):
                     raise Unsupported(str(exc)) from exc
                 if first_error is None:
                     first_error = exc
-                log.info("follow check blocked, trying another way: %s", url)
+                log.info("follow check blocked, trying another way %s: %s", way, url)
         assert first_error is not None
         raise Unsupported(str(first_error)) from first_error
 
@@ -971,11 +1050,15 @@ class Downloader:
         force_ipv6: bool = False,
         player_clients: tuple[str, ...] | None = None,
         use_cookies: bool = True,
+        impersonate: bool = False,
+        extractor_args: dict | None = None,
     ) -> tuple[str, list[PlaylistEntry]]:
         opts = self._opts(
             force_ipv6=force_ipv6,
             player_clients=player_clients,
             use_cookies=use_cookies,
+            impersonate=impersonate,
+            extractor_args=extractor_args,
         )
         opts.update(noplaylist=False, extract_flat="in_playlist", playlistend=limit)
         entries: list[PlaylistEntry] = []
@@ -1022,12 +1105,16 @@ class Downloader:
         force_ipv6: bool = False,
         player_clients: tuple[str, ...] | None = None,
         use_cookies: bool = True,
+        impersonate: bool = False,
+        extractor_args: dict | None = None,
     ) -> MediaInfo:
         with yt_dlp.YoutubeDL(
             self._opts(
                 force_ipv6=force_ipv6,
                 player_clients=player_clients,
                 use_cookies=use_cookies,
+                impersonate=impersonate,
+                extractor_args=extractor_args,
             )
         ) as ydl:
             data = ydl.extract_info(url, download=False)
@@ -1114,9 +1201,9 @@ class Downloader:
         clip: tuple[float, float] | None = None,
         oversize: bool = False,
     ) -> DownloadResult:
-        """Try YouTube again over IPv6, with other player clients and without cookies."""
+        """Try other ways: IPv6, other clients, browser-like, no cookies."""
         first_error: Exception | None = None
-        for force_ipv6, clients, use_cookies in self._yt_attempts():
+        for way in self._attempts(url):
             try:
                 return self._fetch_ytdlp(
                     url,
@@ -1129,18 +1216,12 @@ class Downloader:
                     stop,
                     clip,
                     oversize,
-                    force_ipv6=force_ipv6,
-                    player_clients=clients,
-                    use_cookies=use_cookies,
+                    **way,
                 )
-            except (_YtSignIn, _YtBlocked) as exc:
+            except (_YtSignIn, _Blocked) as exc:
                 if first_error is None:
                     first_error = exc
-                log.info(
-                    "YouTube blocked the download, trying another way (%s): %s",
-                    "IPv6" if force_ipv6 else "IPv4",
-                    url,
-                )
+                log.info("download blocked, trying another way %s: %s", way, url)
             except Unsupported:
                 if first_error is None:
                     raise
@@ -1347,6 +1428,8 @@ class Downloader:
         force_ipv6: bool = False,
         player_clients: tuple[str, ...] | None = None,
         use_cookies: bool = True,
+        impersonate: bool = False,
+        extractor_args: dict | None = None,
     ) -> DownloadResult:
         limit = self.config.max_upload_bytes
         tiers = (AUDIO_TIER,) if mode == "audio" else video_tiers(quality)
@@ -1368,6 +1451,8 @@ class Downloader:
                 force_ipv6=force_ipv6,
                 player_clients=player_clients,
                 use_cookies=use_cookies,
+                impersonate=impersonate,
+                extractor_args=extractor_args,
             )
             temp_dir = workdir / "tmp"
             temp_dir.mkdir(exist_ok=True)
@@ -1453,8 +1538,8 @@ class Downloader:
         if isinstance(last_error, DownloadError):
             if _is_yt_signin(last_error):
                 raise _YtSignIn(str(last_error)) from last_error
-            if _is_youtube_url(url) and _is_yt_block(last_error):
-                raise _YtBlocked(str(last_error)) from last_error
+            if _should_retry(last_error):
+                raise _Blocked(str(last_error)) from last_error
             raise Unsupported(str(last_error)) from last_error
         raise last_error or Unsupported("Download failed.")
 
@@ -1486,6 +1571,8 @@ class Downloader:
         force_ipv6: bool = False,
         player_clients: tuple[str, ...] | None = None,
         use_cookies: bool = True,
+        impersonate: bool = False,
+        extractor_args: dict | None = None,
     ) -> dict:
         opts: dict = {
             "noplaylist": True,
@@ -1502,10 +1589,13 @@ class Downloader:
         }
         if force_ipv6:
             opts["source_address"] = "::"
+        args = dict(extractor_args or {})
         if player_clients:
-            opts["extractor_args"] = {
-                "youtube": {"player_client": list(player_clients)}
-            }
+            args["youtube"] = {"player_client": list(player_clients)}
+        if args:
+            opts["extractor_args"] = args
+        if impersonate and HAS_CURL_CFFI and ImpersonateTarget is not None:
+            opts["impersonate"] = ImpersonateTarget()
         ffmpeg = shutil.which("ffmpeg")
         if ffmpeg:
             opts["ffmpeg_location"] = ffmpeg

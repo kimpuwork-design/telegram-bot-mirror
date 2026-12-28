@@ -57,50 +57,68 @@ class Gallery:
     def set_cookies_file(self, path: str | None) -> None:
         self.cookies_file = path
 
-    def _base(self) -> list[str]:
+    def _variants(self) -> list[list[str]]:
+        """Command prefixes to try: normal, then browser-like without cookies."""
         cmd = list(self.command or [])
-        if self.cookies_file and Path(self.cookies_file).exists():
-            cmd += ["--cookies", self.cookies_file]
-        return cmd
+        has_cookies = bool(
+            self.cookies_file and Path(self.cookies_file).exists()
+        )
+        variants: list[list[str]] = []
+        if has_cookies:
+            variants.append(cmd + ["--cookies", str(self.cookies_file)])
+        else:
+            variants.append(cmd[:])
+        # -o browser=... makes gallery-dl send browser headers and TLS ciphers,
+        # so login-walled sites often answer without any cookies.
+        variants.append(cmd + ["-o", "browser=chrome"])
+        if has_cookies:
+            variants.append(cmd[:])
+        return variants
 
     def probe(self, url: str) -> GalleryItem:
         """How many media files this link holds, without downloading any."""
         if not self.available:
             raise GalleryError("gallery-dl is not installed")
-        cmd = self._base() + ["--quiet", "--get-urls", url]
-        result = self._run(cmd, None, PROBE_TIMEOUT)
-        urls = [
-            line.strip()
-            for line in result.stdout.splitlines()
-            if line.strip().startswith("http")
-        ]
-        if not urls:
-            raise GalleryError(self._detail(result))
-        log.info("gallery-dl found %d file(s) for %s", len(urls), url)
-        return GalleryItem(url=url, count=len(urls))
+        error = ""
+        for base in self._variants():
+            cmd = base + ["--quiet", "--get-urls", url]
+            result = self._run(cmd, None, PROBE_TIMEOUT)
+            urls = [
+                line.strip()
+                for line in result.stdout.splitlines()
+                if line.strip().startswith("http")
+            ]
+            if urls:
+                log.info("gallery-dl found %d file(s) for %s", len(urls), url)
+                return GalleryItem(url=url, count=len(urls))
+            error = self._detail(result)
+        raise GalleryError(error)
 
     def download(self, url: str, workdir: Path, stop=None) -> list[Path]:
         """Download every media file of the link into workdir; returns the files."""
         if not self.available:
             raise GalleryError("gallery-dl is not installed")
-        cmd = self._base() + [
-            "--quiet",
-            "--no-part",
-            "--directory",
-            str(workdir),
-            url,
-        ]
-        result = self._run(cmd, stop, DOWNLOAD_TIMEOUT)
-        files = [
-            path
-            for path in sorted(workdir.rglob("*"))
-            if path.is_file()
-            and path.suffix.lower() not in SKIP_SUFFIXES
-            and not path.name.endswith((".part", ".ytdl"))
-        ]
-        if not files:
-            raise GalleryError(self._detail(result))
-        return files
+        error = ""
+        for base in self._variants():
+            cmd = base + [
+                "--quiet",
+                "--no-part",
+                "--directory",
+                str(workdir),
+                url,
+            ]
+            result = self._run(cmd, stop, DOWNLOAD_TIMEOUT)
+            files = [
+                path
+                for path in sorted(workdir.rglob("*"))
+                if path.is_file()
+                and path.suffix.lower() not in SKIP_SUFFIXES
+                and not path.name.endswith((".part", ".ytdl"))
+            ]
+            if files:
+                return files
+            error = self._detail(result)
+        raise GalleryError(error)
 
     @staticmethod
     def _detail(result: subprocess.CompletedProcess[str]) -> str:
