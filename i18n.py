@@ -1478,6 +1478,38 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "{index}. {plan} · {days} ရက် · {method} · {at}",
         "en": "{index}. {plan} · {days} days · {method} · {at}",
     },
+    "substats_header": {
+        "my": "📊 <b>ငွေဝင်မှု စုစုပေါင်း</b>",
+        "en": "📊 <b>Revenue summary</b>",
+    },
+    "substats_empty": {
+        "my": "📊 အတည်ပြုထားတဲ့ ငွေပေးချေမှု မရှိသေးပါ။",
+        "en": "📊 No approved payments yet.",
+    },
+    "substats_total_line": {
+        "my": "• စုစုပေါင်း — {count} ခု · {money}",
+        "en": "• Total — {count} · {money}",
+    },
+    "substats_today_line": {
+        "my": "• ဒီနေ့ — {count} ခု · {money}",
+        "en": "• Today — {count} · {money}",
+    },
+    "substats_month_line": {
+        "my": "• ဒီလ — {count} ခု · {money}",
+        "en": "• This month — {count} · {money}",
+    },
+    "substats_plan_header": {
+        "my": "⭐ <b>အစီအစဉ်အလိုက်</b>",
+        "en": "⭐ <b>By plan</b>",
+    },
+    "substats_method_header": {
+        "my": "💳 <b>ငွေပေးချေနည်းအလိုက်</b>",
+        "en": "💳 <b>By payment method</b>",
+    },
+    "substats_line": {
+        "my": "• {name} — {count} ခု · {money}",
+        "en": "• {name} — {count} · {money}",
+    },
     "clear_usage": {
         "my": (
             "🧹 /clear history • /clear favorites • /clear follows • /clear all "

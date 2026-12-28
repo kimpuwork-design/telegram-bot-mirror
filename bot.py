@@ -1164,6 +1164,65 @@ def payment_lines_text(lang: str, entries: list[dict], own: bool) -> str:
     return "\n".join(lines)
 
 
+def money_text(ks: int, usdt: float) -> str:
+    """A Ks / USDT total as one line, for the revenue summary."""
+    parts: list[str] = []
+    if ks:
+        parts.append(f"{ks:,} Ks")
+    if usdt:
+        text = f"{usdt:.2f}".rstrip("0").rstrip(".")
+        parts.append(f"{text} USDT")
+    return " + ".join(parts) if parts else "0 Ks"
+
+
+def substats_text(lang: str, payments: PaymentLog) -> str:
+    """The owner's revenue summary: totals, this month, by plan and method."""
+    stats = payments.summary()
+    total = stats["total"]
+    if not total["count"]:
+        return i18n.t(lang, "substats_empty")
+    lines = [
+        i18n.t(lang, "substats_header"),
+        "",
+        i18n.t(
+            lang,
+            "substats_total_line",
+            count=total["count"],
+            money=money_text(total["Ks"], total["USDT"]),
+        ),
+        i18n.t(
+            lang,
+            "substats_today_line",
+            count=stats["today"]["count"],
+            money=money_text(stats["today"]["Ks"], stats["today"]["USDT"]),
+        ),
+        i18n.t(
+            lang,
+            "substats_month_line",
+            count=stats["month"]["count"],
+            money=money_text(stats["month"]["Ks"], stats["month"]["USDT"]),
+        ),
+    ]
+    for header_key, rows in (
+        ("substats_plan_header", stats["by_plan"]),
+        ("substats_method_header", stats["by_method"]),
+    ):
+        if not rows:
+            continue
+        lines += ["", i18n.t(lang, header_key)]
+        for row in rows:
+            lines.append(
+                i18n.t(
+                    lang,
+                    "substats_line",
+                    name=row["name"],
+                    count=row["count"],
+                    money=money_text(row["Ks"], row["USDT"]),
+                )
+            )
+    return "\n".join(lines)
+
+
 def setpremium_text(lang: str) -> str:
     """What the owner sees for /setpremium with no arguments."""
     lines = [i18n.t(lang, "setpremium_header"), ""]
@@ -1401,12 +1460,21 @@ async def on_premium_decide(callback: CallbackQuery, bot: Bot) -> None:
     if action == "ok":
         until = _subs.activate(int(request["user_id"]), plan.key)
         if _payments is not None:
-            method = PAYMENT_METHODS.get(request.get("method", ""))
+            method_key = str(request.get("method", ""))
+            method = PAYMENT_METHODS.get(method_key)
+            if method_key == "binance":
+                amount: int | float = float(plan.price_usdt)
+                currency = "USDT"
+            else:
+                amount = plan.price_ks
+                currency = "Ks"
             _payments.record(
                 int(request["user_id"]),
                 plan.name,
                 plan.days,
-                method["label"] if method else str(request.get("method", "")),
+                method["label"] if method else method_key,
+                amount,
+                currency,
             )
         with contextlib.suppress(TelegramAPIError):
             await bot.send_message(
@@ -4076,6 +4144,14 @@ async def on_message(message: Message, bot: Bot) -> None:
                 urls=urls,
             )
         )
+        return
+
+    if command == "/substats":
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id or _payments is None:
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        await message.reply(substats_text(lang, _payments))
         return
 
     if command in ("/subhistory", "/mypayments"):

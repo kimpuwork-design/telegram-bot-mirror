@@ -365,13 +365,23 @@ class PaymentLog:
         except OSError:
             pass
 
-    def record(self, user_id: int, plan: str, days: int, method: str) -> None:
-        """Add one approved payment with the time it was approved."""
+    def record(
+        self,
+        user_id: int,
+        plan: str,
+        days: int,
+        method: str,
+        amount: int | float,
+        currency: str,
+    ) -> None:
+        """Add one approved payment with its amount and the time it was approved."""
         entry = {
             "user_id": user_id,
             "plan": plan,
             "days": days,
             "method": method,
+            "amount": amount,
+            "currency": currency,
             "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
         with self._lock:
@@ -388,3 +398,59 @@ class PaymentLog:
             items = [item for item in items if item.get("user_id") == user_id]
         items.reverse()
         return items[:limit]
+
+    def summary(self) -> dict:
+        """Counts and money totals of every approved payment.
+
+        Totals are split by plan and by payment method, with today's and this
+        month's totals by the UTC time the log records.
+        """
+        now = datetime.now(timezone.utc)
+        today = now.date().isoformat()
+        month = today[:7]
+
+        def blank() -> dict:
+            return {"count": 0, "Ks": 0, "USDT": 0.0}
+
+        def add(bucket: dict, entry: dict) -> None:
+            bucket["count"] += 1
+            amount = entry.get("amount")
+            currency = entry.get("currency")
+            if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+                return
+            if currency == "Ks":
+                bucket["Ks"] += int(amount)
+            elif currency == "USDT":
+                bucket["USDT"] = round(bucket["USDT"] + float(amount), 2)
+
+        total = blank()
+        today_bucket = blank()
+        month_bucket = blank()
+        by_plan: dict[str, dict] = {}
+        by_method: dict[str, dict] = {}
+        with self._lock:
+            items = [dict(item) for item in self._data]
+        for entry in items:
+            add(total, entry)
+            at = str(entry.get("at", ""))
+            if at[:10] == today:
+                add(today_bucket, entry)
+            if at[:7] == month:
+                add(month_bucket, entry)
+            plan_name = str(entry.get("plan", ""))
+            if plan_name:
+                if plan_name not in by_plan:
+                    by_plan[plan_name] = {"name": plan_name, **blank()}
+                add(by_plan[plan_name], entry)
+            method_name = str(entry.get("method", ""))
+            if method_name:
+                if method_name not in by_method:
+                    by_method[method_name] = {"name": method_name, **blank()}
+                add(by_method[method_name], entry)
+        return {
+            "total": total,
+            "today": today_bucket,
+            "month": month_bucket,
+            "by_plan": list(by_plan.values()),
+            "by_method": list(by_method.values()),
+        }
