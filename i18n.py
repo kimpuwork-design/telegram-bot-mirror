@@ -146,6 +146,14 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "🎧 M4A",
         "en": "🎧 M4A",
     },
+    "button_audio_flac": {
+        "my": "🎼 FLAC",
+        "en": "🎼 FLAC",
+    },
+    "flac_used": {
+        "my": "🎼 FLAC (lossless) — အသံ မပျက်ဘဲ သိမ်းထားပါတယ်",
+        "en": "🎼 FLAC (lossless)",
+    },
     "button_subs": {
         "my": "📝 {lang} စာတန်းထိုး",
         "en": "📝 {lang} subtitles",

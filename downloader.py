@@ -1299,20 +1299,39 @@ class Downloader:
             return DownloadResult(
                 await self._fetch_direct(url, workdir, progress, stop)
             )
-        return await asyncio.to_thread(
-            self._fetch_with_network_fallback,
-            url,
-            mode,
-            workdir,
-            progress,
-            quality,
-            subtitle_lang,
-            bitrate,
-            stop,
-            clip,
-            oversize,
-            audio_format,
-        )
+        try:
+            return await asyncio.to_thread(
+                self._fetch_with_network_fallback,
+                url,
+                mode,
+                workdir,
+                progress,
+                quality,
+                subtitle_lang,
+                bitrate,
+                stop,
+                clip,
+                oversize,
+                audio_format,
+            )
+        except Unsupported:
+            if audio_format != "flac":
+                raise
+            log.info("FLAC not available for %s; falling back to M4A", url)
+            return await asyncio.to_thread(
+                self._fetch_with_network_fallback,
+                url,
+                mode,
+                workdir,
+                progress,
+                quality,
+                subtitle_lang,
+                bitrate,
+                stop,
+                clip,
+                oversize,
+                "m4a",
+            )
 
     def _fetch_with_network_fallback(
         self,
@@ -1594,7 +1613,17 @@ class Downloader:
                 # artist; the thumbnail is fetched here for the cover art step.
                 # M4A is encoded by convert_m4a after the download.
                 opts.update(format=tier, writethumbnail=True)
-                if audio_format != "m4a":
+                if audio_format == "flac":
+                    opts.update(
+                        postprocessors=[
+                            {
+                                "key": "FFmpegExtractAudio",
+                                "preferredcodec": "flac",
+                            },
+                            {"key": "FFmpegMetadata"},
+                        ],
+                    )
+                elif audio_format != "m4a":
                     opts.update(
                         postprocessors=[
                             {
@@ -1640,7 +1669,23 @@ class Downloader:
                 raise Stopped("stopped by user")
 
             if mode == "audio":
-                if audio_format == "m4a":
+                if audio_format == "flac":
+                    flac_files = [
+                        item
+                        for item in sorted(workdir.glob("*.flac"))
+                        if item.stat().st_size > 0
+                    ]
+                    if not flac_files:
+                        last_error = Unsupported(
+                            "The audio could not be converted to FLAC."
+                        )
+                        log.info("flac conversion produced nothing for %s", url)
+                        continue
+                    for leftover in list(workdir.iterdir()):
+                        if leftover.is_file() and leftover not in flac_files:
+                            with contextlib.suppress(OSError):
+                                leftover.unlink(missing_ok=True)
+                elif audio_format == "m4a":
                     source = self._audio_file(workdir)
                     if source is None:
                         last_error = Unsupported("Nothing was downloaded.")

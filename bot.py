@@ -446,6 +446,11 @@ def keyboard(
                     f"dl:m4a:best:none:{url_key}",
                     "success",
                 ),
+                button(
+                    i18n.t(lang, "button_audio_flac"),
+                    f"dl:flac:best:none:{url_key}",
+                    "success",
+                ),
             ]
         )
     rows.append(
@@ -4155,7 +4160,7 @@ async def on_choice(callback: CallbackQuery, bot: Bot) -> None:
     if mode == "auto":
         mode = "video"
         quality = user_quality(callback.from_user.id)
-    if mode not in ("video", "audio", "m4a") or quality not in (
+    if mode not in ("video", "audio", "m4a", "flac") or quality not in (
         "best",
         "1080",
         "720",
@@ -4203,6 +4208,27 @@ async def on_choice(callback: CallbackQuery, bot: Bot) -> None:
         else:
             with contextlib.suppress(TelegramAPIError):
                 await status.edit_caption(caption=prompt, reply_markup=markup)
+        return
+
+    if mode == "flac":
+        await callback.answer(i18n.t(lang, "started"))
+        title = choice_title(status)
+        status_id = await start_progress(bot, status, progress_text(Progress(), lang))
+        asyncio.create_task(
+            _download_flow(
+                bot=bot,
+                chat_id=status.chat.id,
+                status_id=status_id,
+                user_id=callback.from_user.id,
+                lang=lang,
+                url=url,
+                mode="audio",
+                quality="best",
+                subtitle=None,
+                title=title or filename_from_url(url),
+                audio_format="flac",
+            )
+        )
         return
 
     if subtitle is not None:
@@ -4960,12 +4986,14 @@ async def _send_one(
 
     suffix = path.suffix.lower()
     caption = f"<b>{html.escape(title[:120])}</b>"
+    if info is not None and mode == "audio":
+        info["audio_format_used"] = suffix.lstrip(".")
     file = FSInputFile(path, filename=path.name)
     timeout = upload_timeout(size)
     forward_key = new_forward_token()
     fav_markup = favourite_keyboard(url, title, lang, forward_key=forward_key)
 
-    if suffix in AUDIO_EXT:
+    if suffix in AUDIO_EXT and suffix != ".flac":
         sent = await bot.send_audio(
             chat_id,
             file,
@@ -5581,7 +5609,11 @@ async def _download_flow(
         else:
             final_text = i18n.t(lang, "done", size=human_bytes(size))
         if mode == "audio":
-            used_key = "m4a_used" if audio_format == "m4a" else "bitrate_used"
+            used_format = info.get("audio_format_used") or audio_format
+            used_key = {
+                "m4a": "m4a_used",
+                "flac": "flac_used",
+            }.get(used_format, "bitrate_used")
             final_text += "\n" + i18n.t(lang, used_key, bitrate=bitrate)
         if subtitle:
             subs_key = {
