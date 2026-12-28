@@ -46,8 +46,10 @@ from stats import StatsStore, memory_free
 from downloader import (
     AUDIO_EXT,
     PLAYLIST_PREVIEW,
+    SEARCH_RESULTS,
     SUBTITLE_LANGS,
     Downloader,
+    PlaylistEntry,
     Progress,
     Stopped,
     TooLarge,
@@ -101,6 +103,7 @@ DEFAULT_COOKIES_FILE = "cookies.txt"
 
 router = Router()
 _pending: dict[str, str] = {}
+_searches: dict[str, list[PlaylistEntry]] = {}
 _thumbnails: dict[str, str] = {}
 _playlists: dict[str, list[tuple[str, str]]] = {}
 _playlist_totals: dict[str, int] = {}
@@ -2173,6 +2176,238 @@ async def on_tgchat_media(callback: CallbackQuery, bot: Bot) -> None:
     )
 
 
+def remember_search(entries: list[PlaylistEntry]) -> str:
+    key = secrets.token_hex(6)
+    _searches[key] = entries
+    while len(_searches) > 200:
+        _searches.pop(next(iter(_searches)), None)
+    return key
+
+
+def search_keyboard(token: str, entries: list[PlaylistEntry]) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for index, entry in enumerate(entries, 1):
+        label = f"⬇️ {index}. {entry.title[:30]}"
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=label, callback_data=f"sr:{token}:{index - 1}"
+                )
+            ]
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def show_link_choice(
+    bot: Bot,
+    status: Message,
+    user_id: int,
+    lang: str,
+    url: str,
+) -> None:
+    """Probe one link and show its playlist list or its format choices."""
+    assert _downloader is not None
+    try:
+        info = await _downloader.probe(url)
+    except Unsupported as exc:
+        if _gallery is not None and _gallery.available:
+            try:
+                await asyncio.to_thread(_gallery.probe, url)
+            except gallery.GalleryError as gallery_exc:
+                log.info("gallery-dl probe failed for %s: %s", url, gallery_exc)
+            except Exception:
+                log.exception("gallery-dl probe error for %s", url)
+            else:
+                log.info("using gallery-dl for %s", url)
+                asyncio.create_task(
+                    _gallery_flow(
+                        bot=bot,
+                        chat_id=status.chat.id,
+                        status_id=status.message_id,
+                        user_id=user_id,
+                        lang=lang,
+                        url=url,
+                    )
+                )
+                return
+        log.info("probe failed for %s: %s", url, exc)
+        if _stats is not None:
+            _stats.add_failed_link()
+        remember_failed(user_id, url)
+        await status.edit_text(probe_error_text(lang, exc))
+        return
+    except Exception:
+        log.exception("probe error for %s", url)
+        if _stats is not None:
+            _stats.add_failed_link()
+        remember_failed(user_id, url)
+        await status.edit_text(i18n.t(lang, "probe_error"))
+        return
+
+    if info.is_playlist:
+        total = info.playlist_total or len(info.entries)
+        all_items = [(entry.title, entry.url) for entry in info.entries]
+        shown = info.entries[:PLAYLIST_PREVIEW]
+        header = i18n.t(lang, "playlist_count", total=total)
+        if total > len(all_items):
+            header += i18n.t(lang, "playlist_partial", shown=len(all_items))
+        lines = [f"<b>{html.escape(info.title)}</b>", header, ""]
+        for index, entry in enumerate(shown, 1):
+            duration = ""
+            if entry.duration:
+                minutes, seconds = divmod(int(entry.duration), 60)
+                duration = f" ({minutes}:{seconds:02d})"
+            lines.append(f"{index}. {html.escape(entry.title[:70])}{duration}")
+        lines += ["", i18n.t(lang, "playlist_pick")]
+        await status.edit_text(
+            "\n".join(lines),
+            reply_markup=playlist_keyboard(
+                remember_playlist(all_items, total), all_items, lang
+            ),
+            disable_web_page_preview=True,
+        )
+        return
+
+    if info.duration and info.duration > MAX_VIDEO_SECONDS:
+        await status.edit_text(i18n.t(lang, "too_long"))
+        return
+
+    lines = [f"<b>{html.escape(info.title)}</b>"]
+    meta = []
+    if info.uploader:
+        meta.append(html.escape(info.uploader[:60]))
+    if info.duration:
+        minutes, seconds = divmod(int(info.duration), 60)
+        meta.append(f"{minutes}:{seconds:02d}")
+    if info.approx_bytes:
+        meta.append("~" + human_bytes(info.approx_bytes))
+    if meta:
+        lines.append(" • ".join(meta))
+    lines += [
+        "",
+        i18n.t(lang, "limit_line", limit=human_bytes(_upload_limit)),
+        i18n.t(lang, "ask_format"),
+    ]
+
+    direct = info.is_direct_file
+    name = (info.title if direct else filename_from_url(url)).lower()
+    direct_audio = direct and name.endswith(tuple(AUDIO_EXT))
+
+    markup = keyboard(
+        remember(info.webpage_url or url, info.thumbnail),
+        lang=lang,
+        video=not direct or not direct_audio,
+        audio=not direct or direct_audio,
+        qualities=not direct,
+        subs=info.subtitle_langs,
+    )
+    caption = "\n".join(lines)
+
+    thumbnail = info.thumbnail or ""
+    if thumbnail.startswith("http") and len(caption) <= 1024:
+        try:
+            await bot.send_photo(
+                status.chat.id,
+                photo=thumbnail,
+                caption=caption,
+                reply_markup=markup,
+            )
+        except TelegramAPIError:
+            log.info("thumbnail rejected for %s, falling back to text", url)
+        else:
+            with contextlib.suppress(TelegramAPIError):
+                await status.delete()
+            return
+
+    await status.edit_text(
+        caption,
+        reply_markup=markup,
+        disable_web_page_preview=True,
+    )
+
+
+async def run_search(bot: Bot, message: Message, lang: str, text: str) -> None:
+    """Search YouTube for the words after /search and list the top results."""
+    assert _downloader is not None
+    if _maintenance:
+        await message.reply(i18n.t(lang, "maintenance_text"))
+        return
+    if (
+        _bans is not None
+        and message.from_user is not None
+        and _bans.is_banned(message.from_user.id)
+    ):
+        await message.reply(i18n.t(lang, "banned_text"))
+        return
+    pieces = text.split(None, 1)
+    query = pieces[1].strip() if len(pieces) > 1 else ""
+    if not query:
+        await message.reply(i18n.t(lang, "search_usage"))
+        return
+    status = await message.reply(i18n.t(lang, "search_searching"))
+    try:
+        entries = await _downloader.search(query, SEARCH_RESULTS)
+    except Unsupported as exc:
+        log.info("search failed for %s: %s", query, exc)
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "search_error"))
+        return
+    except Exception:
+        log.exception("search error for %s", query)
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "search_error"))
+        return
+    if not entries:
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "search_empty"))
+        return
+    lines = [i18n.t(lang, "search_header", query=html.escape(query[:80])), ""]
+    for index, entry in enumerate(entries, 1):
+        duration = ""
+        if entry.duration:
+            minutes, seconds = divmod(int(entry.duration), 60)
+            duration = f" ({minutes}:{seconds:02d})"
+        lines.append(f"{index}. {html.escape(entry.title[:70])}{duration}")
+    lines += ["", i18n.t(lang, "search_pick")]
+    with contextlib.suppress(TelegramAPIError):
+        await status.edit_text(
+            "\n".join(lines),
+            reply_markup=search_keyboard(remember_search(entries), entries),
+            disable_web_page_preview=True,
+        )
+
+
+@router.callback_query(F.data.startswith("sr:"))
+async def on_search_pick(callback: CallbackQuery, bot: Bot) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    parts = callback.data.split(":")
+    entries = _searches.get(parts[1]) if len(parts) == 3 else None
+    try:
+        index = int(parts[2]) if len(parts) == 3 else -1
+    except ValueError:
+        index = -1
+    if not entries or not 0 <= index < len(entries):
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+    entry = entries[index]
+    await callback.answer()
+    blocked = quota_exhausted(callback.from_user.id, lang)
+    if blocked:
+        with contextlib.suppress(TelegramAPIError):
+            await callback.message.edit_text(blocked)
+        return
+    with contextlib.suppress(TelegramAPIError):
+        await callback.message.edit_text(i18n.t(lang, "status_checking"))
+    await show_link_choice(
+        bot=bot,
+        status=callback.message,
+        user_id=callback.from_user.id,
+        lang=lang,
+        url=entry.url,
+    )
+
+
 @router.message(F.text)
 async def on_message(message: Message, bot: Bot) -> None:
     global _autodelete_minutes, _group_auto, _maintenance
@@ -2222,6 +2457,10 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if command == "/tgchats":
         await show_tgchats(message, user_lang(message.from_user.id))
+        return
+
+    if command == "/search":
+        await run_search(bot, message, user_lang(message.from_user.id), text)
         return
 
     if command == "/history":
@@ -2532,123 +2771,12 @@ async def on_message(message: Message, bot: Bot) -> None:
         )
         return
 
-    url = urls[0]
-    try:
-        info = await _downloader.probe(url)
-    except Unsupported as exc:
-        if _gallery is not None and _gallery.available:
-            try:
-                await asyncio.to_thread(_gallery.probe, url)
-            except gallery.GalleryError as gallery_exc:
-                log.info("gallery-dl probe failed for %s: %s", url, gallery_exc)
-            except Exception:
-                log.exception("gallery-dl probe error for %s", url)
-            else:
-                log.info("using gallery-dl for %s", url)
-                asyncio.create_task(
-                    _gallery_flow(
-                        bot=bot,
-                        chat_id=status.chat.id,
-                        status_id=status.message_id,
-                        user_id=message.from_user.id,
-                        lang=lang,
-                        url=url,
-                    )
-                )
-                return
-        log.info("probe failed for %s: %s", url, exc)
-        if _stats is not None:
-            _stats.add_failed_link()
-        remember_failed(message.from_user.id, url)
-        await status.edit_text(probe_error_text(lang, exc))
-        return
-    except Exception:
-        log.exception("probe error for %s", url)
-        if _stats is not None:
-            _stats.add_failed_link()
-        remember_failed(message.from_user.id, url)
-        await status.edit_text(i18n.t(lang, "probe_error"))
-        return
-
-    if info.is_playlist:
-        total = info.playlist_total or len(info.entries)
-        all_items = [(entry.title, entry.url) for entry in info.entries]
-        shown = info.entries[:PLAYLIST_PREVIEW]
-        header = i18n.t(lang, "playlist_count", total=total)
-        if total > len(all_items):
-            header += i18n.t(lang, "playlist_partial", shown=len(all_items))
-        lines = [f"<b>{html.escape(info.title)}</b>", header, ""]
-        for index, entry in enumerate(shown, 1):
-            duration = ""
-            if entry.duration:
-                minutes, seconds = divmod(int(entry.duration), 60)
-                duration = f" ({minutes}:{seconds:02d})"
-            lines.append(f"{index}. {html.escape(entry.title[:70])}{duration}")
-        lines += ["", i18n.t(lang, "playlist_pick")]
-        await status.edit_text(
-            "\n".join(lines),
-            reply_markup=playlist_keyboard(
-                remember_playlist(all_items, total), all_items, lang
-            ),
-            disable_web_page_preview=True,
-        )
-        return
-
-    if info.duration and info.duration > MAX_VIDEO_SECONDS:
-        await status.edit_text(i18n.t(lang, "too_long"))
-        return
-
-    lines = [f"<b>{html.escape(info.title)}</b>"]
-    meta = []
-    if info.uploader:
-        meta.append(html.escape(info.uploader[:60]))
-    if info.duration:
-        minutes, seconds = divmod(int(info.duration), 60)
-        meta.append(f"{minutes}:{seconds:02d}")
-    if info.approx_bytes:
-        meta.append("~" + human_bytes(info.approx_bytes))
-    if meta:
-        lines.append(" • ".join(meta))
-    lines += [
-        "",
-        i18n.t(lang, "limit_line", limit=human_bytes(_upload_limit)),
-        i18n.t(lang, "ask_format"),
-    ]
-
-    direct = info.is_direct_file
-    name = (info.title if direct else filename_from_url(url)).lower()
-    direct_audio = direct and name.endswith(tuple(AUDIO_EXT))
-
-    markup = keyboard(
-        remember(info.webpage_url or url, info.thumbnail),
+    await show_link_choice(
+        bot=bot,
+        status=status,
+        user_id=message.from_user.id,
         lang=lang,
-        video=not direct or not direct_audio,
-        audio=not direct or direct_audio,
-        qualities=not direct,
-        subs=info.subtitle_langs,
-    )
-    caption = "\n".join(lines)
-
-    thumbnail = info.thumbnail or ""
-    if thumbnail.startswith("http") and len(caption) <= 1024:
-        try:
-            await bot.send_photo(
-                status.chat.id,
-                photo=thumbnail,
-                caption=caption,
-                reply_markup=markup,
-            )
-        except TelegramAPIError:
-            log.info("thumbnail rejected for %s, falling back to text", url)
-        else:
-            with contextlib.suppress(TelegramAPIError):
-                await status.delete()
-            return
-
-    await status.edit_text(
-        caption,
-        reply_markup=markup,
-        disable_web_page_preview=True,
+        url=urls[0],
     )
 
 
@@ -4677,6 +4805,10 @@ async def main() -> None:
                 BotCommand(
                     command="tgchats",
                     description="ချန်နယ်/ဂရုပ် စာရင်းနဲ့ ဗီဒီယိုတွေ",
+                ),
+                BotCommand(
+                    command="search",
+                    description="စကားလုံးနဲ့ ရှာပြီး ဒေါင်းလုဒ်လုပ်ရန်",
                 ),
             ]
         )

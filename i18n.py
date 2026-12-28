@@ -998,6 +998,36 @@ _STRINGS: dict[str, dict[str, str]] = {
             "{marker}{payload}"
         ),
     },
+    "search_usage": {
+        "my": (
+            "🔍 /search နောက်မှာ ရှာချင်တဲ့ စကားလုံးတွေ ရေးပါ။\n"
+            "ဥပမာ — <code>/search မြန်မာ သီချင်း</code>"
+        ),
+        "en": (
+            "🔍 Write what to search after /search.\n"
+            "Example — <code>/search lofi music</code>"
+        ),
+    },
+    "search_searching": {
+        "my": "🔍 <b>ရှာနေတယ်…</b>",
+        "en": "🔍 <b>Searching…</b>",
+    },
+    "search_header": {
+        "my": "🔍 <b>{query}</b> — ရလဒ်များ",
+        "en": "🔍 <b>{query}</b> — results",
+    },
+    "search_pick": {
+        "my": "ဒေါင်းလုဒ်လုပ်ချင်တဲ့ ရလဒ်ကို ရွေးပါ။",
+        "en": "Pick the result you want to download.",
+    },
+    "search_empty": {
+        "my": "🔍 <b>ရလဒ် မတွေ့ပါဘူး</b>\n\nစကားလုံး ပြောင်းပြီး ပြန်ရှာကြည့်ပါ။",
+        "en": "🔍 <b>No results found</b>\n\nTry different words.",
+    },
+    "search_error": {
+        "my": "⚠️ ရှာလို့ မရဖြစ်နေတယ်။ ခဏနေပြီး ပြန်ကြိုးစားပါ။",
+        "en": "⚠️ Could not search right now. Please try again in a moment.",
+    },
 }
 
 

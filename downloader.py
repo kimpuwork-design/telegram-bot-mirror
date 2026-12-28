@@ -131,6 +131,8 @@ SUBTITLE_LANGS = ("my", "en")
 # How many playlist entries are shown per page and how many are kept at most.
 PLAYLIST_PREVIEW = 10
 PLAYLIST_MAX = 100
+# How many results /search shows.
+SEARCH_RESULTS = 5
 
 # Each retry is smaller, so the bot settles for whatever still fits
 # Telegram's upload limit. None means "best available".
@@ -750,6 +752,49 @@ class Downloader:
         except DownloadError as exc:
             log.info("IPv6 retry failed for %s: %s", url, exc)
             raise Unsupported(str(first_error)) from first_error
+
+    async def search(self, query: str, limit: int = SEARCH_RESULTS) -> list[PlaylistEntry]:
+        """The top YouTube results for a search phrase."""
+        try:
+            return await asyncio.to_thread(self._search_sync, query, limit)
+        except DownloadError as exc:
+            if not _is_yt_signin(exc):
+                if "no results" in str(exc).lower():
+                    return []
+                raise Unsupported(str(exc)) from exc
+            log.info("YouTube search asked for a sign-in over IPv4, retrying over IPv6")
+            try:
+                return await asyncio.to_thread(self._search_sync, query, limit, True)
+            except DownloadError as exc2:
+                log.info("IPv6 search retry failed for %s: %s", query, exc2)
+                raise Unsupported(str(exc2)) from exc2
+
+    def _search_sync(
+        self, query: str, limit: int, force_ipv6: bool = False
+    ) -> list[PlaylistEntry]:
+        opts = self._opts(force_ipv6=force_ipv6)
+        opts.update(noplaylist=False, extract_flat="in_playlist")
+        entries: list[PlaylistEntry] = []
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            data = ydl.extract_info(f"ytsearch{limit}:{query}", download=False)
+            for item in (data or {}).get("entries") or []:
+                if not item:
+                    continue
+                link = item.get("webpage_url") or item.get("url") or ""
+                if not link.startswith("http") and item.get("id"):
+                    link = f"https://www.youtube.com/watch?v={item['id']}"
+                if not link.startswith("http"):
+                    continue
+                entries.append(
+                    PlaylistEntry(
+                        title=(item.get("title") or "Untitled")[:200],
+                        url=link,
+                        duration=item.get("duration"),
+                    )
+                )
+                if len(entries) >= limit:
+                    break
+        return entries
 
     def _probe_sync(self, url: str, force_ipv6: bool = False) -> MediaInfo:
         with yt_dlp.YoutubeDL(self._opts(force_ipv6=force_ipv6)) as ydl:
