@@ -1,0 +1,28 @@
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      STATE_DIR: /data
+    volumes:
+      - botdata:/data
+
+  # Oracle Cloud Always Free VM က 7 ရက် အတွင်း CPU/memory/network 20% အောက်
+  # ဆိုရင် instance ကို ပြန်သိမ်းတတ်လို့ တစ် core ရဲ့ ~60% ကို အမြဲ သုံးထားတဲ့ loop
+  keepalive:
+    image: python:3.12-slim
+    restart: unless-stopped
+    command:
+      - python
+      - -c
+      - |
+        import time
+        while True:
+            end = time.time() + 0.6
+            while time.time() < end:
+                pass
+            time.sleep(0.4)
+
+volumes:
+  botdata:

@@ -14,8 +14,14 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg aria2 ca-certificates fonts-noto-core curl unzip \
  && rm -rf /var/lib/apt/lists/*
 
-RUN curl -fsSL -o /tmp/deno.zip \
-      https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip \
+RUN ARCH="$(dpkg --print-architecture)" \
+ && case "$ARCH" in \
+      amd64) DENO_ARCH=x86_64 ;; \
+      arm64) DENO_ARCH=aarch64 ;; \
+      *) echo "unsupported architecture: $ARCH" >&2; exit 1 ;; \
+    esac \
+ && curl -fsSL -o /tmp/deno.zip \
+      "https://github.com/denoland/deno/releases/latest/download/deno-${DENO_ARCH}-unknown-linux-gnu.zip" \
  && unzip /tmp/deno.zip -d /usr/local/bin \
  && chmod +x /usr/local/bin/deno \
  && rm /tmp/deno.zip \

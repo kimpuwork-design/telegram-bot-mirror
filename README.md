@@ -39,6 +39,7 @@ Reddit, Tumblr, Pixiv, DeviantArt, Flickr, Imgur, SoundCloud စတဲ့ ဆိ
    | `MAX_CONCURRENT` | `0` (အားလုံး တစ်ပြိုင်နက် ဒေါင်းလုဒ်လုပ်နိုင်မယ် — ကန့်သတ်ချင်ရင် အရေအတွက် ထည့်ပါ) |
    | `DAILY_MAX_DOWNLOADS` | `10` (တစ်ဦးချင်း တစ်နေ့ အများဆုံး ဒေါင်းလုဒ် အရေအတွက် — ဆိုဒ် ကန့်သတ်ချက် မရှိပါ) |
    | `QUOTA_FILE` | `quota.json` (ကန့်သတ်ချက် မှတ်တမ်း ဖိုင်) |
+   | `STATE_DIR` | မှတ်တမ်းဖိုင်တွေ သိမ်းမယ့် folder (Docker volume ချိတ်ရင် `/data`) — မထည့်ရင် ကုဒ်ဘေးမှာပဲ |
    | `OWNER_ID` | သင့် Telegram user ID (`/keimah` admin panel ကို ဒီသူပဲ သုံးနိုင်မယ်) |
 
 5. Deploy ပြီးရင် Railway ရဲ့ **Logs** မှာ `starting as @your_bot` လို့ ပေါ်ရင် အဆင်ပြေပါပြီ။
@@ -55,6 +56,59 @@ cp .env.example .env      # BOT_TOKEN ကို ထည့်ပါ
 export $(grep -v '^#' .env | xargs)
 python bot.py
 ```
+
+Docker ရှိရင် ပိုလွယ်တယ် —
+
+```bash
+cp .env.example .env      # BOT_TOKEN, OWNER_ID ထည့်ပါ
+docker compose up -d --build
+```
+
+မှတ်တမ်းဖိုင်တွေ (`quota.json`, `stats.json`, `bans.json`, `tg_sessions.json`,
+`cookies.txt`) က `botdata` volume ထဲမှာ (`STATE_DIR=/data`) သိမ်းတယ်၊ container
+restart/redeploy လုပ်ရင်လည်း မပျက်ဘူး။
+
+## Oracle Cloud Always Free ပေါ် တင်နည်း (အခမဲ့ အမြဲ)
+
+Oracle က ARM 2 core / 12 GB RAM / 200 GB disk / 10 TB egress ကို အခမဲ့အမြဲ ပေးတယ်။
+User များများ တစ်ပြိုင်နက် ဒေါင်းလုဒ်ဆွဲဖို့ အကောင်းဆုံးပါ။
+
+1. [signup.oraclecloud.com](https://signup.oraclecloud.com) မှာ Visa/Master (prepaid/virtual
+   မဟုတ်) နဲ့ အကောင့်ဖွင့်ပါ။ **Home region** ကို Singapore ရွေးပါ။
+2. Console → **Compute → Instances → Create instance**
+   - Image: **Ubuntu 24.04**
+   - Shape: **VM.Standard.A1.Flex** — 2 OCPU, 12 GB RAM
+   - Boot volume: 50 GB → SSH key ထည့် → **Create**
+   - ARM capacity မရရင် ("Out of host capacity") နောက်မှ ထပ်စမ်းပါ။
+3. Instance ထဲမှာ (Cloud Shell / SSH နဲ့) —
+
+   ```bash
+   sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
+   sudo mkswap /swapfile && sudo swapon /swapfile
+   echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+   sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 git
+   sudo usermod -aG docker $USER
+   git clone https://github.com/kimpuwork-design/telegram-bot-mirror.git bot
+   cd bot && cp .env.example .env     # BOT_TOKEN, OWNER_ID ထည့်ပါ
+   docker compose up -d --build
+   ```
+
+4. Logs စစ်ရန် — `docker compose logs -f bot` (`Start polling` ပေါ်ရမယ်)။
+   `docker-compose.yml` ထဲက `keepalive` service က Oracle ရဲ့ 7 ရက်အတွင်း idle
+   ပြန်သိမ်းတာကို မခံရအောင် CPU ကို အနည်းငယ် သုံးထားတယ်။
+5. Bot token တစ်ခုတည်းကို poller နှစ်ခု တစ်ချိန်တည်း မမောင်းရ — ရွှေ့ပြီးရင်
+   Railway service ကို ရပ်ပါ။
+
+## ClawCloud Run ပေါ် တင်နည်း (ကတ်မလိုပဲ တစ်လ $5 credit အခမဲ့)
+
+1. [run.claw.cloud](https://run.claw.cloud) → **Get Started For Free** → GitHub နဲ့ ဝင်ပါ
+   (account က ၁၈၀ ရက်ကျော်ရင် တစ်လ $5 credit အမြဲ ရမယ်)။
+2. **App Launchpad** → public GitHub repo `kimpuwork-design/telegram-bot-mirror`
+   (Dockerfile) ကို ရွေး → region **Singapore** → **0.5 vCPU / 1 GB** →
+   env: `BOT_TOKEN`, `OWNER_ID`, `STATE_DIR=/data`, `MAX_CONCURRENT=0` →
+   volume 1 GB ကို `/data` မှာ mount → Deploy။
+3. Logs မှာ `Start polling` ပေါ်ရင် အဆင်ပြေပြီ။ RAM 1 GB ပဲ ရလို့ လူများကြီး
+   တစ်ပြိုင်နက် ဆွဲရင် Oracle လောက် မခံနိုင်ပါ။
 
 ## ၂ GB အထိ ဖိုင်ကြီးတွေ လိုရင်
 

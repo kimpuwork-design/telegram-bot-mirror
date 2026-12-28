@@ -6565,22 +6565,27 @@ async def main() -> None:
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
     cfg = config.load()
+    state_dir = Path(cfg.state_dir)
+    with contextlib.suppress(OSError):
+        state_dir.mkdir(parents=True, exist_ok=True)
     _slots = DownloadSlots(cfg.max_concurrent)
     _downloader = Downloader(cfg)
     _quota = DailyQuota(Path(cfg.quota_file), cfg.daily_max_downloads)
     _notes = ChatNotes()
-    _bans = BanStore()
-    _quota_overrides = QuotaOverrides()
-    _stats = StatsStore()
+    _bans = BanStore(state_dir / "bans.json")
+    _quota_overrides = QuotaOverrides(state_dir / "quota_overrides.json")
+    _stats = StatsStore(state_dir / "stats.json")
     _owner_id = cfg.owner_id
     _upload_limit = cfg.max_upload_bytes
     _media_download_limit = (
         LOCAL_MEDIA_DOWNLOAD_LIMIT if cfg.api_base_url else CLOUD_MEDIA_DOWNLOAD_LIMIT
     )
-    _cookies_path = Path(cfg.cookies_file or DEFAULT_COOKIES_FILE)
+    _cookies_path = (
+        Path(cfg.cookies_file) if cfg.cookies_file else state_dir / DEFAULT_COOKIES_FILE
+    )
     if _cookies_path.exists():
         _downloader.set_cookies_file(str(_cookies_path))
-    _accounts = telegram_user.SessionStore()
+    _accounts = telegram_user.SessionStore(state_dir / "tg_sessions.json")
     _gallery = gallery.Gallery(str(_cookies_path) if _cookies_path.exists() else None)
     _tg_api_id = cfg.tg_api_id
     _tg_api_hash = cfg.tg_api_hash
@@ -6618,13 +6623,14 @@ async def main() -> None:
     )
     log.info(
         "starting as @%s via %s, upload limit %s, %s download limit, "
-        "daily limit %d files per user, concurrency %s",
+        "daily limit %d files per user, concurrency %s, state in %s",
         me.username,
         cfg.api_base_url or "api.telegram.org",
         human_bytes(cfg.max_upload_bytes),
         human_bytes(_media_download_limit),
         cfg.daily_max_downloads,
         "unlimited" if cfg.max_concurrent == 0 else cfg.max_concurrent,
+        cfg.state_dir,
     )
 
     with contextlib.suppress(TelegramAPIError):
