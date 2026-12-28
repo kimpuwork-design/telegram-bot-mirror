@@ -1098,6 +1098,24 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "🔔 <b>{title}</b> — ဗီဒီယိုအသစ် {count} ခု",
         "en": "🔔 <b>{title}</b> — {count} new video(s)",
     },
+    "usage_text": {
+        "my": (
+            "📊 <b>ယနေ့ ဒေါင်းလုဒ် အသုံးပြုမှု</b>\n\n"
+            "• ဒေါင်းလုဒ် — {count} / {max_count} ခု (ကျန် {remaining_count} ခု)\n"
+            "• ဆိုဒ် — {used_mb} MB / {max_mb} MB (ကျန် {remaining_mb} MB)\n\n"
+            "အချက်အလက်တွေက နေ့စဉ် UTC သန်းခေါင်ယံမှာ ပြန်စပါတယ်။"
+        ),
+        "en": (
+            "📊 <b>Today's download usage</b>\n\n"
+            "• Downloads — {count} / {max_count} (left {remaining_count})\n"
+            "• Size — {used_mb} MB / {max_mb} MB (left {remaining_mb} MB)\n\n"
+            "Counters reset at midnight UTC."
+        ),
+    },
+    "usage_limit_reached": {
+        "my": "⏳ ဒီနေ့ ကန့်သတ်ချက် ပြည့်သွားပါပြီ — မနက်ဖြန် ပြန်သုံးနိုင်ပါတယ်။",
+        "en": "⏳ Today's limit is reached — you can download again tomorrow.",
+    },
 }
 
 

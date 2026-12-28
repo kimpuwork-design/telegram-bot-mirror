@@ -778,24 +778,50 @@ def quota_text(usage: Usage, lang: str) -> str:
     )
 
 
-def quota_exhausted(user_id: int, lang: str) -> str | None:
-    """Returns the message to show when this user is out of quota today."""
+def usage_with_limits(user_id: int) -> tuple[Usage, int, int]:
+    """Today's usage and the user's effective download count and byte limits."""
     assert _quota is not None
     usage = _quota.usage(user_id)
+    max_count, max_bytes = _quota.max_downloads, _quota.max_bytes
     override = (
         _quota_overrides.get(user_id) if _quota_overrides is not None else None
     )
     if override is not None:
         max_count, max_bytes = override
-        usage = Usage(
-            count=usage.count,
-            bytes_used=usage.bytes_used,
-            remaining_count=max(0, max_count - usage.count),
-            remaining_bytes=max(0, max_bytes - usage.bytes_used),
-        )
+    usage = Usage(
+        count=usage.count,
+        bytes_used=usage.bytes_used,
+        remaining_count=max(0, max_count - usage.count),
+        remaining_bytes=max(0, max_bytes - usage.bytes_used),
+    )
+    return usage, max_count, max_bytes
+
+
+def quota_exhausted(user_id: int, lang: str) -> str | None:
+    """Returns the message to show when this user is out of quota today."""
+    usage, _max_count, _max_bytes = usage_with_limits(user_id)
     if usage.allowed:
         return None
     return quota_text(usage, lang)
+
+
+async def show_usage(message: Message, lang: str) -> None:
+    """How much of today's download allowance this user has used."""
+    user_id = message.from_user.id if message.from_user else message.chat.id
+    usage, max_count, max_bytes = usage_with_limits(user_id)
+    text = i18n.t(
+        lang,
+        "usage_text",
+        count=usage.count,
+        max_count=max_count,
+        remaining_count=usage.remaining_count,
+        used_mb=f"{usage.bytes_used / (1024 * 1024):.1f}",
+        max_mb=f"{max_bytes / (1024 * 1024):.0f}",
+        remaining_mb=f"{usage.remaining_bytes / (1024 * 1024):.1f}",
+    )
+    if not usage.allowed:
+        text += "\n\n" + i18n.t(lang, "usage_limit_reached")
+    await message.reply(text, disable_web_page_preview=True)
 
 
 def remember_favourite(url: str, title: str) -> str:
@@ -2670,6 +2696,10 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if command == "/history":
         await show_history(message, user_lang(message.from_user.id))
+        return
+
+    if command == "/usage":
+        await show_usage(message, user_lang(message.from_user.id))
         return
 
     if command == "/favorites":
@@ -5018,6 +5048,10 @@ async def main() -> None:
                 BotCommand(
                     command="follow",
                     description="ချန်နယ်အသစ်တွေကို အလိုအလျောက် စောင့်ကြည့်ရန်",
+                ),
+                BotCommand(
+                    command="usage",
+                    description="ယနေ့ ဒေါင်းလုဒ် အသုံးပြုမှု ကြည့်ရန်",
                 ),
             ]
         )
