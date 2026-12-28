@@ -68,7 +68,7 @@ from premium import (
     TrialClaims,
     usdt_text,
 )
-from stats import StatsStore, memory_free
+from stats import PlatformStats, StatsStore, memory_free
 from downloader import (
     AUDIO_EXT,
     FOLLOW_ENTRIES,
@@ -165,6 +165,7 @@ _premium_requests: dict[str, dict] = {}
 _fav_tokens: dict[str, tuple[str, str]] = {}
 _failed_links: dict[int, list[str]] = {}
 _stats: StatsStore | None = None
+_platform_stats: PlatformStats | None = None
 _owner_id: int | None = None
 _upload_limit = 49 * 1024 * 1024
 _media_download_limit = CLOUD_MEDIA_DOWNLOAD_LIMIT
@@ -1205,6 +1206,30 @@ def urls_blocked_message(user_id: int, lang: str, urls: list[str]) -> str | None
         if blocked:
             return blocked
     return None
+
+
+def count_platform_download(platform_key: str) -> None:
+    """Add one successful download to its platform's counter."""
+    if _platform_stats is not None:
+        _platform_stats.add(platform_key)
+
+
+def platformstats_text(lang: str) -> str:
+    rows = _platform_stats.items() if _platform_stats is not None else []
+    if not rows:
+        return i18n.t(lang, "platformstats_empty")
+    lines = [i18n.t(lang, "platformstats_header"), ""]
+    for index, (key, count) in enumerate(rows, 1):
+        lines.append(
+            i18n.t(
+                lang,
+                "platformstats_line",
+                index=index,
+                name=PLATFORMS.get(key, key),
+                count=count,
+            )
+        )
+    return "\n".join(lines)
 
 
 def premium_status_line(user_id: int, lang: str) -> str:
@@ -2958,6 +2983,7 @@ async def _session_flow(
                     _quota.add(user_id, post.size)
                 if _stats is not None:
                     _stats.add_download()
+                count_platform_download("telegram")
                 record_download(user_id, url, post.title)
                 total_bytes += post.size
                 sent_files += 1
@@ -3110,6 +3136,7 @@ async def _copy_posts_task(
         schedule_auto_delete(bot, chat_id, copied.message_id, lang)
         if _stats is not None:
             _stats.add_download()
+        count_platform_download(url_platform(url))
         record_download(user_id, url, url)
     if sent:
         with contextlib.suppress(TelegramAPIError):
@@ -3406,6 +3433,7 @@ async def _gallery_flow(
                     _quota.add(user_id, size)
                 if _stats is not None:
                     _stats.add_download()
+                count_platform_download(url_platform(url))
                 total_bytes += size
                 sent_files += 1
                 with contextlib.suppress(OSError):
@@ -4460,6 +4488,18 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if command == "/history":
         await show_history(message, user_lang(message.from_user.id))
+        return
+
+    if command == "/platformstats":
+        lang = user_lang(message.from_user.id)
+        if (
+            _owner_id is None
+            or message.from_user.id != _owner_id
+            or _platform_stats is None
+        ):
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        await message.reply(platformstats_text(lang))
         return
 
     if command == "/platforms":
@@ -5769,6 +5809,7 @@ async def on_thumbnail(callback: CallbackQuery, bot: Bot) -> None:
         _quota.add(callback.from_user.id, len(data))
     if _stats is not None:
         _stats.add_download()
+    count_platform_download(url_platform(url))
 
 
 @router.callback_query(F.data.startswith("tr:"))
@@ -6982,6 +7023,7 @@ async def _download_flow(
             _quota.add(user_id, size)
         if _stats is not None:
             _stats.add_download()
+        count_platform_download(url_platform(url))
         record_download(user_id, url, title)
 
         if compress and info.get("original_size"):
@@ -7139,6 +7181,7 @@ async def _playlist_flow(
                     _quota.add(user_id, size)
                 if _stats is not None:
                     _stats.add_download()
+                count_platform_download(url_platform(url))
                 record_download(user_id, url, title)
                 done += 1
             except Stopped:
@@ -7232,6 +7275,7 @@ async def _queue_gallery_item(
                     _quota.add(user_id, size)
                 if _stats is not None:
                     _stats.add_download()
+                count_platform_download(url_platform(url))
                 sent_bytes += size
                 with contextlib.suppress(OSError):
                     path.unlink(missing_ok=True)
@@ -7473,6 +7517,7 @@ async def _queue_flow(
                     _quota.add(user_id, size)
                 if _stats is not None:
                     _stats.add_download()
+                count_platform_download(url_platform(url))
                 record_download(user_id, url, info.title)
                 done += 1
                 item_state["state"] = "done"
@@ -7651,6 +7696,7 @@ async def _media_flow(
             _quota.add(user_id, size)
         if _stats is not None:
             _stats.add_download()
+        count_platform_download("telegram")
         if split_parts > 1:
             final_text = i18n.t(
                 lang,
@@ -7900,6 +7946,7 @@ async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides, _subs
     global _premium_settings, _payments, _promos, _trials
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
+    global _platform_stats
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
     cfg = config.load()
@@ -7920,6 +7967,7 @@ async def main() -> None:
     _promos = PromoCodes(state_dir / "promos.json")
     _trials = TrialClaims(state_dir / "trials.json")
     _stats = StatsStore(state_dir / "stats.json")
+    _platform_stats = PlatformStats(state_dir / "platform_stats.json")
     _owner_id = cfg.owner_id
     _upload_limit = cfg.max_upload_bytes
     _media_download_limit = (

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_PATH = Path("stats.json")
+PLATFORM_STATS_PATH = Path("platform_stats.json")
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,53 @@ class StatsStore:
             except (TypeError, ValueError):
                 continue
         return ids
+
+
+class PlatformStats:
+    """Successful downloads counted per platform, kept in a small JSON file."""
+
+    def __init__(self, path: Path = PLATFORM_STATS_PATH) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._data = self._load()
+
+    def _load(self) -> dict[str, int]:
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        counts: dict[str, int] = {}
+        for key, value in raw.items():
+            try:
+                count = int(value)
+            except (TypeError, ValueError):
+                continue
+            if count > 0:
+                counts[str(key)] = count
+        return counts
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            tmp.write_text(json.dumps(self._data), encoding="utf-8")
+            tmp.replace(self.path)
+        except OSError:
+            pass
+
+    def add(self, platform_key: str) -> None:
+        with self._lock:
+            self._data[platform_key] = self._data.get(platform_key, 0) + 1
+            self._save()
+
+    def items(self) -> list[tuple[str, int]]:
+        """Every platform with its count, most downloaded first."""
+        with self._lock:
+            rows = list(self._data.items())
+        rows.sort(key=lambda row: (-row[1], row[0]))
+        return rows
 
 
 def memory_free() -> tuple[float, float] | None:

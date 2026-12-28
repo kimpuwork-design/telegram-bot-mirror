@@ -1271,6 +1271,18 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "  ↳ 🎬 {platforms}",
     },
     "platforms_none": {"my": "မရှိ", "en": "none"},
+    "platformstats_header": {
+        "my": "📊 <b>Platform အလိုက် ဒေါင်းလုဒ် စာရင်း</b>",
+        "en": "📊 <b>Downloads by platform</b>",
+    },
+    "platformstats_line": {
+        "my": "{index}. {name} — {count} ခု",
+        "en": "{index}. {name} — {count}",
+    },
+    "platformstats_empty": {
+        "my": "📊 ဒေါင်းလုဒ် မှတ်တမ်း မရှိသေးပါ။",
+        "en": "📊 No downloads counted yet.",
+    },
     "platforms_text": {
         "my": "🎬 <b>ရနိုင်တဲ့ platform များ</b>\n\n👑 {plan} — {platforms}",
         "en": "🎬 <b>Platforms you can download from</b>\n\n👑 {plan} — {platforms}",
