@@ -14,26 +14,29 @@ from aiohttp import web
 PAGE_PATH = Path(__file__).with_name("admin.html")
 log = logging.getLogger("bot")
 
+PROVIDER_METHODS = (
+    "state",
+    "set_plan",
+    "set_free_limit",
+    "promo_add",
+    "promo_del",
+    "decide_payment",
+    "payments_csv",
+    "user_info",
+    "grant_sub",
+    "remove_sub",
+    "ban_user",
+    "unban_user",
+    "set_payment",
+    "set_platforms",
+)
+
 
 class AdminProvider:
     """Everything the panel needs from the bot, supplied as callables."""
 
-    state: Any
-    set_plan: Any
-    set_free_limit: Any
-    promo_add: Any
-    promo_del: Any
-    decide_payment: Any
-
     def __init__(self, **methods: Any) -> None:
-        for name in (
-            "state",
-            "set_plan",
-            "set_free_limit",
-            "promo_add",
-            "promo_del",
-            "decide_payment",
-        ):
+        for name in PROVIDER_METHODS:
             if name not in methods:
                 raise ValueError(f"missing admin provider method: {name}")
             setattr(self, name, methods[name])
@@ -64,6 +67,13 @@ def _result(ok: bool, message: str) -> web.Response:
     return web.json_response(
         {"ok": ok, "message": message}, status=200 if ok else 400
     )
+
+
+def _whole(body: dict, name: str) -> int | None:
+    try:
+        return int(body.get(name, ""))
+    except (TypeError, ValueError):
+        return None
 
 
 def make_app(provider: AdminProvider, password: str) -> web.Application:
@@ -104,10 +114,10 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
             value = body.get(name)
             if value is None or value == "":
                 continue
-            try:
-                changes[name] = int(value)
-            except (TypeError, ValueError):
+            number = _whole(body, name)
+            if number is None:
                 return _result(False, f"{name} must be a whole number")
+            changes[name] = number
         price_usdt = body.get("price_usdt")
         if price_usdt not in (None, ""):
             changes["price_usdt"] = str(price_usdt).strip()
@@ -118,9 +128,8 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         body = await _read_json(request)
         if body is None:
             return _result(False, "JSON body expected")
-        try:
-            limit = int(body.get("limit", ""))
-        except (TypeError, ValueError):
+        limit = _whole(body, "limit")
+        if limit is None:
             return _result(False, "limit must be a whole number")
         ok, message = await provider.set_free_limit(limit)
         return _result(ok, message)
@@ -129,9 +138,8 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         body = await _read_json(request)
         if body is None:
             return _result(False, "JSON body expected")
-        try:
-            percent = int(body.get("percent", ""))
-        except (TypeError, ValueError):
+        percent = _whole(body, "percent")
+        if percent is None:
             return _result(False, "percent must be a whole number")
         ok, message = await provider.promo_add(str(body.get("code", "")), percent)
         return _result(ok, message)
@@ -152,13 +160,106 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         )
         return _result(ok, message)
 
+    async def payments_csv(request: web.Request) -> web.StreamResponse:
+        text = await provider.payments_csv()
+        return web.Response(
+            text=text,
+            content_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="payments.csv"'},
+        )
+
+    async def user_lookup(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        user_id = _whole(body, "user_id")
+        if user_id is None or user_id <= 0:
+            return _result(False, "user_id must be a whole number")
+        info = await provider.user_info(user_id)
+        if info is None:
+            return _result(False, "User not found")
+        return web.json_response({"ok": True, "data": info})
+
+    async def grant_sub(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        user_id = _whole(body, "user_id")
+        days = _whole(body, "days")
+        plan = str(body.get("plan", "premium"))
+        if user_id is None or user_id <= 0:
+            return _result(False, "user_id must be a whole number")
+        if days is None:
+            return _result(False, "days must be a whole number")
+        ok, message = await provider.grant_sub(user_id, days, plan)
+        return _result(ok, message)
+
+    async def remove_sub(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        user_id = _whole(body, "user_id")
+        if user_id is None or user_id <= 0:
+            return _result(False, "user_id must be a whole number")
+        ok, message = await provider.remove_sub(user_id)
+        return _result(ok, message)
+
+    async def ban_user(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        user_id = _whole(body, "user_id")
+        if user_id is None or user_id <= 0:
+            return _result(False, "user_id must be a whole number")
+        ok, message = await provider.ban_user(user_id)
+        return _result(ok, message)
+
+    async def unban_user(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        user_id = _whole(body, "user_id")
+        if user_id is None or user_id <= 0:
+            return _result(False, "user_id must be a whole number")
+        ok, message = await provider.unban_user(user_id)
+        return _result(ok, message)
+
+    async def set_payment(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        ok, message = await provider.set_payment(
+            str(body.get("key", "")), str(body.get("account", ""))
+        )
+        return _result(ok, message)
+
+    async def set_platforms(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        keys = body.get("platforms")
+        if not isinstance(keys, list):
+            return _result(False, "platforms must be a list")
+        ok, message = await provider.set_platforms(
+            str(body.get("key", "")), [str(item) for item in keys]
+        )
+        return _result(ok, message)
+
     app.router.add_get("/", index)
     app.router.add_get("/api/state", state)
+    app.router.add_get("/api/payments.csv", payments_csv)
     app.router.add_post("/api/plan", set_plan)
     app.router.add_post("/api/free", set_free_limit)
     app.router.add_post("/api/promos/add", promo_add)
     app.router.add_post("/api/promos/del", promo_del)
     app.router.add_post("/api/payments/decide", decide_payment)
+    app.router.add_post("/api/user/lookup", user_lookup)
+    app.router.add_post("/api/user/grant", grant_sub)
+    app.router.add_post("/api/user/remove_sub", remove_sub)
+    app.router.add_post("/api/user/ban", ban_user)
+    app.router.add_post("/api/user/unban", unban_user)
+    app.router.add_post("/api/payment-account", set_payment)
+    app.router.add_post("/api/platforms", set_platforms)
     return app
 
 

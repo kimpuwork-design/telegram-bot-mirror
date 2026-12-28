@@ -2,32 +2,42 @@
 <html lang="my">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1218">
 <title>KLS Admin</title>
 <style>
   :root {
-    --bg: #f4f5f7;
+    --bg: #eef1f6;
+    --bg-soft: #f7f9fc;
     --card: #ffffff;
-    --text: #16181d;
-    --muted: #6b7280;
-    --line: #e5e7eb;
-    --accent: #2563eb;
-    --ok: #15803d;
-    --danger: #b91c1c;
+    --text: #141821;
+    --muted: #667085;
+    --line: #e2e8f0;
+    --accent: #3b82f6;
+    --accent-2: #6366f1;
+    --ok: #16a34a;
+    --warn: #d97706;
+    --danger: #dc2626;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 8px 24px rgba(16, 24, 40, .06);
+    --radius: 16px;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0f1218;
-      --card: #171c25;
-      --text: #e8ecf2;
-      --muted: #9aa4b2;
-      --line: #252c39;
+      --bg: #0b0f16;
+      --bg-soft: #111725;
+      --card: #141b28;
+      --text: #e9eef7;
+      --muted: #93a0b5;
+      --line: #223047;
       --accent: #60a5fa;
-      --ok: #4ade80;
+      --accent-2: #818cf8;
+      --ok: #34d399;
+      --warn: #fbbf24;
       --danger: #f87171;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px rgba(0, 0, 0, .35);
     }
   }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
     margin: 0;
     background: var(--bg);
@@ -38,87 +48,154 @@
     line-height: 1.5;
   }
   header {
-    position: sticky; top: 0; z-index: 5;
-    display: flex; align-items: center; justify-content: space-between;
-    gap: 8px; padding: 12px 14px;
-    background: var(--card); border-bottom: 1px solid var(--line);
+    position: sticky; top: 0; z-index: 10;
+    background: linear-gradient(135deg, #1d4ed8, #4f46e5);
+    color: #fff;
+    padding: 14px 16px 16px;
+    border-radius: 0 0 20px 20px;
+    box-shadow: 0 6px 20px rgba(29, 78, 216, .25);
   }
-  header h1 { margin: 0; font-size: 17px; }
+  .head-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: .2px; }
+  .head-sub { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 12px; opacity: .92; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: rgba(255, 255, 255, .16); padding: 3px 9px; border-radius: 999px;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; }
+  header button {
+    border: 0; border-radius: 10px; padding: 8px 12px; font: inherit;
+    background: rgba(255, 255, 255, .18); color: #fff; cursor: pointer;
+  }
   nav {
-    display: flex; gap: 6px; overflow-x: auto; padding: 10px 12px;
-    background: var(--card); border-bottom: 1px solid var(--line);
+    display: flex; gap: 6px; overflow-x: auto; padding: 10px 12px 4px;
+    scrollbar-width: none;
   }
+  nav::-webkit-scrollbar { display: none; }
   nav button {
-    flex: 0 0 auto; padding: 7px 12px; border-radius: 999px;
-    border: 1px solid var(--line); background: transparent; color: var(--text);
-    font: inherit; cursor: pointer;
+    flex: 0 0 auto; padding: 8px 13px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--card); color: var(--muted);
+    font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap;
   }
-  nav button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-  main { padding: 12px; max-width: 900px; margin: 0 auto; }
-  section { display: none; }
+  nav button.active {
+    background: var(--card); color: var(--text); font-weight: 600;
+    border-color: var(--accent); box-shadow: 0 2px 10px rgba(59, 130, 246, .18);
+  }
+  main { padding: 10px 12px 32px; max-width: 980px; margin: 0 auto; }
+  section { display: none; animation: fade .18s ease; }
   section.active { display: block; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
   .card {
     background: var(--card); border: 1px solid var(--line);
-    border-radius: 12px; padding: 12px; margin-bottom: 12px;
+    border-radius: var(--radius); padding: 14px; margin-bottom: 12px;
+    box-shadow: var(--shadow);
   }
-  .card h2 { margin: 0 0 8px; font-size: 15px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
-  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
-  .stat b { display: block; font-size: 20px; }
-  .stat span { color: var(--muted); font-size: 12px; }
+  .card h2 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .card h2 small { color: var(--muted); font-weight: 500; font-size: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .stat {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 12px 13px; box-shadow: var(--shadow);
+  }
+  .stat span { color: var(--muted); font-size: 12px; display: block; }
+  .stat b { font-size: 21px; font-weight: 700; letter-spacing: -.2px; display: block; margin-top: 2px; }
+  .stat b.small { font-size: 16px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: 600; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  input[type=text], input[type=number], input[type=password] {
-    width: 100%; min-width: 0; padding: 8px 10px; border-radius: 8px;
-    border: 1px solid var(--line); background: var(--bg); color: var(--text);
-    font: inherit;
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+  .field { flex: 1 1 120px; min-width: 105px; }
+  .field label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  input[type=text], input[type=number], select {
+    width: 100%; min-width: 0; padding: 9px 11px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--bg-soft); color: var(--text);
+    font: inherit; font-size: 14px;
   }
-  .field { flex: 1 1 120px; min-width: 110px; }
-  .field label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+  input:focus, select:focus { outline: 2px solid rgba(59, 130, 246, .35); outline-offset: 1px; }
   button.btn {
-    padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line);
-    background: var(--bg); color: var(--text); font: inherit; cursor: pointer;
+    padding: 9px 13px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--bg-soft); color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
   }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
-  button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  button.btn.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; color: #fff; }
+  button.btn.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+  button.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  button.btn.ghost { background: transparent; }
+  button.btn:active { transform: scale(.98); }
   .muted { color: var(--muted); }
-  .bar { letter-spacing: 1px; }
-  #toast {
-    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
-    background: #111827; color: #fff; padding: 9px 14px; border-radius: 10px;
-    font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none;
-    max-width: 90vw; z-index: 20;
+  .tiny { font-size: 12px; }
+  .progress { height: 8px; background: var(--bg-soft); border-radius: 999px; overflow: hidden; margin-top: 6px; }
+  .progress > i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+  .bar-row { display: grid; grid-template-columns: 100px 1fr auto; gap: 10px; align-items: center; margin: 7px 0; font-size: 13px; }
+  .bar-track { height: 10px; background: var(--bg-soft); border-radius: 999px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #22d3ee, #6366f1); }
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px;
+    background: var(--bg-soft); color: var(--muted); border: 1px solid var(--line);
   }
-  #toast.show { opacity: .95; }
+  .badge.ok { color: var(--ok); border-color: currentColor; }
+  .badge.danger { color: var(--danger); border-color: currentColor; }
+  .badge.warn { color: var(--warn); border-color: currentColor; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px;
+    border-radius: 999px; border: 1px solid var(--line); background: var(--bg-soft);
+    font-size: 12px; cursor: pointer; user-select: none;
+  }
+  .chip.on { border-color: var(--accent); color: var(--accent); background: rgba(59, 130, 246, .1); }
+  .chip input { display: none; }
+  .user-box { border: 1px dashed var(--line); border-radius: 14px; padding: 12px; margin-top: 10px; }
+  .kv { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+  .kv:last-child { border-bottom: 0; }
+  .empty { color: var(--muted); font-size: 13px; margin: 4px 0; }
+  #toast {
+    position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 10px);
+    background: #111827; color: #fff; padding: 10px 16px; border-radius: 12px;
+    font-size: 13px; opacity: 0; transition: all .2s; pointer-events: none;
+    max-width: 90vw; z-index: 30; box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #toast.err { background: #991b1b; }
+  .chart svg { width: 100%; height: 150px; display: block; }
+  .loading { text-align: center; color: var(--muted); padding: 40px 0; }
 </style>
 </head>
 <body>
 <header>
-  <h1>KLS Admin</h1>
-  <button class="btn" id="refresh">↻ Refresh</button>
+  <div class="head-top">
+    <h1>KLS Admin</h1>
+    <button id="refresh">↻ Refresh</button>
+  </div>
+  <div class="head-sub">
+    <span class="pill"><span class="dot"></span> Live</span>
+    <span class="pill" id="uptime">Uptime …</span>
+    <span class="pill" id="updated">—</span>
+    <span class="pill" id="jobs-pill">Jobs 0</span>
+  </div>
 </header>
 <nav id="tabs">
   <button data-tab="overview" class="active">အနှစ်ချုပ်</button>
   <button data-tab="growth">တိုးတက်မှု</button>
   <button data-tab="payments">ငွေပေးချေမှု</button>
+  <button data-tab="users">သုံးစွဲသူ</button>
   <button data-tab="subs">Subscriber</button>
   <button data-tab="promos">ပရိုမိုကုဒ်</button>
   <button data-tab="settings">ဆက်တင်</button>
 </nav>
 <main>
+  <div id="loading" class="loading">ဖွင့်နေသည်…</div>
   <section id="overview" class="active"></section>
   <section id="growth"></section>
   <section id="payments"></section>
+  <section id="users"></section>
   <section id="subs"></section>
   <section id="promos"></section>
   <section id="settings"></section>
 </main>
 <div id="toast"></div>
 <script>
-const app = { data: null };
+const app = { data: null, user: null, payFilter: "", subFilter: "" };
+let reloadTimer = null;
 
 function esc(value) {
   return String(value == null ? "" : value)
@@ -126,12 +203,12 @@ function esc(value) {
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
-function toast(text) {
+function toast(text, isError) {
   const el = document.getElementById("toast");
   el.textContent = text;
-  el.classList.add("show");
+  el.className = "show" + (isError ? " err" : "");
   clearTimeout(el._timer);
-  el._timer = setTimeout(() => el.classList.remove("show"), 2500);
+  el._timer = setTimeout(() => { el.className = ""; }, 2600);
 }
 
 async function post(path, body) {
@@ -139,13 +216,15 @@ async function post(path, body) {
     const res = await fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify(body || {}),
     });
     const data = await res.json();
-    toast(data.message || (data.ok ? "saved" : "failed"));
-    if (data.ok) load();
+    toast(data.message || (data.ok ? "saved" : "failed"), !data.ok);
+    if (data.ok) load(true);
+    return data;
   } catch (err) {
-    toast("Network error");
+    toast("Network error", true);
+    return { ok: false };
   }
 }
 
@@ -160,150 +239,365 @@ function fmtTime(text) {
   return String(text || "").replace("T", " ").slice(0, 16);
 }
 
+function uptime(sec) {
+  sec = Number(sec) || 0;
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  if (d) return d + "d " + h + "h";
+  if (h) return h + "h " + m + "m";
+  return m + "m";
+}
+
+// ------------------------------------------------------------------ overview
 function renderOverview(d) {
   const s = d.stats || { downloads: 0, users: 0, failed_links: 0 };
-  const mem = d.memory
-    ? Math.round(d.memory[0]) + " / " + Math.round(d.memory[1]) + " MB"
-    : "-";
+  const mem = d.memory ? d.memory : null;
+  const memPct = mem ? Math.round((mem[1] - mem[0]) / mem[1] * 100) : 0;
   const sum = (d.payments && d.payments.summary) || null;
   const month = sum ? money(sum.month.Ks, sum.month.USDT) : "-";
   const active = (d.subs || []).length;
-  const platforms = d.platforms || [];
-  let html = '<div class="grid">' +
-    '<div class="stat"><b>' + esc(s.downloads) + '</b><span>စုစုပေါင်း ဒေါင်းလုဒ်</span></div>' +
-    '<div class="stat"><b>' + esc(s.users) + '</b><span>သုံးစွဲသူ စုစုပေါင်း</span></div>' +
-    '<div class="stat"><b>' + esc(s.failed_links) + '</b><span>မအောင်မြင်တဲ့ လင့်</span></div>' +
-    '<div class="stat"><b>' + esc(active) + '</b><span>လက်ရှိ Subscriber</span></div>' +
-    '<div class="stat"><b>' + esc(month) + '</b><span>ဒီလ ငွေဝင်မှု</span></div>' +
-    '<div class="stat"><b>' + esc(mem) + '</b><span>Server မှတ်ဉာဏ်</span></div>' +
+  const jobs = d.jobs || { running: [], waiting: [] };
+  let html =
+    '<div class="grid">' +
+    '<div class="stat"><span>စုစုပေါင်း ဒေါင်းလုဒ်</span><b>' + esc(s.downloads) + '</b></div>' +
+    '<div class="stat"><span>သုံးစွဲသူ စုစုပေါင်း</span><b>' + esc(s.users) + '</b></div>' +
+    '<div class="stat"><span>မအောင်မြင်တဲ့ လင့်</span><b>' + esc(s.failed_links) + '</b></div>' +
+    '<div class="stat"><span>လက်ရှိ Subscriber</span><b>' + esc(active) + '</b></div>' +
+    '<div class="stat"><span>ဒီလ ငွေဝင်မှု</span><b class="small">' + esc(month) + '</b></div>' +
+    '<div class="stat"><span>Server မှတ်ဉာဏ်</span><b class="small">' +
+      (mem ? Math.round(mem[0]) + " / " + Math.round(mem[1]) + " MB" : "-") +
+      '</b><div class="progress"><i style="width:' + memPct + '%"></i></div></div>' +
     '</div>';
-  html += '<div class="card"><h2>Platform အလိုက် ဒေါင်းလုဒ်</h2>';
+
+  html += '<div class="card"><h2>⚡ အခု လုပ်နေတဲ့ ဒေါင်းလုဒ် <small>' +
+    jobs.running.length + ' ခု · တန်းစီ ' + jobs.waiting.length + ' ခု</small></h2>';
+  if (!jobs.running.length && !jobs.waiting.length) {
+    html += '<p class="empty">အခု ဒေါင်းလုဒ် မရှိပါ။</p>';
+  }
+  for (const j of jobs.running) {
+    html += '<div style="margin-bottom:9px"><div class="row" style="justify-content:space-between">' +
+      '<span>' + esc(j.title || "—") + '</span><span class="muted tiny">👤 ' + esc(j.owner) +
+      ' · ' + esc(j.stage) + (j.percent == null ? "" : " · " + j.percent + "%") + '</span></div>' +
+      (j.percent == null ? "" : '<div class="progress"><i style="width:' + j.percent + '%"></i></div>') +
+      '</div>';
+  }
+  for (const j of jobs.waiting) {
+    html += '<div class="empty">⏳ ' + esc(j.title || "—") + ' · 👤 ' + esc(j.owner) + '</div>';
+  }
+  html += '</div>';
+
+  const platforms = d.platforms || [];
+  const totalPlat = platforms.reduce((acc, p) => acc + p.count, 0);
+  html += '<div class="card"><h2>🎬 Platform အလိုက် ဒေါင်းလုဒ်</h2>';
   if (!platforms.length) {
-    html += '<p class="muted">ဒေါင်းလုဒ် မှတ်တမ်း မရှိသေးပါ။</p>';
+    html += '<p class="empty">ဒေါင်းလုဒ် မှတ်တမ်း မရှိသေးပါ။</p>';
   } else {
-    html += '<table><tr><th>Platform</th><th>အရေအတွက်</th></tr>';
-    for (const row of platforms) {
-      html += '<tr><td>' + esc(row.name) + '</td><td>' + esc(row.count) + '</td></tr>';
+    for (const p of platforms) {
+      const pct = totalPlat ? Math.round(p.count / totalPlat * 100) : 0;
+      html += '<div class="bar-row"><span>' + esc(p.name) + '</span>' +
+        '<div class="bar-track"><div class="bar-fill" style="width:' + pct + '%"></div></div>' +
+        '<span class="muted">' + esc(p.count) + '</span></div>';
     }
-    html += '</table>';
   }
   html += '</div>';
   document.getElementById("overview").innerHTML = html;
 }
 
+// ------------------------------------------------------------------- growth
+function growthChart(rows) {
+  const peak = Math.max(1, ...rows.map(r => r.downloads));
+  const w = 320, h = 150, pad = 18;
+  const barW = (w - pad * 2) / rows.length;
+  let bars = "";
+  rows.forEach((r, i) => {
+    const bh = Math.round((h - 46) * (r.downloads / peak));
+    const x = pad + i * barW + barW * 0.18;
+    const y = h - 24 - bh;
+    const isBest = r.downloads === peak && r.downloads > 0;
+    bars += '<rect x="' + x.toFixed(1) + '" y="' + y + '" width="' + (barW * 0.64).toFixed(1) +
+      '" height="' + Math.max(2, bh) + '" rx="4" fill="' + (isBest ? "url(#g1)" : "var(--accent)") +
+      '" opacity="' + (isBest ? 1 : .55) + '"></rect>' +
+      '<text x="' + (x + barW * 0.32).toFixed(1) + '" y="' + (y - 4) + '" font-size="9" fill="var(--muted)" text-anchor="middle">' +
+      (r.downloads || "") + '</text>' +
+      '<text x="' + (x + barW * 0.32).toFixed(1) + '" y="' + (h - 8) + '" font-size="9" fill="var(--muted)" text-anchor="middle">' +
+      esc(r.date.slice(5)) + '</text>';
+  });
+  return '<div class="chart"><svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
+    '<defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>' +
+    bars + '</svg></div>';
+}
+
 function renderGrowth(d) {
   const rows = d.growth || [];
-  const bars = "▁▂▃▄▅▆▇";
   const peak = Math.max(0, ...rows.map(r => r.downloads));
-  const total = rows.reduce((acc, r) => acc + r.downloads, 0);
-  const totalUsers = rows.reduce((acc, r) => acc + r.users, 0);
-  const totalKs = rows.reduce((acc, r) => acc + r.Ks, 0);
-  const totalUsdt = rows.reduce((acc, r) => acc + r.USDT, 0);
+  const total = rows.reduce((a, r) => a + r.downloads, 0);
+  const totalUsers = rows.reduce((a, r) => a + r.users, 0);
+  const totalKs = rows.reduce((a, r) => a + r.Ks, 0);
+  const totalUsdt = rows.reduce((a, r) => a + r.USDT, 0);
   const best = peak ? rows.find(r => r.downloads === peak).date : "-";
-  let html = '<div class="card"><h2>နောက်ဆုံး ၇ ရက်</h2>' +
-    '<p>ဒေါင်းလုဒ် ' + esc(total) + ' ခု · သုံးစွဲသူအသစ် ' + esc(totalUsers) +
-    ' ယောက် · ငွေဝင်မှု ' + esc(money(totalKs, totalUsdt)) + '</p>' +
-    '<p class="muted">အကောင်းဆုံးနေ့ — ' + esc(best) + ' (' + esc(peak) + ' ခု)</p>' +
-    '<table><tr><th>ရက်နေ့</th><th>ဒေါင်းလုဒ်</th><th>အသစ်</th><th>ငွေ</th></tr>';
+  let html = '<div class="grid">' +
+    '<div class="stat"><span>၇ ရက် ဒေါင်းလုဒ်</span><b>' + esc(total) + '</b></div>' +
+    '<div class="stat"><span>သုံးစွဲသူအသစ်</span><b>' + esc(totalUsers) + '</b></div>' +
+    '<div class="stat"><span>ငွေဝင်မှု</span><b class="small">' + esc(money(totalKs, totalUsdt)) + '</b></div>' +
+    '<div class="stat"><span>အကောင်းဆုံးနေ့</span><b class="small">' + esc(best) + ' (' + esc(peak) + ')</b></div>' +
+    '</div>';
+  html += '<div class="card"><h2>နောက်ဆုံး ၇ ရက်</h2>' + growthChart(rows);
+  html += '<table style="margin-top:8px"><tr><th>ရက်နေ့</th><th>ဒေါင်းလုဒ်</th><th>အသစ်</th><th>ငွေ</th></tr>';
   for (const r of rows) {
-    const idx = peak ? Math.round(r.downloads / peak * (bars.length - 1)) : 0;
-    html += '<tr><td>' + esc(r.date.slice(5)) + '</td><td><span class="bar">' +
-      bars[idx] + '</span> ' + esc(r.downloads) + '</td><td>' +
-      esc(r.users) + '</td><td>' + esc(money(r.Ks, r.USDT)) + '</td></tr>';
+    html += '<tr><td>' + esc(r.date.slice(5)) + '</td><td>' + esc(r.downloads) +
+      '</td><td>' + esc(r.users) + '</td><td>' + esc(money(r.Ks, r.USDT)) + '</td></tr>';
   }
   html += '</table></div>';
   document.getElementById("growth").innerHTML = html;
 }
 
+// ----------------------------------------------------------------- payments
 function renderPayments(d) {
   const pay = d.payments || { summary: null, recent: [], pending: [] };
   const sum = pay.summary;
   let html = "";
   if (sum) {
     html += '<div class="grid">' +
-      '<div class="stat"><b>' + esc(sum.total.count) + '</b><span>စုစုပေါင်း ငွေပေးချေမှု</span></div>' +
-      '<div class="stat"><b>' + esc(money(sum.total.Ks, sum.total.USDT)) + '</b><span>စုစုပေါင်း ဝင်ငွေ</span></div>' +
-      '<div class="stat"><b>' + esc(money(sum.today.Ks, sum.today.USDT)) + '</b><span>ဒီနေ့</span></div>' +
-      '<div class="stat"><b>' + esc(money(sum.month.Ks, sum.month.USDT)) + '</b><span>ဒီလ</span></div>' +
+      '<div class="stat"><span>စုစုပေါင်း ငွေပေးချေမှု</span><b>' + esc(sum.total.count) + '</b></div>' +
+      '<div class="stat"><span>စုစုပေါင်း ဝင်ငွေ</span><b class="small">' + esc(money(sum.total.Ks, sum.total.USDT)) + '</b></div>' +
+      '<div class="stat"><span>ဒီနေ့</span><b class="small">' + esc(money(sum.today.Ks, sum.today.USDT)) + '</b></div>' +
+      '<div class="stat"><span>ဒီလ</span><b class="small">' + esc(money(sum.month.Ks, sum.month.USDT)) + '</b></div>' +
       '</div>';
   }
-  html += '<div class="card"><h2>စောင့်နေတဲ့ ငွေပေးချေမှု</h2>';
+  html += '<div class="card"><h2>စောင့်နေတဲ့ ငွေပေးချေမှု <small>' + pay.pending.length + ' ခု</small></h2>';
   if (!pay.pending.length) {
-    html += '<p class="muted">စောင့်နေတာ မရှိပါ။</p>';
+    html += '<p class="empty">စောင့်နေတာ မရှိပါ။</p>';
   } else {
     for (const p of pay.pending) {
-      html += '<div class="card" style="margin:8px 0">' +
-        '<div><b>' + esc(p.plan) + '</b> · ' + esc(p.price) + ' · ' + esc(p.method) +
-        '</div><div class="muted">user ' + esc(p.user_id) +
+      html += '<div class="user-box" style="margin-top:8px">' +
+        '<div class="row" style="justify-content:space-between;align-items:center">' +
+        '<b>' + esc(p.plan) + ' · ' + esc(p.price) + '</b>' +
+        '<span class="badge">' + esc(p.method) + '</span></div>' +
+        '<div class="muted tiny" style="margin-top:4px">user ' + esc(p.user_id) +
         (p.promo ? ' · promo ' + esc(p.promo) + ' ' + esc(p.percent) + '%' : '') + '</div>' +
-        '<div class="row" style="margin-top:8px">' +
+        '<div class="row" style="margin-top:10px">' +
         '<button class="btn ok" data-decide="' + esc(p.token) + '" data-action="ok">✅ အတည်ပြု</button>' +
         '<button class="btn danger" data-decide="' + esc(p.token) + '" data-action="no">❌ ပယ်</button>' +
         '</div></div>';
     }
   }
   html += '</div>';
-  html += '<div class="card"><h2>နောက်ဆုံး ငွေပေးချေမှုများ</h2>';
-  if (!pay.recent.length) {
-    html += '<p class="muted">မှတ်တမ်း မရှိသေးပါ။</p>';
+
+  if (sum) {
+    html += '<div class="card"><h2>အစီအစဉ် / နည်းလမ်းအလိုက်</h2>';
+    for (const row of (sum.by_plan || [])) {
+      html += '<div class="bar-row"><span>' + esc(row.name) + '</span><span class="muted">' +
+        row.count + ' ခု</span><span>' + esc(money(row.Ks, row.USDT)) + '</span></div>';
+    }
+    for (const row of (sum.by_method || [])) {
+      html += '<div class="bar-row"><span>' + esc(row.name) + '</span><span class="muted">' +
+        row.count + ' ခု</span><span>' + esc(money(row.Ks, row.USDT)) + '</span></div>';
+    }
+    html += '</div>';
+  }
+
+  html += '<div class="card"><h2>နောက်ဆုံး ငွေပေးချေမှုများ' +
+    '<button class="btn ghost tiny" id="csv-btn">⬇️ CSV</button></h2>' +
+    '<div class="row" style="margin-bottom:8px"><div class="field"><input id="pay-filter" type="text" ' +
+    'placeholder="user id နဲ့ စစ်ထုတ်ရန်" value="' + esc(app.payFilter) + '"></div></div>';
+  const filter = app.payFilter.trim();
+  const rows = pay.recent.filter(r => !filter || String(r.user_id).includes(filter));
+  if (!rows.length) {
+    html += '<p class="empty">မှတ်တမ်း မရှိပါ။</p>';
   } else {
-    html += '<table><tr><th>အချိန်</th><th>User</th><th>အစီအစဉ်</th><th>ငွေ</th></tr>';
-    for (const r of pay.recent) {
-      html += '<tr><td>' + esc(fmtTime(r.at)) + '</td><td>' + esc(r.user_id) +
+    html += '<table id="pay-table"><tr><th>အချိန်</th><th>User</th><th>အစီအစဉ်</th><th>ငွေ</th></tr>';
+    for (const r of rows) {
+      html += '<tr data-uid="' + esc(r.user_id) + '"><td>' + esc(fmtTime(r.at)) + '</td><td>' + esc(r.user_id) +
         '</td><td>' + esc(r.plan) + ' · ' + esc(r.method) +
-        (r.promo ? ' · ' + esc(r.promo) : '') + '</td><td>' +
-        esc(r.amount + " " + r.currency) + '</td></tr>';
+        (r.promo ? ' · <span class="badge">' + esc(r.promo) + '</span>' : '') +
+        '</td><td>' + esc(r.amount + " " + r.currency) + '</td></tr>';
     }
     html += '</table>';
   }
   html += '</div>';
+
   document.getElementById("payments").innerHTML = html;
   document.querySelectorAll("[data-decide]").forEach(btn => {
     btn.onclick = () => post("api/payments/decide", {
       token: btn.dataset.decide, action: btn.dataset.action,
     });
   });
+  const filterInput = document.getElementById("pay-filter");
+  if (filterInput) {
+    filterInput.oninput = () => {
+      app.payFilter = filterInput.value;
+      const needle = app.payFilter.trim();
+      document.querySelectorAll("#pay-table tr[data-uid]").forEach(row => {
+        row.style.display = !needle || row.dataset.uid.includes(needle) ? "" : "none";
+      });
+    };
+  }
+  const csvBtn = document.getElementById("csv-btn");
+  if (csvBtn) {
+    csvBtn.onclick = async () => {
+      try {
+        const res = await fetch("api/payments.csv", { cache: "no-store" });
+        if (!res.ok) { toast("CSV မရနိုင်ပါ", true); return; }
+        const url = URL.createObjectURL(await res.blob());
+        const a = document.createElement("a");
+        a.href = url; a.download = "payments.csv";
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        toast("payments.csv ရပါပြီ");
+      } catch (err) { toast("CSV မရနိုင်ပါ", true); }
+    };
+  }
 }
 
+// -------------------------------------------------------------------- users
+function renderUsers(d) {
+  const bans = d.bans || [];
+  let html = '<div class="card"><h2>🔎 သုံးစွဲသူ ရှာရန်</h2>' +
+    '<div class="row"><div class="field"><label>Telegram user ID</label>' +
+    '<input id="user-id" type="number" inputmode="numeric" placeholder="123456789" value="' +
+    (app.user ? esc(app.user.user_id) : "") + '"></div>' +
+    '<button class="btn primary" id="user-lookup">ရှာမည်</button></div>';
+  if (app.user) {
+    const u = app.user;
+    const usage = u.limit == null
+      ? u.usage_count + " ခု (ကန့်သတ်မချက်)"
+      : u.usage_count + " / " + u.limit + " ခု";
+    html += '<div class="user-box">' +
+      '<div class="kv"><span>User ID</span><b>' + esc(u.user_id) + '</b></div>' +
+      '<div class="kv"><span>အစီအစဉ်</span><b>' +
+        (u.plan_name ? esc(u.plan_name) + ' · ' + esc(fmtTime(u.until)) : "Free") + '</b></div>' +
+      '<div class="kv"><span>ဒီလ အသုံးပြုမှု</span><b>' + esc(usage) + '</b></div>' +
+      '<div class="kv"><span>ပိတ်ထားခြင်း</span><b>' +
+        (u.banned ? '<span class="badge danger">Banned</span>' : '<span class="badge ok">Active</span>') +
+      '</b></div>' +
+      '<div class="row" style="margin-top:10px">' +
+      '<div class="field"><label>အစီအစဉ်</label><select id="grant-plan">' +
+      '<option value="premium">Premium</option><option value="vip">VIP</option></select></div>' +
+      '<div class="field"><label>ရက်</label><input id="grant-days" type="number" min="1" value="30"></div>' +
+      '<button class="btn primary" id="grant-btn">🎁 ပေးမည်</button>' +
+      '</div><div class="row" style="margin-top:8px">' +
+      '<button class="btn" id="remove-sub">Sub ဖျက်</button>' +
+      (u.banned
+        ? '<button class="btn ok" id="unban-btn">ပြန်ဖွင့်</button>'
+        : '<button class="btn danger" id="ban-btn">ပိတ်မည်</button>') +
+      '</div></div>';
+  }
+  html += '</div>';
+  html += '<div class="card"><h2>🚫 ပိတ်ထားသူများ <small>' + bans.length + ' ယောက်</small></h2>';
+  if (!bans.length) {
+    html += '<p class="empty">မရှိပါ။</p>';
+  } else {
+    html += '<div class="chips">';
+    for (const id of bans) {
+      html += '<button class="chip" data-unban="' + esc(id) + '">' + esc(id) + ' ✕</button>';
+    }
+    html += '</div><p class="muted tiny" style="margin:8px 0 0">နှိပ်ရင် ပြန်ဖွင့်ပေးမယ်</p>';
+  }
+  html += '</div>';
+  document.getElementById("users").innerHTML = html;
+
+  const lookup = document.getElementById("user-lookup");
+  if (lookup) {
+    lookup.onclick = async () => {
+      const value = document.getElementById("user-id").value;
+      try {
+        const res = await fetch("api/user/lookup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user_id: value }),
+        });
+        const data = await res.json();
+        if (!data.ok) { toast(data.message || "မတွေ့ပါ", true); return; }
+        app.user = data.data;
+        render();
+      } catch (err) { toast("Network error", true); }
+    };
+  }
+  if (app.user) {
+    const id = app.user.user_id;
+    const grant = document.getElementById("grant-btn");
+    if (grant) {
+      grant.onclick = () => post("api/user/grant", {
+        user_id: id,
+        plan: document.getElementById("grant-plan").value,
+        days: document.getElementById("grant-days").value,
+      });
+    }
+    const removeSub = document.getElementById("remove-sub");
+    if (removeSub) removeSub.onclick = () => post("api/user/remove_sub", { user_id: id });
+    const banBtn = document.getElementById("ban-btn");
+    if (banBtn) banBtn.onclick = () => post("api/user/ban", { user_id: id });
+    const unbanBtn = document.getElementById("unban-btn");
+    if (unbanBtn) unbanBtn.onclick = () => post("api/user/unban", { user_id: id });
+  }
+  document.querySelectorAll("[data-unban]").forEach(btn => {
+    btn.onclick = () => post("api/user/unban", { user_id: btn.dataset.unban });
+  });
+}
+
+// --------------------------------------------------------------------- subs
 function renderSubs(d) {
   const rows = d.subs || [];
-  let html = '<div class="card"><h2>လက်ရှိ Subscriber (' + rows.length + ')</h2>';
+  const filter = app.subFilter.trim();
+  const shown = rows.filter(r => !filter || String(r.user_id).includes(filter) ||
+    (r.plan_name || "").toLowerCase().includes(filter.toLowerCase()));
+  let html = '<div class="card"><h2>👑 လက်ရှိ Subscriber <small>' + rows.length + ' ယောက်</small></h2>' +
+    '<div class="row" style="margin-bottom:8px"><div class="field">' +
+    '<input id="sub-filter" type="text" placeholder="user id / အစီအစဉ်" value="' +
+    esc(app.subFilter) + '"></div></div>';
   if (!rows.length) {
-    html += '<p class="muted">မရှိသေးပါ။</p>';
+    html += '<p class="empty">မရှိသေးပါ။</p>';
+  } else if (!shown.length) {
+    html += '<p class="empty">ကိုက်ညီတာ မတွေ့ပါ။</p>';
   } else {
-    html += '<table><tr><th>User ID</th><th>အစီအစဉ်</th><th>ကုန်မည့်ရက်</th></tr>';
-    for (const r of rows) {
-      html += '<tr><td>' + esc(r.user_id) + '</td><td>' + esc(r.plan_name) +
+    html += '<table id="sub-table"><tr><th>User ID</th><th>အစီအစဉ်</th><th>ကုန်မည့်ရက်</th></tr>';
+    for (const r of shown) {
+      html += '<tr data-sub="' + esc(r.user_id) + " " + esc((r.plan_name || "").toLowerCase()) +
+        '"><td>' + esc(r.user_id) + '</td><td>' + esc(r.plan_name) +
         '</td><td>' + esc(fmtTime(r.until)) + '</td></tr>';
     }
     html += '</table>';
   }
   html += '</div>';
   document.getElementById("subs").innerHTML = html;
+  const input = document.getElementById("sub-filter");
+  if (input) {
+    input.oninput = () => {
+      app.subFilter = input.value;
+      const needle = app.subFilter.trim().toLowerCase();
+      document.querySelectorAll("#sub-table tr[data-sub]").forEach(row => {
+        row.style.display = !needle || row.dataset.sub.includes(needle) ? "" : "none";
+      });
+    };
+  }
 }
 
+// ------------------------------------------------------------------- promos
 function renderPromos(d) {
   const codes = d.promos || [];
   const usage = d.promo_usage || [];
-  let html = '<div class="card"><h2>ပရိုမိုကုဒ် အသစ်</h2><div class="row">' +
+  let html = '<div class="card"><h2>🎟 ပရိုမိုကုဒ် အသစ်</h2><div class="row">' +
     '<div class="field"><label>ကုဒ်</label><input id="promo-code" type="text" placeholder="SAVE10"></div>' +
     '<div class="field"><label>လျှော့ %</label><input id="promo-percent" type="number" min="1" max="99" value="10"></div>' +
     '<button class="btn primary" id="promo-add">ထည့်</button></div></div>';
-  html += '<div class="card"><h2>ကုဒ်များ (' + codes.length + ')</h2>';
+  html += '<div class="card"><h2>ကုဒ်များ <small>' + codes.length + ' ခု</small></h2>';
   if (!codes.length) {
-    html += '<p class="muted">မရှိသေးပါ။</p>';
+    html += '<p class="empty">မရှိသေးပါ။</p>';
   } else {
     html += '<table><tr><th>ကုဒ်</th><th>%</th><th></th></tr>';
     for (const c of codes) {
-      html += '<tr><td>' + esc(c.code) + '</td><td>' + esc(c.percent) +
-        '</td><td><button class="btn danger" data-del="' + esc(c.code) + '">ဖျက်</button></td></tr>';
+      html += '<tr><td><b>' + esc(c.code) + '</b></td><td>' + esc(c.percent) +
+        '%</td><td style="text-align:right"><button class="btn danger" data-del="' +
+        esc(c.code) + '">ဖျက်</button></td></tr>';
     }
     html += '</table>';
   }
   html += '</div>';
   html += '<div class="card"><h2>အသုံးပြုမှု</h2>';
   if (!usage.length) {
-    html += '<p class="muted">မသုံးရသေးပါ။</p>';
+    html += '<p class="empty">မသုံးရသေးပါ။</p>';
   } else {
     html += '<table><tr><th>ကုဒ်</th><th>အသုံးပြု</th><th>လျှော့ပေးထား</th></tr>';
     for (const u of usage) {
@@ -326,26 +620,59 @@ function renderPromos(d) {
   });
 }
 
+// ----------------------------------------------------------------- settings
+function platformChips(planKey, chosen, catalog) {
+  const set = new Set(chosen || []);
+  let html = '<div class="chips" data-plan-chips="' + esc(planKey) + '">';
+  for (const p of catalog) {
+    html += '<label class="chip' + (set.has(p.key) ? " on" : "") + '">' +
+      '<input type="checkbox" value="' + esc(p.key) + '"' + (set.has(p.key) ? " checked" : "") + '>' +
+      esc(p.label) + '</label>';
+  }
+  html += '</div>';
+  return html;
+}
+
 function renderSettings(d) {
   const plans = d.plans || [];
-  let html = '<div class="card"><h2>Free plan</h2><div class="row">' +
+  let html = '<div class="card"><h2>🆓 Free plan</h2><div class="row">' +
     '<div class="field"><label>တစ်လ ဒေါင်းလုဒ် အရေအတွက် (0 = ကန့်သတ်မချက်)</label>' +
     '<input id="free-limit" type="number" min="0" value="' +
     esc(d.free_limit == null ? 0 : d.free_limit) + '"></div>' +
-    '<button class="btn primary" id="free-save">သိမ်း</button></div></div>';
+    '<button class="btn primary" id="free-save">သိမ်း</button></div>' +
+    '<div style="margin-top:10px">' +
+    platformChips("free", (d.plan_platforms || {}).free, d.platform_catalog || []) +
+    '</div><div class="row" style="margin-top:8px">' +
+    '<button class="btn" data-chip-save="free">Platform သိမ်း</button></div></div>';
+
   for (const p of plans) {
-    html += '<div class="card"><h2>' + esc(p.name) + '</h2><div class="row">' +
+    html += '<div class="card"><h2>💎 ' + esc(p.name) + '</h2><div class="row">' +
       '<div class="field"><label>ဈေးနှုန်း (Ks)</label><input data-plan="' + esc(p.key) +
       '" data-field="price_ks" type="number" min="1" value="' + esc(p.price_ks) + '"></div>' +
       '<div class="field"><label>ဈေးနှုန်း (USDT)</label><input data-plan="' + esc(p.key) +
       '" data-field="price_usdt" type="text" value="' + esc(p.price_usdt) + '"></div>' +
       '<div class="field"><label>ရက်</label><input data-plan="' + esc(p.key) +
       '" data-field="days" type="number" min="1" value="' + esc(p.days) + '"></div>' +
-      '<div class="field"><label>တစ်လ ဒေါင်းလုဒ် (0 = ကန့်သတ်မချက်)</label><input data-plan="' +
+      '<div class="field"><label>တစ်လ ဒေါင်းလုဒ် (0 = မကန့်သတ်)</label><input data-plan="' +
       esc(p.key) + '" data-field="month_limit" type="number" min="0" value="' +
       esc(p.month_limit == null ? 0 : p.month_limit) + '"></div>' +
-      '<button class="btn primary" data-save-plan="' + esc(p.key) + '">သိမ်း</button></div></div>';
+      '<button class="btn primary" data-save-plan="' + esc(p.key) + '">သိမ်း</button></div>' +
+      '<div style="margin-top:10px">' +
+      platformChips(p.key, (d.plan_platforms || {})[p.key], d.platform_catalog || []) +
+      '</div><div class="row" style="margin-top:8px">' +
+      '<button class="btn" data-chip-save="' + esc(p.key) + '">Platform သိမ်း</button></div></div>';
   }
+
+  html += '<div class="card"><h2>💳 ငွေလွှဲ အကောင့်များ</h2>';
+  for (const m of (d.payment_methods || [])) {
+    html += '<div class="row" style="margin-bottom:10px">' +
+      '<div class="field"><label>' + esc(m.label) + (m.has_qr ? ' · QR ရှိ' : ' · QR မရှိ') +
+      '</label><input data-method="' + esc(m.key) + '" type="text" value="' +
+      esc(m.account) + '"></div>' +
+      '<button class="btn" data-save-method="' + esc(m.key) + '">သိမ်း</button></div>';
+  }
+  html += '</div>';
+
   document.getElementById("settings").innerHTML = html;
   const freeBtn = document.getElementById("free-save");
   if (freeBtn) {
@@ -363,27 +690,60 @@ function renderSettings(d) {
       post("api/plan", body);
     };
   });
+  document.querySelectorAll("[data-chip-save]").forEach(btn => {
+    btn.onclick = () => {
+      const box = btn.closest(".card").querySelector('[data-plan-chips]');
+      if (!box) return;
+      const keys = Array.from(box.querySelectorAll("input:checked")).map(i => i.value);
+      post("api/platforms", { key: btn.dataset.chipSave, platforms: keys });
+    };
+  });
+  document.querySelectorAll(".chip input").forEach(inp => {
+    inp.onchange = () => inp.closest(".chip").classList.toggle("on", inp.checked);
+  });
+  document.querySelectorAll("[data-save-method]").forEach(btn => {
+    btn.onclick = () => {
+      const input = document.querySelector('[data-method="' + btn.dataset.saveMethod + '"]');
+      post("api/payment-account", { key: btn.dataset.saveMethod, account: input ? input.value : "" });
+    };
+  });
 }
 
+// ------------------------------------------------------------------- render
 function render() {
   const d = app.data;
   if (!d) return;
   renderOverview(d);
   renderGrowth(d);
   renderPayments(d);
+  renderUsers(d);
   renderSubs(d);
   renderPromos(d);
   renderSettings(d);
+  document.getElementById("uptime").textContent = "Uptime " + uptime(d.uptime_seconds);
+  const jobs = d.jobs || { running: [], waiting: [] };
+  document.getElementById("jobs-pill").textContent =
+    "Jobs " + jobs.running.length + " · Queue " + jobs.waiting.length;
+  const now = new Date();
+  document.getElementById("updated").textContent =
+    "Updated " + String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
 }
 
-async function load() {
+async function load(force) {
   try {
     const res = await fetch("api/state", { cache: "no-store" });
+    if (!res.ok) return;
     const json = await res.json();
     app.data = json.data;
-    render();
+    document.getElementById("loading").style.display = "none";
+    const active = document.activeElement;
+    const typing = active && ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName) &&
+      active.closest("main");
+    if (!typing || force) render();
   } catch (err) {
-    toast("ချိတ်ဆက်မှု မအောင်မြင်ပါ");
+    if (!app.data) {
+      document.getElementById("loading").textContent = "ချိတ်ဆက်မှု မအောင်မြင်ပါ — Refresh နှိပ်ပါ";
+    }
   }
 }
 
@@ -394,10 +754,12 @@ document.getElementById("tabs").addEventListener("click", ev => {
   btn.classList.add("active");
   document.querySelectorAll("main section").forEach(s => s.classList.remove("active"));
   document.getElementById(btn.dataset.tab).classList.add("active");
+  window.scrollTo({ top: 0, behavior: "smooth" });
 });
 
-document.getElementById("refresh").onclick = load;
-load();
+document.getElementById("refresh").onclick = () => load(true);
+load(true);
+setInterval(() => load(false), 15000);
 </script>
 </body>
 </html>

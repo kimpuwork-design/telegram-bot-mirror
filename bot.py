@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import csv
 import html
+import io
 import json
 import logging
 import re
@@ -171,6 +172,7 @@ _platform_stats: PlatformStats | None = None
 _growth: DailyGrowth | None = None
 _bot: Bot | None = None
 _web_runner: object | None = None
+_started_at = 0.0
 _owner_id: int | None = None
 _upload_limit = 49 * 1024 * 1024
 _media_download_limit = CLOUD_MEDIA_DOWNLOAD_LIMIT
@@ -8093,6 +8095,27 @@ def bot_commands(lang: str) -> list[BotCommand]:
     ]
 
 
+def web_jobs_data() -> dict:
+    """Downloads running right now and the ones still waiting for a slot."""
+    running = []
+    waiting = []
+    if _slots is not None:
+        active, queued = _slots.snapshot()
+        for entry in active:
+            percent = entry.progress.percent
+            running.append(
+                {
+                    "owner": entry.owner,
+                    "title": entry.title[:60],
+                    "stage": entry.progress.stage,
+                    "percent": round(percent) if percent is not None else None,
+                }
+            )
+        for entry in queued:
+            waiting.append({"owner": entry.owner, "title": entry.title[:60]})
+    return {"running": running, "waiting": waiting}
+
+
 def web_admin_state() -> dict:
     """Everything the web admin panel shows, as plain JSON data."""
     stats_data = _stats.read() if _stats is not None else None
@@ -8158,6 +8181,30 @@ def web_admin_state() -> dict:
         "memory": list(memory) if memory is not None else None,
         "growth": growth,
         "platforms": platforms,
+        "jobs": web_jobs_data(),
+        "uptime_seconds": (
+            int(time.time() - _started_at) if _started_at else 0
+        ),
+        "payment_methods": [
+            {
+                "key": key,
+                "label": method["label"],
+                "account": method["account"],
+                "has_qr": (
+                    bool(_premium_settings.qr(key))
+                    if _premium_settings is not None
+                    else False
+                ),
+            }
+            for key, method in PAYMENT_METHODS.items()
+        ],
+        "platform_catalog": [
+            {"key": key, "label": label} for key, label in PLATFORMS.items()
+        ],
+        "plan_platforms": {
+            key: sorted(keys) for key, keys in PLAN_PLATFORMS.items()
+        },
+        "bans": _bans.list_ids() if _bans is not None else [],
         "payments": {
             "summary": _payments.summary() if _payments is not None else None,
             "recent": _payments.recent(100) if _payments is not None else [],
@@ -8231,6 +8278,99 @@ async def web_decide_payment(token: str, action: str) -> tuple[bool, str]:
     return True, "Rejected"
 
 
+async def web_payments_csv() -> str:
+    """Every approved payment as CSV text, same columns as /subhistory export."""
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(["user_id", "plan", "days", "method", "amount", "time"])
+    if _payments is not None:
+        for entry in _payments.entries():
+            writer.writerow(
+                [
+                    entry.get("user_id", ""),
+                    entry.get("plan", ""),
+                    entry.get("days", ""),
+                    entry.get("method", ""),
+                    payment_amount_text(entry),
+                    entry.get("at", ""),
+                ]
+            )
+    return out.getvalue()
+
+
+async def web_user_info(user_id: int) -> dict | None:
+    """What the panel shows about one user, or None when nothing is known."""
+    plan = active_subscription(user_id)
+    usage, max_count = usage_with_limits(user_id)
+    banned = _bans.is_banned(user_id) if _bans is not None else False
+    known = _stats is not None and user_id in set(_stats.user_ids())
+    if not known and plan is None and usage.count == 0 and not banned:
+        return None
+    return {
+        "user_id": user_id,
+        "plan": plan[0].key if plan is not None else "free",
+        "plan_name": plan[0].name if plan is not None else None,
+        "until": plan[1] if plan is not None else None,
+        "usage_count": usage.count,
+        "limit": max_count,
+        "remaining": usage.remaining_count if max_count is not None else None,
+        "banned": banned,
+        "known": known,
+    }
+
+
+async def web_grant_sub(user_id: int, days: int, plan: str) -> tuple[bool, str]:
+    if _subs is None:
+        return False, "Subscriptions are not loaded"
+    if plan not in PLANS:
+        return False, "Unknown plan"
+    if days <= 0 or days > 3650:
+        return False, "Days must be between 1 and 3650"
+    until = _subs.grant(user_id, plan, days)
+    return True, f"{PLANS[plan].name} until {until[:10]}"
+
+
+async def web_remove_sub(user_id: int) -> tuple[bool, str]:
+    if _subs is None or not _subs.remove(user_id):
+        return False, "This user has no subscription"
+    return True, "Subscription removed"
+
+
+async def web_ban_user(user_id: int) -> tuple[bool, str]:
+    if _bans is None:
+        return False, "Bans are not loaded"
+    _bans.add(user_id)
+    return True, f"User {user_id} banned"
+
+
+async def web_unban_user(user_id: int) -> tuple[bool, str]:
+    if _bans is None:
+        return False, "Bans are not loaded"
+    if not _bans.remove(user_id):
+        return False, "User is not banned"
+    return True, f"User {user_id} unbanned"
+
+
+async def web_set_payment(key: str, account: str) -> tuple[bool, str]:
+    if _premium_settings is None:
+        return False, "Premium settings are not loaded"
+    method = _premium_settings.set_payment(key, account)
+    if method is None:
+        return False, "Unknown method or empty account"
+    return True, f"{method['label']} saved"
+
+
+async def web_set_platforms(key: str, keys: list[str]) -> tuple[bool, str]:
+    if _premium_settings is None:
+        return False, "Premium settings are not loaded"
+    if key not in PLAN_PLATFORMS:
+        return False, "Unknown plan"
+    chosen = _premium_settings.set_platforms(key, keys)
+    if chosen is None:
+        return False, "Unknown platform"
+    return True, f"Platforms saved for {plan_display_name(key, 'en')}"
+
+
 async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides, _subs
     global _quota_notices
@@ -8240,8 +8380,10 @@ async def main() -> None:
     global _growth
     global _bot
     global _web_runner
+    global _started_at
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
+    _started_at = time.time()
     cfg = config.load()
     state_dir = Path(cfg.state_dir)
     with contextlib.suppress(OSError):
@@ -8301,6 +8443,14 @@ async def main() -> None:
             promo_add=web_promo_add,
             promo_del=web_promo_del,
             decide_payment=web_decide_payment,
+            payments_csv=web_payments_csv,
+            user_info=web_user_info,
+            grant_sub=web_grant_sub,
+            remove_sub=web_remove_sub,
+            ban_user=web_ban_user,
+            unban_user=web_unban_user,
+            set_payment=web_set_payment,
+            set_platforms=web_set_platforms,
         )
         try:
             _web_runner = await adminweb.start_web(

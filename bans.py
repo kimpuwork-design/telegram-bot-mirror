@@ -55,3 +55,8 @@ class BanStore:
             self._data.remove(user_id)
             self._save()
             return True
+
+    def list_ids(self) -> list[int]:
+        """Everyone currently banned, smallest id first."""
+        with self._lock:
+            return sorted(self._data)
