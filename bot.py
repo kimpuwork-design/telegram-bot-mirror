@@ -4789,6 +4789,9 @@ async def notify_premium_notices(bot: Bot) -> None:
         return
     expiring, expired = _subs.take_notices()
     for user_id, plan_name, until in expiring:
+        if _notes is not None:
+            with contextlib.suppress(Exception):
+                await _notes.ensure(user_id)
         lang = user_lang(user_id)
         with contextlib.suppress(TelegramAPIError):
             await bot.send_message(
@@ -4796,6 +4799,9 @@ async def notify_premium_notices(bot: Bot) -> None:
                 i18n.t(lang, "premium_expiring", plan=plan_name, until=until[:10]),
             )
     for user_id, plan_name in expired:
+        if _notes is not None:
+            with contextlib.suppress(Exception):
+                await _notes.ensure(user_id)
         lang = user_lang(user_id)
         with contextlib.suppress(TelegramAPIError):
             await bot.send_message(
