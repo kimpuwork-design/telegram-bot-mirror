@@ -430,6 +430,40 @@ function growthChart(rows) {
     bars + '</svg></div>';
 }
 
+function revenueChart(rows) {
+  const maxKs = Math.max(1, ...rows.map(r => Number(r.Ks) || 0));
+  const maxUsdt = Math.max(1, ...rows.map(r => Number(r.USDT) || 0));
+  const w = 320, h = 150, pad = 14;
+  const barW = (w - pad * 2) / rows.length;
+  let bars = "";
+  rows.forEach((r, i) => {
+    const groupX = pad + i * barW;
+    const ks = Number(r.Ks) || 0;
+    const usdt = Number(r.USDT) || 0;
+    const tip = '<title>' + esc(r.date + " — " + money(ks, usdt)) + '</title>';
+    if (ks > 0) {
+      const bh = Math.max(2, Math.round((h - 34) * (ks / maxKs)));
+      bars += '<rect x="' + (groupX + barW * 0.12).toFixed(1) + '" y="' + (h - 22 - bh) +
+        '" width="' + (barW * 0.38).toFixed(1) + '" height="' + bh +
+        '" rx="2" fill="var(--accent)" opacity=".85">' + tip + '</rect>';
+    }
+    if (usdt > 0) {
+      const bh = Math.max(2, Math.round((h - 34) * (usdt / maxUsdt)));
+      bars += '<rect x="' + (groupX + barW * 0.52).toFixed(1) + '" y="' + (h - 22 - bh) +
+        '" width="' + (barW * 0.38).toFixed(1) + '" height="' + bh +
+        '" rx="2" fill="var(--ok)" opacity=".85">' + tip + '</rect>';
+    }
+    if (i % 5 === 0 || i === rows.length - 1) {
+      bars += '<text x="' + (groupX + barW * 0.5).toFixed(1) + '" y="' + (h - 6) +
+        '" font-size="8" fill="var(--muted)" text-anchor="middle">' +
+        esc(r.date.slice(5)) + '</text>';
+    }
+  });
+  return '<div class="chart"><svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
+    '<line x1="' + pad + '" y1="' + (h - 22) + '" x2="' + (w - pad) + '" y2="' + (h - 22) +
+    '" stroke="var(--line)" stroke-width="1"/>' + bars + '</svg></div>';
+}
+
 function renderGrowth(d) {
   const rows = d.growth || [];
   const peak = Math.max(0, ...rows.map(r => r.downloads));
@@ -467,6 +501,38 @@ function renderPayments(d) {
       '<div class="stat"><span>ဒီလ</span><b class="small">' + esc(money(sum.month.Ks, sum.month.USDT)) + '</b></div>' +
       '</div>';
   }
+  const rev = d.revenue || [];
+  const revKs = rev.reduce((a, r) => a + (Number(r.Ks) || 0), 0);
+  const revUsdt = Math.round(rev.reduce((a, r) => a + (Number(r.USDT) || 0), 0) * 100) / 100;
+  const revPeakKs = Math.max(0, ...rev.map(r => Number(r.Ks) || 0));
+  const revPeakUsdt = Math.max(0, ...rev.map(r => Number(r.USDT) || 0));
+  let bestDay = "-";
+  let bestAmount = "";
+  if (revPeakKs > 0) {
+    const row = rev.find(r => Number(r.Ks) === revPeakKs);
+    bestDay = row.date;
+    bestAmount = money(row.Ks, row.USDT);
+  } else if (revPeakUsdt > 0) {
+    const row = rev.find(r => Number(r.USDT) === revPeakUsdt);
+    bestDay = row.date;
+    bestAmount = money(row.Ks, row.USDT);
+  }
+  html += '<div class="card"><h2>💰 နောက်ဆုံး ၃၀ ရက် ငွေဝင်မှု</h2>' +
+    '<div class="grid" style="margin-bottom:10px">' +
+    '<div class="stat"><span>၃၀ ရက်စုစုပေါင်း</span><b class="small">' +
+    esc(money(revKs, revUsdt)) + '</b></div>' +
+    '<div class="stat"><span>အကောင်းဆုံးနေ့</span><b class="small">' +
+    esc(bestDay + (bestAmount ? " (" + bestAmount + ")" : "")) + '</b></div>' +
+    '</div>';
+  if (revPeakKs === 0 && revPeakUsdt === 0) {
+    html += '<p class="empty">နောက်ဆုံး ၃၀ ရက် ငွေဝင်မှု မရှိသေးပါ။</p>';
+  } else {
+    html += '<div class="chips" style="margin-bottom:6px">' +
+      '<span class="badge" style="color:var(--accent);border-color:currentColor">Ks</span>' +
+      '<span class="badge" style="color:var(--ok);border-color:currentColor">USDT</span>' +
+      '</div>' + revenueChart(rev);
+  }
+  html += '</div>';
   html += '<div class="card"><h2>စောင့်နေတဲ့ ငွေပေးချေမှု <small>' + pay.pending.length + ' ခု</small></h2>';
   if (!pay.pending.length) {
     html += '<p class="empty">စောင့်နေတာ မရှိပါ။</p>';

@@ -8413,6 +8413,14 @@ def web_admin_state() -> dict:
     memory = memory_free()
     app_memory = process_memory_mb()
     growth = _growth.recent(7) if _growth is not None else []
+    revenue = (
+        [
+            {"date": row["date"], "Ks": row["Ks"], "USDT": row["USDT"]}
+            for row in _growth.recent(30)
+        ]
+        if _growth is not None
+        else []
+    )
     platforms = []
     if _platform_stats is not None:
         platforms = [
@@ -8482,6 +8490,7 @@ def web_admin_state() -> dict:
             else None
         ),
         "growth": growth,
+        "revenue": revenue,
         "platforms": platforms,
         "jobs": web_jobs_data(),
         "uptime_seconds": (
