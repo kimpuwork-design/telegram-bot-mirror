@@ -9,8 +9,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "help": {
         "my": (
             "<b>📥 လင့်ပို့ရုံနဲ့ ဒေါင်းလုဒ်ရမယ်</b>\n\n"
-            "• ဗီဒီယိုလင့် — YouTube, TikTok, Facebook, Instagram, X, Vimeo …\n"
-            "• ဖိုင်လင့် — mp4, mp3, pdf, zip, apk …\n"
+            "• ဗီဒီယို/ပိုစ့် — YouTube, TikTok, Facebook, Instagram, X, Pinterest, Threads, Reddit …\n"
+            "• ဖိုင်လင့် — mp4, mp3, pdf, zip, apk · Google Drive, Dropbox\n"
             "• Playlist — ပထမ ၁၀ ပုဒ်၊ တစ်ပုဒ်ချင်း သို့ အားလုံး\n"
             "• Telegram မှ ဗီဒီယို/ဖိုင် — ပို့ရုံနဲ့ ပြန်ပို့မယ် (အဖွဲ့မှာ /save)\n"
             "• Private ချန်နယ် — /tglogin နဲ့ ချိတ်ပါ\n\n"
@@ -20,8 +20,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         ),
         "en": (
             "<b>📥 Send a link to download</b>\n\n"
-            "• Video — YouTube, TikTok, Facebook, Instagram, X, Vimeo …\n"
-            "• File — mp4, mp3, pdf, zip, apk …\n"
+            "• Video/posts — YouTube, TikTok, Facebook, Instagram, X, Pinterest, Threads, Reddit …\n"
+            "• File links — mp4, mp3, pdf, zip, apk · Google Drive, Dropbox\n"
             "• Playlist — first 10 items, one or all\n"
             "• Telegram videos/files — forward here (in groups: /save)\n"
             "• Private channels — link your account with /tglogin\n\n"
@@ -1277,14 +1277,15 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "🔁 More options",
     },
     "profile_short": {
-        "my": "လင့်ပို့ရုံနဲ့ ဗီဒီယို၊ အသံ၊ ဖိုင်တွေ ဒေါင်းလုဒ်လုပ်ပေးတဲ့ ဘော့ — YouTube, TikTok, Facebook, Instagram, X",
-        "en": "Send a link and get the video, audio or file — YouTube, TikTok, Facebook, Instagram, X",
+        "my": "လင့်ပို့ရုံနဲ့ ဗီဒီယို/အသံ/ဖိုင် ဒေါင်းလုဒ်ဘော့ — YouTube, TikTok, Facebook, Instagram, X, Pinterest, Drive",
+        "en": "Send a link to download video, audio or files — YouTube, TikTok, Facebook, Instagram, X, Pinterest, Drive",
     },
     "profile_description": {
         "my": (
             "📥 လင့်ပို့ရုံနဲ့ ဒေါင်းလုဒ်ရမယ်။\n\n"
             "• ဗီဒီယို — YouTube, TikTok, Facebook, Instagram, X, Vimeo\n"
-            "• ဖိုင် — mp4, mp3, pdf, zip, apk …\n"
+            "• ပိုစ့်/ဓာတ်ပုံ — Pinterest, Threads, Bluesky, Reddit, Tumblr, Pixiv\n"
+            "• ဖိုင် — mp4, mp3, pdf, zip, apk · Google Drive / Dropbox\n"
             "• Playlist · စာတန်းထိုး · MP3 / M4A · အပိုင်းဖြတ်\n"
             "• Telegram က ဗီဒီယို/ဖိုင် — ပို့ရုံနဲ့ ပြန်ပို့မယ်\n\n"
             "စတင်ရန် /start ပို့ပါ။"
@@ -1292,7 +1293,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": (
             "📥 Send a link to download.\n\n"
             "• Video — YouTube, TikTok, Facebook, Instagram, X, Vimeo\n"
-            "• File — mp4, mp3, pdf, zip, apk …\n"
+            "• Posts/photos — Pinterest, Threads, Bluesky, Reddit, Tumblr, Pixiv\n"
+            "• Files — mp4, mp3, pdf, zip, apk · Google Drive / Dropbox\n"
             "• Playlist · subtitles · MP3 / M4A · cut a part\n"
             "• Telegram videos/files — forward here\n\n"
             "Send /start to begin."

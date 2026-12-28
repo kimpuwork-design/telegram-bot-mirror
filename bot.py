@@ -14,6 +14,7 @@ import tempfile
 import threading
 import zipfile
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 
@@ -62,6 +63,7 @@ from downloader import (
     human_bytes,
     is_direct_file,
     resolve_direct_filename,
+    rewrite_link,
     split_file,
     split_video,
 )
@@ -1117,7 +1119,7 @@ def extract_urls(text: str) -> list[str]:
     """Every link in the message, in order and without duplicates."""
     urls: list[str] = []
     for match in URL_RE.findall(text or ""):
-        url = match.rstrip(".,;:!?)]}>\"'")
+        url = rewrite_link(match.rstrip(".,;:!?)]}>\"'"))
         if len(url) <= MAX_URL_LEN and url not in urls:
             urls.append(url)
     return urls
@@ -2114,6 +2116,45 @@ GALLERY_VIDEO_EXT = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".ts", ".3gp"}
 GALLERY_AUDIO_EXT = {".mp3", ".m4a", ".ogg", ".opus", ".wav", ".flac", ".aac"}
 GALLERY_PHOTO_LIMIT = 9 * 1024 * 1024
 TGCHATS_PAGE = 10
+# Post and picture sites gallery-dl reads better than yt-dlp.
+GALLERY_FIRST_DOMAINS = (
+    "pinterest.com",
+    "pin.it",
+    "threads.net",
+    "threads.com",
+    "bsky.app",
+    "tumblr.com",
+    "pixiv.net",
+    "deviantart.com",
+    "flickr.com",
+    "imgur.com",
+    "artstation.com",
+    "danbooru.donmai.us",
+    "gelbooru.com",
+)
+
+
+def prefers_gallery(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return any(
+        host == domain or host.endswith("." + domain)
+        for domain in GALLERY_FIRST_DOMAINS
+    )
+
+
+async def gallery_can_read(url: str) -> bool:
+    """Whether gallery-dl can read this link's media."""
+    if _gallery is None or not _gallery.available:
+        return False
+    try:
+        await asyncio.to_thread(_gallery.probe, url)
+    except gallery.GalleryError as exc:
+        log.info("gallery-dl probe failed for %s: %s", url, exc)
+    except Exception:
+        log.exception("gallery-dl probe error for %s", url)
+    else:
+        return True
+    return False
 
 
 async def _send_gallery_file(
@@ -2620,29 +2661,32 @@ async def show_link_choice(
 ) -> None:
     """Probe one link and show its playlist list or its format choices."""
     assert _downloader is not None
+
+    async def use_gallery() -> bool:
+        if not await gallery_can_read(url):
+            return False
+        assert _gallery is not None
+        log.info("using gallery-dl for %s", url)
+        asyncio.create_task(
+            _gallery_flow(
+                bot=bot,
+                chat_id=status.chat.id,
+                status_id=status.message_id,
+                user_id=user_id,
+                lang=lang,
+                url=url,
+            )
+        )
+        return True
+
+    if prefers_gallery(url) and await use_gallery():
+        return
+
     try:
         info = await _downloader.probe(url)
     except Unsupported as exc:
-        if _gallery is not None and _gallery.available:
-            try:
-                await asyncio.to_thread(_gallery.probe, url)
-            except gallery.GalleryError as gallery_exc:
-                log.info("gallery-dl probe failed for %s: %s", url, gallery_exc)
-            except Exception:
-                log.exception("gallery-dl probe error for %s", url)
-            else:
-                log.info("using gallery-dl for %s", url)
-                asyncio.create_task(
-                    _gallery_flow(
-                        bot=bot,
-                        chat_id=status.chat.id,
-                        status_id=status.message_id,
-                        user_id=user_id,
-                        lang=lang,
-                        url=url,
-                    )
-                )
-                return
+        if await use_gallery():
+            return
         log.info("probe failed for %s: %s", url, exc)
         if _stats is not None:
             _stats.add_failed_link()
@@ -5115,6 +5159,63 @@ async def _playlist_flow(
                 )
 
 
+async def _queue_gallery_item(
+    bot: Bot,
+    chat_id: int,
+    progress: Progress,
+    user_id: int,
+    lang: str,
+    url: str,
+    cancel: threading.Event,
+) -> int:
+    """Download one link of a batch with gallery-dl; returns the bytes sent."""
+    assert _gallery is not None and _slots is not None
+    workdir = Path(tempfile.mkdtemp(prefix="tgqgal-"))
+    sent_bytes = 0
+    try:
+        async with _slots.hold(progress, user_id, url, cancel):
+            progress.stage = "downloading"
+            progress.downloaded = 0
+            progress.total = None
+            files = await asyncio.to_thread(_gallery.download, url, workdir, cancel)
+            if cancel.is_set():
+                raise Stopped("stopped by user")
+            files = [path for path in files if path.exists()]
+            if not files:
+                raise Unsupported("nothing was downloaded")
+            title = filename_from_url(url) or url
+            total_files = len(files)
+            for number, path in enumerate(files, 1):
+                if cancel.is_set():
+                    raise Stopped("stopped by user")
+                blocked = quota_exhausted(user_id, lang)
+                if blocked:
+                    break
+                progress.label = i18n.t(
+                    lang, "gallery_progress", index=number, total=total_files
+                )
+                size = path.stat().st_size
+                progress.stage = "uploading"
+                progress.downloaded = size
+                progress.total = size
+                await _send_gallery_file(
+                    bot, chat_id, lang, title, number, total_files, path,
+                    workdir, progress, cancel,
+                )
+                if _quota is not None:
+                    _quota.add(user_id, size)
+                if _stats is not None:
+                    _stats.add_download()
+                sent_bytes += size
+                with contextlib.suppress(OSError):
+                    path.unlink(missing_ok=True)
+    except gallery.GalleryStopped as exc:
+        raise Stopped("stopped by user") from exc
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+    return sent_bytes
+
+
 async def _queue_flow(
     bot: Bot,
     chat_id: int,
@@ -5169,21 +5270,46 @@ async def _queue_flow(
 
             try:
                 info = await _downloader.probe(url)
-            except Unsupported as exc:
-                log.info("queue item unsupported %s: %s", url, exc)
+            except Exception as exc:
+                unsupported = isinstance(exc, Unsupported)
+                if unsupported:
+                    log.info("queue item unsupported %s: %s", url, exc)
+                else:
+                    log.exception("queue item probe failed: %s", url)
+                if await gallery_can_read(url):
+                    try:
+                        await _queue_gallery_item(
+                            bot, chat_id, progress, user_id, lang, url, cancel
+                        )
+                    except Stopped:
+                        stopped_by_button = True
+                        break
+                    except (gallery.GalleryError, Unsupported) as gallery_exc:
+                        log.info("queue gallery failed %s: %s", url, gallery_exc)
+                    except Exception:
+                        log.exception("queue gallery error for %s", url)
+                    else:
+                        if _notes is not None:
+                            _notes.add_history(
+                                user_id, url, filename_from_url(url) or url
+                            )
+                        done += 1
+                        sent.append(
+                            f"{index}. "
+                            + html.escape((filename_from_url(url) or url)[:60])
+                        )
+                        continue
                 if _stats is not None:
                     _stats.add_failed_link()
                 remember_failed(user_id, url)
                 failed.append(
-                    i18n.t(lang, "fail_unsupported", n=index, title=shown_url)
+                    i18n.t(
+                        lang,
+                        "fail_unsupported" if unsupported else "fail_error",
+                        n=index,
+                        title=shown_url,
+                    )
                 )
-                continue
-            except Exception:
-                log.exception("queue item probe failed: %s", url)
-                if _stats is not None:
-                    _stats.add_failed_link()
-                remember_failed(user_id, url)
-                failed.append(i18n.t(lang, "fail_error", n=index, title=shown_url))
                 continue
 
             if info.is_playlist:

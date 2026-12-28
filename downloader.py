@@ -14,7 +14,7 @@ import threading
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, parse_qsl, unquote, urlencode, urlparse, urlunparse
 
 import httpx
 import yt_dlp
@@ -48,8 +48,8 @@ VIDEO_EXT = {
     ".mpg", ".mpeg", ".wmv", ".m2ts",
 }
 AUDIO_EXT = {
-    ".mp3", ".m4a", ".opus", ".ogg", ".oga", ".wav", ".flac", ".aac", ".wma",
-    ".mid", ".amr",
+    ".mp3", ".m4a", ".m4b", ".m4r", ".opus", ".ogg", ".oga", ".wav", ".flac",
+    ".aac", ".wma", ".mid", ".amr", ".aiff", ".aif", ".caf", ".weba",
 }
 OTHER_EXT = {
     # documents
@@ -61,7 +61,7 @@ OTHER_EXT = {
     ".exe", ".bin", ".torrent",
     # pictures and fonts
     ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic",
-    ".svg", ".psd", ".ttf", ".otf",
+    ".heif", ".avif", ".svg", ".psd", ".ttf", ".otf",
 }
 DIRECT_EXT = VIDEO_EXT | AUDIO_EXT | OTHER_EXT
 # Pictures yt-dlp saves as thumbnails, used for the MP3 cover art.
@@ -118,6 +118,8 @@ MIME_EXT = {
     "audio/x-wav": ".wav",
     "audio/flac": ".flac",
     "audio/aac": ".aac",
+    "audio/aiff": ".aiff",
+    "audio/x-aiff": ".aiff",
     "video/mp4": ".mp4",
     "video/quicktime": ".mov",
     "video/x-matroska": ".mkv",
@@ -135,6 +137,7 @@ MIME_EXT = {
     "image/bmp": ".bmp",
     "image/tiff": ".tiff",
     "image/heic": ".heic",
+    "image/avif": ".avif",
     "image/svg+xml": ".svg",
     "font/ttf": ".ttf",
     "font/otf": ".otf",
@@ -293,6 +296,40 @@ def _site_args(url: str) -> dict | None:
     if _host_matches(host, "instagram.com"):
         return {"instagram": {"app_id": ["ios"]}}
     return None
+
+
+_DRIVE_FILE_RE = re.compile(r"/file/d/([A-Za-z0-9_-]{10,})")
+_DRIVE_ID_RE = re.compile(r"[A-Za-z0-9_-]{10,}")
+
+
+def _google_drive_id(parsed) -> str | None:
+    match = _DRIVE_FILE_RE.search(parsed.path)
+    if match:
+        return match.group(1)
+    if parsed.path.startswith(("/open", "/uc")):
+        values = parse_qs(parsed.query).get("id") or []
+        if values and _DRIVE_ID_RE.fullmatch(values[0]):
+            return values[0]
+    return None
+
+
+def rewrite_link(url: str) -> str:
+    """Turn a file host's share page into its direct download link."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if _host_matches(host, "drive.google.com"):
+        file_id = _google_drive_id(parsed)
+        if file_id:
+            return (
+                "https://drive.usercontent.google.com/download"
+                f"?id={file_id}&export=download&confirm=t"
+            )
+    if _host_matches(host, "dropbox.com"):
+        query = dict(parse_qsl(parsed.query, keep_blank_values=True))
+        if query.get("dl") != "1":
+            query["dl"] = "1"
+            return urlunparse(parsed._replace(query=urlencode(query)))
+    return url
 
 
 class Stopped(Exception):

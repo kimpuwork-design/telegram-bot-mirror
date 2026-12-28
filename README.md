@@ -1,8 +1,11 @@
 # Telegram File / Video Downloader Bot
 
 လင့်တစ်ခုပို့လိုက်ရုံနဲ့ ဗီဒီယို၊ အသံ ဒါမှမဟုတ် ဖိုင်ကို ပြန်ပို့ပေးတဲ့ Telegram bot။
-[yt-dlp](https://github.com/yt-dlp/yt-dlp) ကို အသုံးပြုထားတာမို့ YouTube, TikTok, Facebook,
-Instagram, X, Vimeo စတဲ့ ဆိုဒ်တွေ အများစုကို ထောက်ပံ့ပါတယ်။
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) နဲ့ [gallery-dl](https://github.com/mikf/gallery-dl) ကို
+အသုံးပြုထားတာမို့ YouTube, TikTok, Facebook, Instagram, X, Vimeo, Pinterest, Threads, Bluesky,
+Reddit, Tumblr, Pixiv, DeviantArt, Flickr, Imgur, SoundCloud စတဲ့ ဆိုဒ်တွေ အများစုကို
+ထောက်ပံ့ပါတယ်။ Google Drive နဲ့ Dropbox ရဲ့ share link တွေကိုလည်း တိုက်ရိုက်ဖိုင်လင့်အဖြစ်
+ပြောင်းပေးတယ်။
 
 ## လုပ်ဆောင်နိုင်တာများ
 
