@@ -1448,6 +1448,7 @@ _STRINGS: dict[str, dict[str, str]] = {
             "• /setpremium [premium|vip] limit [တစ်လ အရေအတွက်] (0 = ကန့်သတ်ချက် မရှိ)\n"
             "• /setpremium [free|premium|vip] platforms [youtube,tiktok,direct|all|none]\n"
             "• /setpremium pay kbzpay|wavepay|binance [အကောင့်/နံပါတ်]\n"
+            "• QR ဓာတ်ပုံ — caption မှာ /setpremium qr kbzpay|wavepay|binance (ဖျက်ရန် /setpremium qr <method> del)\n"
             "လက်ရှိ ကြည့်ရန် — /setpremium"
         ),
         "en": (
@@ -1459,6 +1460,7 @@ _STRINGS: dict[str, dict[str, str]] = {
             "• /setpremium [premium|vip] limit [count per month] (0 = unlimited)\n"
             "• /setpremium [free|premium|vip] platforms [youtube,tiktok,direct|all|none]\n"
             "• /setpremium pay kbzpay|wavepay|binance [account]\n"
+            "• QR photo — caption /setpremium qr kbzpay|wavepay|binance (remove with /setpremium qr <method> del)\n"
             "To see the current settings — /setpremium"
         ),
     },
@@ -1479,6 +1481,28 @@ _STRINGS: dict[str, dict[str, str]] = {
     "setpremium_pay_done": {
         "my": "✅ <b>{method}</b> အကောင့်ကို <code>{account}</code> ပြောင်းပြီးပါပြီ။",
         "en": "✅ <b>{method}</b> account set to <code>{account}</code>.",
+    },
+    "setpremium_qr_usage": {
+        "my": (
+            "📷 QR ကုဒ် ဓာတ်ပုံကို caption မှာ /setpremium qr kbzpay|wavepay|binance "
+            "ရေးပြီး ပို့ပါ။\nဖျက်ရန် — /setpremium qr <method> del"
+        ),
+        "en": (
+            "📷 Send the QR code photo with the caption "
+            "/setpremium qr kbzpay|wavepay|binance\nTo remove — /setpremium qr <method> del"
+        ),
+    },
+    "setpremium_qr_done": {
+        "my": "✅ <b>{method}</b> QR ကုဒ် ဓာတ်ပုံ သိမ်းပြီးပါပြီ — ချက်ချင်း အသက်ဝင်ပါပြီ။",
+        "en": "✅ <b>{method}</b> QR code image saved — it is live right away.",
+    },
+    "setpremium_qr_deleted": {
+        "my": "✅ <b>{method}</b> QR ကုဒ် ဓာတ်ပုံ ဖျက်ပြီးပါပြီ။",
+        "en": "✅ <b>{method}</b> QR code image removed.",
+    },
+    "setpremium_qr_missing": {
+        "my": "📊 <b>{method}</b> မှာ QR ကုဒ် ဓာတ်ပုံ မရှိပါ။",
+        "en": "📊 <b>{method}</b> has no QR code image.",
     },
     "setpremium_bad": {
         "my": "❌ တန်ဖိုး မမှန်ပါ — /setpremium နဲ့ အသုံးပြုနည်း ကြည့်ပါ။",

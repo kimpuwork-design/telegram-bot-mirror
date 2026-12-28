@@ -123,6 +123,7 @@ class PremiumSettings:
         self.path = path
         self._free_default = free_default
         self._free_limit: int | None = free_default
+        self._qr: dict[str, str] = {}
         self._lock = threading.Lock()
         self._data = self._load()
         self._apply(self._data)
@@ -206,6 +207,44 @@ class PremiumSettings:
                 cleaned = account.strip()
                 if cleaned:
                     method["account"] = cleaned
+        self._qr = {}
+        saved_qr = data.get("qr")
+        if isinstance(saved_qr, dict):
+            for key in PAYMENT_METHODS:
+                file_id = saved_qr.get(key)
+                if isinstance(file_id, str) and file_id.strip():
+                    self._qr[key] = file_id.strip()
+
+    def qr(self, method_key: str) -> str | None:
+        """The Telegram file id of this method's QR image, if the owner set one."""
+        return self._qr.get(method_key)
+
+    def set_qr(self, method_key: str, file_id: str) -> bool:
+        """Save a payment method's QR image, live at once."""
+        cleaned = file_id.strip()
+        if method_key not in PAYMENT_METHODS or not cleaned:
+            return False
+        with self._lock:
+            self._qr[method_key] = cleaned
+            saved_qr = self._data.get("qr")
+            if not isinstance(saved_qr, dict):
+                saved_qr = {}
+                self._data["qr"] = saved_qr
+            saved_qr[method_key] = cleaned
+            self._save()
+        return True
+
+    def clear_qr(self, method_key: str) -> bool:
+        """Remove a payment method's QR image."""
+        with self._lock:
+            if method_key not in self._qr:
+                return False
+            self._qr.pop(method_key, None)
+            saved_qr = self._data.get("qr")
+            if isinstance(saved_qr, dict):
+                saved_qr.pop(method_key, None)
+            self._save()
+        return True
 
     def set_free_limit(self, limit: int) -> int | None:
         """Change the Free plan's monthly download limit (0 = unlimited)."""

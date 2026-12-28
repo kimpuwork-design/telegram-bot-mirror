@@ -1743,17 +1743,26 @@ async def on_premium_pay(callback: CallbackQuery) -> None:
         "promo": promo[0] if promo else "",
         "percent": str(percent) if percent else "",
     }
-    await callback.message.answer(
-        i18n.t(
-            lang,
-            "premium_pay_instructions",
-            plan=plan.name,
-            method=method["label"],
-            price=premium_price(plan, parts[3], percent),
-            account=html.escape(method["account"]),
-        ),
-        reply_markup=None,
+    instructions = i18n.t(
+        lang,
+        "premium_pay_instructions",
+        plan=plan.name,
+        method=method["label"],
+        price=premium_price(plan, parts[3], percent),
+        account=html.escape(method["account"]),
     )
+    qr_file = (
+        _premium_settings.qr(parts[3]) if _premium_settings is not None else None
+    )
+    if qr_file:
+        try:
+            await callback.message.answer_photo(
+                qr_file, caption=instructions, reply_markup=None
+            )
+            return
+        except TelegramAPIError:
+            log.info("QR photo failed for %s, sending text only", parts[3])
+    await callback.message.answer(instructions, reply_markup=None)
 
 
 @router.callback_query(F.data.startswith("pa:"))
@@ -4743,6 +4752,24 @@ async def on_message(message: Message, bot: Bot) -> None:
                 )
             )
             return
+        if pieces[1].lower() == "qr":
+            if len(pieces) != 4 or pieces[3].lower() != "del":
+                await message.reply(i18n.t(lang, "setpremium_qr_usage"))
+                return
+            method_key = pieces[2].lower()
+            if method_key not in PAYMENT_METHODS:
+                await message.reply(i18n.t(lang, "setpremium_qr_usage"))
+                return
+            label = PAYMENT_METHODS[method_key]["label"]
+            if _premium_settings.clear_qr(method_key):
+                await message.reply(
+                    i18n.t(lang, "setpremium_qr_deleted", method=label)
+                )
+            else:
+                await message.reply(
+                    i18n.t(lang, "setpremium_qr_missing", method=label)
+                )
+            return
         if pieces[1].lower() == "free":
             if len(pieces) != 4 or pieces[2].lower() != "limit":
                 await message.reply(i18n.t(lang, "setpremium_usage"))
@@ -5197,6 +5224,42 @@ async def on_media(message: Message, bot: Bot) -> None:
             return
         _announce_pending.discard(message.from_user.id)
         await start_media_announce(bot, message, lang)
+        return
+    if caption_command == "/setpremium":
+        lang = user_lang(message.from_user.id)
+        if (
+            _owner_id is None
+            or message.from_user.id != _owner_id
+            or _premium_settings is None
+        ):
+            await message.reply(i18n.t(lang, "admin_denied"))
+            return
+        pieces = caption.split()
+        method_key = pieces[2].lower() if len(pieces) == 3 else ""
+        if (
+            len(pieces) != 3
+            or pieces[1].lower() != "qr"
+            or method_key not in PAYMENT_METHODS
+        ):
+            await message.reply(i18n.t(lang, "setpremium_qr_usage"))
+            return
+        file_id = None
+        if message.photo:
+            file_id = message.photo[-1].file_id
+        elif message.document and (message.document.mime_type or "").startswith(
+            "image/"
+        ):
+            file_id = message.document.file_id
+        if not file_id or not _premium_settings.set_qr(method_key, file_id):
+            await message.reply(i18n.t(lang, "setpremium_qr_usage"))
+            return
+        await message.reply(
+            i18n.t(
+                lang,
+                "setpremium_qr_done",
+                method=PAYMENT_METHODS[method_key]["label"],
+            )
+        )
         return
     if caption_command in ("/setcookies", "/delcookies"):
         lang = user_lang(message.from_user.id)
