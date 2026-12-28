@@ -78,8 +78,10 @@ class ReferralStore:
         rows = sorted(counts.items(), key=lambda row: (-row[1], row[0]))
         return rows[:limit]
 
-    def bonus(self, user_id: int) -> int:
+    def bonus(self, user_id: int, per: int = BONUS_PER_INVITE) -> int:
         """Extra downloads this user earned in the current UTC month."""
+        if per <= 0:
+            return 0
         month = self._month()
         key = str(user_id)
         with self._lock:
@@ -91,5 +93,5 @@ class ReferralStore:
             if not str(entry.get("at", "")).startswith(month):
                 continue
             if new_user == key or entry.get("inviter") == user_id:
-                total += BONUS_PER_INVITE
+                total += per
         return total

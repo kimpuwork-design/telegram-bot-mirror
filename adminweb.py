@@ -32,6 +32,7 @@ PROVIDER_METHODS = (
     "unban_user",
     "set_payment",
     "set_platforms",
+    "set_bot_settings",
     "logs",
     "jobs",
     "announce",
@@ -319,6 +320,13 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         )
         return _result(ok, message)
 
+    async def set_bot_settings(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        ok, message = await provider.set_bot_settings(body)
+        return _result(ok, message)
+
     app.router.add_get("/", index)
     app.router.add_get("/api/state", state)
     app.router.add_get("/api/logs", logs)
@@ -339,6 +347,7 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     app.router.add_post("/api/user/unban", unban_user)
     app.router.add_post("/api/payment-account", set_payment)
     app.router.add_post("/api/platforms", set_platforms)
+    app.router.add_post("/api/bot-settings", set_bot_settings)
     return app
 
 

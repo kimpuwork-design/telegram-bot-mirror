@@ -861,6 +861,27 @@ function renderSettings(d) {
   }
   html += '</div>';
 
+  const bs = d.bot_settings || {};
+  html += '<div class="card"><h2>⚙️ ဘော့ ဆက်တင်</h2>' +
+    '<div class="row">' +
+    '<div class="field"><label>Maintenance (ခေတ္တရပ်ထားမှု)</label>' +
+    '<select id="bot-maintenance"><option value="0"' + (bs.maintenance ? "" : " selected") +
+    '>ပိတ်</option><option value="1"' + (bs.maintenance ? " selected" : "") + '>ဖွင့်</option></select></div>' +
+    '<div class="field"><label>Group auto (အဖွဲ့ထဲ အလိုအလျောက်သိမ်း)</label>' +
+    '<select id="bot-groupauto"><option value="0"' + (bs.group_auto ? "" : " selected") +
+    '>ပိတ်</option><option value="1"' + (bs.group_auto ? " selected" : "") + '>ဖွင့်</option></select></div>' +
+    '</div><div class="row" style="margin-top:8px">' +
+    '<div class="field"><label>အလိုအလျောက်ဖျက် မိနစ် (0 = ပိတ်)</label>' +
+    '<input id="bot-autodelete" type="number" min="0" value="' +
+    esc(bs.autodelete_minutes == null ? 0 : bs.autodelete_minutes) + '"></div>' +
+    '<div class="field"><label>အခမဲ့ trial ရက် (0 = ပိတ်)</label>' +
+    '<input id="bot-trial" type="number" min="0" value="' +
+    esc(bs.trial_days == null ? 0 : bs.trial_days) + '"></div>' +
+    '<div class="field"><label>Invite အပိုဒေါင်းလုဒ်</label>' +
+    '<input id="bot-invite" type="number" min="0" value="' +
+    esc(bs.invite_bonus == null ? 0 : bs.invite_bonus) + '"></div>' +
+    '<button class="btn primary" id="bot-settings-save">သိမ်း</button></div></div>';
+
   document.getElementById("settings").innerHTML = html;
   const freeBtn = document.getElementById("free-save");
   if (freeBtn) {
@@ -895,6 +916,18 @@ function renderSettings(d) {
       post("api/payment-account", { key: btn.dataset.saveMethod, account: input ? input.value : "" });
     };
   });
+  const botSave = document.getElementById("bot-settings-save");
+  if (botSave) {
+    botSave.onclick = () => {
+      post("api/bot-settings", {
+        maintenance: document.getElementById("bot-maintenance").value === "1",
+        group_auto: document.getElementById("bot-groupauto").value === "1",
+        autodelete_minutes: document.getElementById("bot-autodelete").value,
+        trial_days: document.getElementById("bot-trial").value,
+        invite_bonus: document.getElementById("bot-invite").value,
+      });
+    };
+  }
 }
 
 // --------------------------------------------------------------------- logs

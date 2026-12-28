@@ -55,6 +55,7 @@ import i18n
 import telegram_user
 from telegram_user import Account, AccountError, PasswordNeeded
 from bans import BanStore
+from botsettings import BotSettings
 from chatstore import MAX_FOLLOWS, ChatNotes
 from history import Entry
 from quota import MonthlyQuota, QuotaNotices, QuotaOverrides, Usage
@@ -192,6 +193,7 @@ _web_runner: object | None = None
 _admin_webapp_url: str | None = None
 _log_buffer: LogBuffer | None = None
 _schedule: ScheduleStore | None = None
+_bot_settings: BotSettings | None = None
 _announce_state: dict = {
     "running": False,
     "sent": 0,
@@ -219,6 +221,52 @@ _tgchat_media: dict[str, list[tuple[str, telegram_user.MediaItem]]] = {}
 
 
 # --------------------------------------------------------------------- helpers
+
+
+def apply_bot_settings() -> None:
+    """Copy the saved panel settings into the live switches."""
+    global _maintenance, _group_auto, _autodelete_minutes
+    if _bot_settings is None:
+        return
+    _maintenance = _bot_settings.maintenance
+    _group_auto = _bot_settings.group_auto
+    _autodelete_minutes = _bot_settings.autodelete_minutes
+
+
+def save_maintenance(on: bool) -> None:
+    """Switch maintenance mode on or off and remember it for restarts."""
+    global _maintenance
+    _maintenance = on
+    if _bot_settings is not None:
+        _bot_settings.set_maintenance(on)
+
+
+def save_group_auto(on: bool) -> None:
+    global _group_auto
+    _group_auto = on
+    if _bot_settings is not None:
+        _bot_settings.set_group_auto(on)
+
+
+def save_autodelete(minutes: int) -> None:
+    global _autodelete_minutes
+    _autodelete_minutes = minutes
+    if _bot_settings is not None:
+        _bot_settings.set_autodelete(minutes)
+
+
+def trial_days() -> int:
+    """Days of the free Premium trial; 0 when the trial is off."""
+    if _bot_settings is not None:
+        return _bot_settings.trial_days
+    return TRIAL_DAYS
+
+
+def invite_bonus() -> int:
+    """Extra downloads each side gets for one invite."""
+    if _bot_settings is not None:
+        return _bot_settings.invite_bonus
+    return BONUS_PER_INVITE
 
 
 def user_lang(user_id: int) -> str:
@@ -1190,7 +1238,7 @@ def user_download_limit(user_id: int) -> int | None:
             assert _quota is not None
             limit = _quota.max_downloads
     if limit is not None and _referrals is not None:
-        limit += _referrals.bonus(user_id)
+        limit += _referrals.bonus(user_id, per=invite_bonus())
     return limit
 
 
@@ -1304,7 +1352,8 @@ async def show_invite(
     if user_id is None:
         user_id = message.from_user.id
     count = _referrals.count(user_id) if _referrals is not None else 0
-    bonus = _referrals.bonus(user_id) if _referrals is not None else 0
+    per = invite_bonus()
+    bonus = _referrals.bonus(user_id, per=per) if _referrals is not None else 0
     await message.answer(
         i18n.t(
             lang,
@@ -1312,7 +1361,7 @@ async def show_invite(
             link=invite_link(user_id),
             count=count,
             bonus=bonus,
-            per=BONUS_PER_INVITE,
+            per=per,
         ),
         disable_web_page_preview=True,
     )
@@ -1333,6 +1382,7 @@ async def handle_referral(
         return
     if not _referrals.record(user_id, inviter_id):
         return
+    per = invite_bonus()
     user = message.from_user
     name = f"@{user.username}" if user.username else (user.full_name or str(user.id))
     with contextlib.suppress(TelegramAPIError):
@@ -1342,12 +1392,10 @@ async def handle_referral(
                 user_lang(inviter_id),
                 "invite_joined",
                 name=html.escape(name[:100]),
-                per=BONUS_PER_INVITE,
+                per=per,
             ),
         )
-    await message.answer(
-        i18n.t(i18n.DEFAULT, "invite_new_bonus", per=BONUS_PER_INVITE)
-    )
+    await message.answer(i18n.t(i18n.DEFAULT, "invite_new_bonus", per=per))
 
 
 def plan_limit_text(plan: Plan, lang: str) -> str:
@@ -1872,7 +1920,7 @@ def setpremium_text(lang: str) -> str:
 
 def trial_available(user_id: int) -> bool:
     """True when this user may still take the free trial."""
-    if _trials is None or _subs is None:
+    if _trials is None or _subs is None or trial_days() <= 0:
         return False
     if _trials.claimed(user_id):
         return False
@@ -1904,7 +1952,7 @@ def premium_keyboard(user_id: int, lang: str) -> InlineKeyboardMarkup:
         rows.append(
             [
                 button(
-                    i18n.t(lang, "premium_trial_button", days=TRIAL_DAYS),
+                    i18n.t(lang, "premium_trial_button", days=trial_days()),
                     "pr:trial",
                     "primary",
                 )
@@ -2061,7 +2109,8 @@ async def on_premium_trial(callback: CallbackQuery) -> None:
     assert callback.message is not None
     lang = user_lang(callback.from_user.id)
     user_id = callback.from_user.id
-    if _subs is None or _trials is None:
+    days = trial_days()
+    if _subs is None or _trials is None or days <= 0:
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
         return
     if _trials.claimed(user_id):
@@ -2075,7 +2124,7 @@ async def on_premium_trial(callback: CallbackQuery) -> None:
     if not _trials.claim(user_id):
         await callback.answer(i18n.t(lang, "premium_trial_used"), show_alert=True)
         return
-    until = _subs.grant(user_id, "premium", TRIAL_DAYS)
+    until = _subs.grant(user_id, "premium", days)
     await callback.answer()
     await callback.message.answer(
         i18n.t(
@@ -5599,9 +5648,9 @@ async def on_message(message: Message, bot: Bot) -> None:
         pieces = text.split(None, 1)
         raw = pieces[1].strip().lower() if len(pieces) > 1 else ""
         if raw == "on":
-            _group_auto = True
+            save_group_auto(True)
         elif raw == "off":
-            _group_auto = False
+            save_group_auto(False)
         elif raw:
             await message.reply(i18n.t(lang, "groupauto_usage"))
             return
@@ -5618,9 +5667,9 @@ async def on_message(message: Message, bot: Bot) -> None:
         pieces = text.split(None, 1)
         raw = pieces[1].strip().lower() if len(pieces) > 1 else ""
         if raw == "on":
-            _maintenance = True
+            save_maintenance(True)
         elif raw == "off":
-            _maintenance = False
+            save_maintenance(False)
         elif raw:
             await message.reply(i18n.t(lang, "maintenance_usage"))
             return
@@ -5699,7 +5748,7 @@ async def on_message(message: Message, bot: Bot) -> None:
                 i18n.t(lang, "autodelete_usage", minutes=_autodelete_minutes)
             )
             return
-        _autodelete_minutes = minutes
+        save_autodelete(minutes)
         if minutes == 0:
             await message.reply(i18n.t(lang, "autodelete_off"))
         else:
@@ -8671,6 +8720,13 @@ def web_admin_state() -> dict:
         "free_limit": (
             _premium_settings.free_limit if _premium_settings is not None else None
         ),
+        "bot_settings": {
+            "maintenance": _maintenance,
+            "group_auto": _group_auto,
+            "autodelete_minutes": _autodelete_minutes,
+            "trial_days": trial_days(),
+            "invite_bonus": invite_bonus(),
+        },
         "log_counts": (
             _log_buffer.counts()
             if _log_buffer is not None
@@ -8825,6 +8881,36 @@ async def web_set_platforms(key: str, keys: list[str]) -> tuple[bool, str]:
     return True, f"Platforms saved for {plan_display_name(key, 'en')}"
 
 
+async def web_set_bot_settings(changes: dict) -> tuple[bool, str]:
+    """Save the panel's maintenance, group auto, autodelete, trial and invite values."""
+    if _bot_settings is None:
+        return False, "Bot settings are not loaded"
+    updates: dict[str, object] = {}
+    for name in ("maintenance", "group_auto"):
+        if name in changes:
+            value = changes[name]
+            if not isinstance(value, bool):
+                return False, f"{name} must be true or false"
+            updates[name] = value
+    for name in ("autodelete_minutes", "trial_days", "invite_bonus"):
+        if name in changes:
+            value = changes[name]
+            if isinstance(value, bool):
+                return False, f"{name} must be a whole number"
+            try:
+                number = int(str(value).strip())
+            except (TypeError, ValueError):
+                return False, f"{name} must be a whole number"
+            if number < 0:
+                return False, f"{name} must be 0 or more"
+            updates[name] = number
+    if not updates:
+        return False, "Nothing to change"
+    _bot_settings.update(**updates)
+    apply_bot_settings()
+    return True, "Bot settings saved"
+
+
 def web_logs() -> dict:
     """Recent warnings and errors kept in memory for the panel."""
     if _log_buffer is None:
@@ -8965,6 +9051,7 @@ async def main() -> None:
     global _admin_webapp_url
     global _log_buffer
     global _schedule
+    global _bot_settings, _maintenance, _group_auto, _autodelete_minutes
     global _started_at
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
@@ -8995,6 +9082,8 @@ async def main() -> None:
     _growth = DailyGrowth(state_dir / "growth.json")
     _report_state = ReportState(state_dir / "report_state.json")
     _schedule = ScheduleStore(state_dir / "broadcast_schedule.json")
+    _bot_settings = BotSettings(state_dir / "bot_settings.json")
+    apply_bot_settings()
     _owner_id = cfg.owner_id
     _upload_limit = cfg.max_upload_bytes
     _media_download_limit = (
@@ -9041,6 +9130,7 @@ async def main() -> None:
             unban_user=web_unban_user,
             set_payment=web_set_payment,
             set_platforms=web_set_platforms,
+            set_bot_settings=web_set_bot_settings,
             logs=web_logs,
             jobs=web_jobs,
             announce=web_announce,
