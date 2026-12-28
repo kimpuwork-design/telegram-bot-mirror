@@ -152,6 +152,7 @@
   .chip.on { border-color: var(--accent); color: var(--accent); background: rgba(59, 130, 246, .1); }
   .chip input { display: none; }
   .user-box { border: 1px dashed var(--line); border-radius: 14px; padding: 12px; margin-top: 10px; }
+  .slip-img { display: block; max-width: 100%; max-height: 220px; margin-top: 8px; border-radius: 12px; border: 1px solid var(--line); object-fit: contain; background: var(--bg-soft); }
   .kv { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
   .kv:last-child { border-bottom: 0; }
   .empty { color: var(--muted); font-size: 13px; margin: 4px 0; }
@@ -576,12 +577,21 @@ function renderPayments(d) {
     html += '<p class="empty">စောင့်နေတာ မရှိပါ။</p>';
   } else {
     for (const p of pay.pending) {
+      const slipHref = p.slip ? "api/slip?file=" + encodeURIComponent(p.slip) : "";
+      const slipBox = slipHref
+        ? '<a href="' + esc(slipHref) + '" target="_blank" rel="noopener">' +
+          '<img class="slip-img" src="' + esc(slipHref) + '" alt="ပြေစာ" loading="lazy" ' +
+          'onerror="this.style.display=\'none\'"></a>' +
+          '<div class="tiny" style="margin-top:4px"><a href="' + esc(slipHref) +
+          '" target="_blank" rel="noopener">🧾 ပြေစာ ကြည့်ရန်</a></div>'
+        : '<div class="muted tiny" style="margin-top:6px">🧾 ပြေစာ မပါ</div>';
       html += '<div class="user-box" style="margin-top:8px">' +
         '<div class="row" style="justify-content:space-between;align-items:center">' +
         '<b>' + esc(p.plan) + ' · ' + esc(p.price) + '</b>' +
         '<span class="badge">' + esc(p.method) + '</span></div>' +
         '<div class="muted tiny" style="margin-top:4px">user ' + esc(p.user_id) +
         (p.promo ? ' · promo ' + esc(p.promo) + ' ' + esc(p.percent) + '%' : '') + '</div>' +
+        slipBox +
         '<div class="row" style="margin-top:8px"><div class="field">' +
         '<input data-reason="' + esc(p.token) + '" type="text" placeholder="ပယ်ရတဲ့ အကြောင်းပြချက်"></div></div>' +
         '<div class="row" style="margin-top:10px">' +
@@ -614,12 +624,16 @@ function renderPayments(d) {
   if (!rows.length) {
     html += '<p class="empty">မှတ်တမ်း မရှိပါ။</p>';
   } else {
-    html += '<table id="pay-table"><tr><th>အချိန်</th><th>User</th><th>အစီအစဉ်</th><th>ငွေ</th></tr>';
+    html += '<table id="pay-table"><tr><th>အချိန်</th><th>User</th><th>အစီအစဉ်</th><th>ငွေ</th><th>ပြေစာ</th></tr>';
     for (const r of rows) {
+      const slipCell = r.slip
+        ? '<a href="' + esc("api/slip?file=" + encodeURIComponent(r.slip)) +
+          '" target="_blank" rel="noopener">🧾 ကြည့်</a>'
+        : '<span class="muted">—</span>';
       html += '<tr data-uid="' + esc(r.user_id) + '"><td>' + esc(fmtTime(r.at)) + '</td><td>' + esc(r.user_id) +
         '</td><td>' + esc(r.plan) + ' · ' + esc(r.method) +
         (r.promo ? ' · <span class="badge">' + esc(r.promo) + '</span>' : '') +
-        '</td><td>' + esc(r.amount + " " + r.currency) + '</td></tr>';
+        '</td><td>' + esc(r.amount + " " + r.currency) + '</td><td>' + slipCell + '</td></tr>';
     }
     html += '</table>';
   }

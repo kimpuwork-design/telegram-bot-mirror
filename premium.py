@@ -515,6 +515,7 @@ class PaymentLog:
         currency: str,
         promo: str = "",
         discount: int | float = 0,
+        slip: str = "",
     ) -> None:
         """Add one approved payment with its amount and the time it was approved."""
         entry = {
@@ -529,6 +530,8 @@ class PaymentLog:
             "status": "approved",
             "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
+        if slip:
+            entry["slip"] = slip
         self._append(entry)
 
     def record_rejected(
@@ -542,6 +545,7 @@ class PaymentLog:
         currency: str = "",
         promo: str = "",
         discount: int | float = 0,
+        slip: str = "",
     ) -> None:
         """Add one rejected payment request with the reason the owner gave."""
         entry = {
@@ -557,6 +561,8 @@ class PaymentLog:
             "reason": reason,
             "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
+        if slip:
+            entry["slip"] = slip
         self._append(entry)
 
     def _append(self, entry: dict) -> None:

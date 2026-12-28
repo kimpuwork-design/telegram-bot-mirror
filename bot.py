@@ -2034,6 +2034,15 @@ async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
     if percent <= 0:
         percent = 0
         promo_code = ""
+    slip = ""
+    if message.photo:
+        slip = message.photo[-1].file_id
+    elif message.video:
+        slip = message.video.file_id
+    elif message.animation:
+        slip = message.animation.file_id
+    elif message.document:
+        slip = message.document.file_id
     token = secrets.token_hex(6)
     _premium_requests[token] = {
         "user_id": user_id,
@@ -2042,6 +2051,7 @@ async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
         "lang": lang,
         "promo": promo_code,
         "percent": percent,
+        "slip": slip,
     }
     while len(_premium_requests) > 500:
         _premium_requests.pop(next(iter(_premium_requests)), None)
@@ -2066,6 +2076,9 @@ async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
             code=html.escape(promo_code),
             percent=percent,
         )
+    user_caption = (message.caption or "").strip()
+    if user_caption and not user_caption.startswith("/"):
+        caption += "\n\n<code>" + html.escape(user_caption[:300]) + "</code>"
     markup = InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -2293,6 +2306,7 @@ async def apply_payment_decision(
                 currency,
                 promo=str(request.get("promo", "")),
                 discount=discount if percent else 0,
+                slip=str(request.get("slip", "")),
             )
             if _growth is not None:
                 _growth.add_money(amount, currency)
@@ -2329,6 +2343,7 @@ async def apply_payment_decision(
             amount=amount,
             currency=currency,
             promo=str(request.get("promo", "")),
+            slip=str(request.get("slip", "")),
         )
     text = i18n.t(request["lang"], "premium_rejected")
     if reason:
@@ -5981,7 +5996,7 @@ async def on_media(message: Message, bot: Bot) -> None:
     if (
         message.from_user is not None
         and message.from_user.id in _premium_pending
-        and not caption_command
+        and not caption_command.startswith("/")
     ):
         await handle_premium_receipt(bot, message, user_lang(message.from_user.id))
         return
@@ -8685,6 +8700,7 @@ def web_admin_state() -> dict:
                 "method": method["label"] if method is not None else method_key,
                 "promo": str(request.get("promo", "")),
                 "percent": percent,
+                "slip": str(request.get("slip", "")),
                 "price": (
                     premium_price(plan, method_key, percent or None)
                     if plan is not None
@@ -8872,6 +8888,69 @@ async def web_payments_csv() -> str:
                 ]
             )
     return out.getvalue()
+
+
+MAX_SLIP_BYTES = 20 * 1024 * 1024
+
+
+def _slip_mime(file_path: str) -> str:
+    suffix = Path(str(file_path)).suffix.lower()
+    return {
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+        ".pdf": "application/pdf",
+        ".mp4": "video/mp4",
+    }.get(suffix, "application/octet-stream")
+
+
+async def web_payment_slip(file_id: str) -> tuple[bytes, str] | None:
+    """The image or file of one payment slip the bot received."""
+    if _bot is None:
+        return None
+    wanted = str(file_id or "").strip()
+    known = {
+        str(request.get("slip", ""))
+        for request in _premium_requests.values()
+        if request.get("slip")
+    }
+    if _payments is not None:
+        known.update(
+            str(entry.get("slip", ""))
+            for entry in _payments.recent(500)
+            if entry.get("slip")
+        )
+    if not wanted or wanted not in known:
+        return None
+    try:
+        remote = await _bot.get_file(wanted)
+        if not remote.file_path:
+            return None
+        if remote.file_size and remote.file_size > MAX_SLIP_BYTES:
+            return None
+        url = _bot.session.api.file_url(_bot.token, remote.file_path)
+        stream = _bot.session.stream_content(
+            url=url,
+            timeout=60,
+            chunk_size=64 * 1024,
+            raise_for_status=True,
+        )
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in stream:
+            size += len(chunk)
+            if size > MAX_SLIP_BYTES:
+                return None
+            chunks.append(chunk)
+    except Exception:
+        log.exception("payment slip download failed")
+        return None
+    data = b"".join(chunks)
+    if not data:
+        return None
+    return data, _slip_mime(remote.file_path)
 
 
 async def web_user_info(user_id: int) -> dict | None:
@@ -9576,6 +9655,7 @@ async def main() -> None:
             promo_del=web_promo_del,
             decide_payment=web_decide_payment,
             payments_csv=web_payments_csv,
+            slip=web_payment_slip,
             user_info=web_user_info,
             grant_sub=web_grant_sub,
             remove_sub=web_remove_sub,

@@ -25,6 +25,7 @@ PROVIDER_METHODS = (
     "promo_del",
     "decide_payment",
     "payments_csv",
+    "slip",
     "user_info",
     "grant_sub",
     "remove_sub",
@@ -263,6 +264,19 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
             headers={"Content-Disposition": 'attachment; filename="payments.csv"'},
         )
 
+    async def payment_slip(request: web.Request) -> web.StreamResponse:
+        query = getattr(request, "query", None) or {}
+        file_id = str(query.get("file", "") or "") if hasattr(query, "get") else ""
+        found = await provider.slip(file_id)
+        if not found:
+            return web.Response(status=404, text="Slip not found")
+        data, content_type = found
+        return web.Response(
+            body=data,
+            content_type=content_type,
+            headers={"Cache-Control": "private, max-age=300"},
+        )
+
     async def user_lookup(request: web.Request) -> web.StreamResponse:
         body = await _read_json(request)
         if body is None:
@@ -477,6 +491,7 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     app.router.add_post("/api/schedule", schedule)
     app.router.add_post("/api/schedule/cancel", cancel_schedule)
     app.router.add_get("/api/payments.csv", payments_csv)
+    app.router.add_get("/api/slip", payment_slip)
     app.router.add_post("/api/plan", set_plan)
     app.router.add_post("/api/free", set_free_limit)
     app.router.add_post("/api/promos/add", promo_add)
