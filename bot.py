@@ -39,12 +39,13 @@ import i18n
 import telegram_user
 from telegram_user import Account, AccountError, PasswordNeeded
 from bans import BanStore
-from chatstore import ChatNotes
+from chatstore import MAX_FOLLOWS, ChatNotes
 from history import Entry
 from quota import DailyQuota, QuotaOverrides, Usage
 from stats import StatsStore, memory_free
 from downloader import (
     AUDIO_EXT,
+    FOLLOW_ENTRIES,
     PLAYLIST_PREVIEW,
     SEARCH_RESULTS,
     SUBTITLE_LANGS,
@@ -104,6 +105,7 @@ DEFAULT_COOKIES_FILE = "cookies.txt"
 router = Router()
 _pending: dict[str, str] = {}
 _searches: dict[str, list[PlaylistEntry]] = {}
+_background_tasks: set[asyncio.Task] = set()
 _thumbnails: dict[str, str] = {}
 _playlists: dict[str, list[tuple[str, str]]] = {}
 _playlist_totals: dict[str, int] = {}
@@ -2408,6 +2410,197 @@ async def on_search_pick(callback: CallbackQuery, bot: Bot) -> None:
     )
 
 
+FOLLOW_CHECK_SECONDS = 30 * 60
+FOLLOW_CHECK_START_SECONDS = 60
+
+
+async def follow_channel(bot: Bot, message: Message, lang: str, text: str) -> None:
+    """Watch a channel or playlist and send the videos posted after now."""
+    assert _downloader is not None and _notes is not None
+    if _maintenance:
+        await message.reply(i18n.t(lang, "maintenance_text"))
+        return
+    if (
+        _bans is not None
+        and message.from_user is not None
+        and _bans.is_banned(message.from_user.id)
+    ):
+        await message.reply(i18n.t(lang, "banned_text"))
+        return
+    urls = extract_urls(text)
+    if not urls:
+        await message.reply(i18n.t(lang, "follow_usage"))
+        return
+    url = urls[0]
+    user_id = message.from_user.id
+    follows = _notes.follows(user_id)
+    if any(item[0] == url for item in follows):
+        await message.reply(i18n.t(lang, "follow_exists"))
+        return
+    if len(follows) >= MAX_FOLLOWS:
+        await message.reply(i18n.t(lang, "follow_full", max=MAX_FOLLOWS))
+        return
+    status = await message.reply(i18n.t(lang, "status_checking"))
+    try:
+        title, entries = await _downloader.follow_info(url, FOLLOW_ENTRIES)
+    except Unsupported as exc:
+        log.info("follow check failed for %s: %s", url, exc)
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "follow_failed"))
+        return
+    except Exception:
+        log.exception("follow check error for %s", url)
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "follow_failed"))
+        return
+    if not entries:
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "follow_failed"))
+        return
+    name = (title or entries[0].title or "Channel")[:100]
+    _notes.add_follow(user_id, url, name, entries[0].url)
+    with contextlib.suppress(TelegramAPIError):
+        await status.edit_text(
+            i18n.t(lang, "follow_done", title=html.escape(name[:60]))
+        )
+
+
+async def show_following(message: Message, lang: str) -> None:
+    assert _notes is not None
+    items = _notes.follows(message.from_user.id)
+    if not items:
+        await message.reply(i18n.t(lang, "following_empty"))
+        return
+    lines = [i18n.t(lang, "following_header", count=len(items)), ""]
+    for index, (_url, title, _seen) in enumerate(items, 1):
+        lines.append(f"{index}. {html.escape(title[:70])}")
+    lines += ["", i18n.t(lang, "following_hint")]
+    await message.reply("\n".join(lines), disable_web_page_preview=True)
+
+
+async def unfollow_channel(message: Message, lang: str, text: str) -> None:
+    assert _notes is not None
+    pieces = text.split()
+    try:
+        number = int(pieces[1])
+    except (IndexError, ValueError):
+        number = 0
+    removed = (
+        _notes.remove_follow(message.from_user.id, number - 1)
+        if number > 0
+        else None
+    )
+    if removed is None:
+        await message.reply(i18n.t(lang, "following_missing"))
+        return
+    await message.reply(
+        i18n.t(lang, "follow_removed", title=html.escape(removed[1][:60]))
+    )
+
+
+async def _follow_loop(bot: Bot) -> None:
+    """Check the followed channels and playlists every half hour."""
+    await asyncio.sleep(FOLLOW_CHECK_START_SECONDS)
+    while True:
+        try:
+            await _check_follows(bot)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("follow check failed")
+        await asyncio.sleep(FOLLOW_CHECK_SECONDS)
+
+
+async def _check_follows(bot: Bot) -> None:
+    if _downloader is None or _notes is None:
+        return
+    user_ids = _stats.user_ids() if _stats is not None else []
+    sending: list[asyncio.Task] = []
+    for user_id in user_ids:
+        if _bans is not None and _bans.is_banned(user_id):
+            continue
+        try:
+            await _notes.ensure(user_id)
+        except Exception:
+            log.exception("could not load chat note for %s", user_id)
+            continue
+        follows = _notes.follows(user_id)
+        if not follows:
+            continue
+        lang = user_lang(user_id)
+        for url, title, seen in follows:
+            try:
+                channel, entries = await _downloader.follow_info(url, FOLLOW_ENTRIES)
+            except Unsupported as exc:
+                log.info("follow check failed for %s: %s", url, exc)
+                continue
+            except Exception:
+                log.exception("follow check error for %s", url)
+                continue
+            if not entries or entries[0].url == seen:
+                continue
+            fresh: list[PlaylistEntry] = []
+            for entry in entries:
+                if entry.url == seen:
+                    break
+                fresh.append(entry)
+            _notes.set_follow_seen(user_id, url, entries[0].url)
+            fresh.reverse()
+            sending.append(
+                asyncio.create_task(
+                    _send_follow_entries(bot, user_id, lang, title or channel, fresh)
+                )
+            )
+    if sending:
+        await asyncio.gather(*sending, return_exceptions=True)
+
+
+async def _send_follow_entries(
+    bot: Bot,
+    user_id: int,
+    lang: str,
+    channel: str,
+    entries: list[PlaylistEntry],
+) -> None:
+    """Send each new video of a followed channel to the user's chat."""
+    notice = i18n.t(
+        lang, "follow_new", title=html.escape(channel[:80]), count=len(entries)
+    )
+    try:
+        await bot.send_message(user_id, notice, disable_web_page_preview=True)
+    except TelegramAPIError as exc:
+        log.info("follow notice failed for %s: %s", user_id, exc)
+        return
+    for entry in entries:
+        blocked = quota_exhausted(user_id, lang)
+        if blocked:
+            with contextlib.suppress(TelegramAPIError):
+                await bot.send_message(user_id, blocked)
+            return
+        try:
+            status = await bot.send_message(
+                user_id,
+                progress_text(Progress(), lang),
+                reply_markup=stop_keyboard(lang),
+            )
+        except TelegramAPIError as exc:
+            log.info("follow status failed for %s: %s", user_id, exc)
+            return
+        await _download_flow(
+            bot=bot,
+            chat_id=user_id,
+            status_id=status.message_id,
+            user_id=user_id,
+            lang=lang,
+            url=entry.url,
+            mode="video",
+            quality=user_quality(user_id),
+            subtitle=None,
+            title=entry.title,
+            bitrate=user_bitrate(user_id),
+        )
+
+
 @router.message(F.text)
 async def on_message(message: Message, bot: Bot) -> None:
     global _autodelete_minutes, _group_auto, _maintenance
@@ -2461,6 +2654,18 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if command == "/search":
         await run_search(bot, message, user_lang(message.from_user.id), text)
+        return
+
+    if command == "/follow":
+        await follow_channel(bot, message, user_lang(message.from_user.id), text)
+        return
+
+    if command == "/following":
+        await show_following(message, user_lang(message.from_user.id))
+        return
+
+    if command == "/unfollow":
+        await unfollow_channel(message, user_lang(message.from_user.id), text)
         return
 
     if command == "/history":
@@ -4810,10 +5015,17 @@ async def main() -> None:
                     command="search",
                     description="စကားလုံးနဲ့ ရှာပြီး ဒေါင်းလုဒ်လုပ်ရန်",
                 ),
+                BotCommand(
+                    command="follow",
+                    description="ချန်နယ်အသစ်တွေကို အလိုအလျောက် စောင့်ကြည့်ရန်",
+                ),
             ]
         )
 
     await bot.delete_webhook(drop_pending_updates=False)
+    follow_task = asyncio.create_task(_follow_loop(bot))
+    _background_tasks.add(follow_task)
+    follow_task.add_done_callback(_background_tasks.discard)
     await dispatcher.start_polling(
         bot, allowed_updates=["message", "callback_query"]
     )

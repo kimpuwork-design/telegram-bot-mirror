@@ -988,13 +988,13 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": (
             "📌 <b>သင့်အချက်အလက် (history / favorites / settings)</b>\n"
             "ဒီမက်ဆေ့ချ်ကို ဖျက်လိုက်ရင် အဲဒီအချက်အလက်တွေ ပြန်စပါမယ်။\n"
-            "🎬 {quality} • 🎵 {bitrate} kbps • 🕘 history {history} • ⭐ favorites {favourites}\n\n"
+            "🎬 {quality} • 🎵 {bitrate} kbps • 🕘 history {history} • ⭐ favorites {favourites} • 🔔 follow {follows}\n\n"
             "{marker}{payload}"
         ),
         "en": (
             "📌 <b>Your data (history / favorites / settings)</b>\n"
             "Delete this message and these records start over.\n"
-            "🎬 {quality} • 🎵 {bitrate} kbps • 🕘 history {history} • ⭐ favorites {favourites}\n\n"
+            "🎬 {quality} • 🎵 {bitrate} kbps • 🕘 history {history} • ⭐ favorites {favourites} • 🔔 follow {follows}\n\n"
             "{marker}{payload}"
         ),
     },
@@ -1027,6 +1027,76 @@ _STRINGS: dict[str, dict[str, str]] = {
     "search_error": {
         "my": "⚠️ ရှာလို့ မရဖြစ်နေတယ်။ ခဏနေပြီး ပြန်ကြိုးစားပါ။",
         "en": "⚠️ Could not search right now. Please try again in a moment.",
+    },
+    "follow_usage": {
+        "my": (
+            "🔔 /follow နောက်မှာ ချန်နယ် သို့ playlist လင့် ပို့ပါ။\n"
+            "ဥပမာ — <code>/follow https://youtube.com/@channel</code>"
+        ),
+        "en": (
+            "🔔 Send a channel or playlist link after /follow.\n"
+            "Example — <code>/follow https://youtube.com/@channel</code>"
+        ),
+    },
+    "follow_exists": {
+        "my": "🔔 ဒီလင့်ကို စောင့်ကြည့်နေပြီးသား ဖြစ်တယ်။",
+        "en": "🔔 You are already following this link.",
+    },
+    "follow_full": {
+        "my": (
+            "🔔 အများဆုံး {max} ခုအထိ စောင့်ကြည့်နိုင်တယ်။ "
+            "/unfollow နဲ့ ဖျက်ပြီး အသစ်ထည့်ပါ။"
+        ),
+        "en": (
+            "🔔 You can follow up to {max} links. "
+            "Remove one with /unfollow first."
+        ),
+    },
+    "follow_done": {
+        "my": (
+            "🔔 <b>{title}</b> ကို စောင့်ကြည့်မယ်\n"
+            "ဗီဒီယိုအသစ်တင်ရင် ဒီ chat ထဲ အလိုအလျောက် ပို့ပေးမယ်။\n"
+            "/following နဲ့ စာရင်းကြည့်နိုင်တယ်။"
+        ),
+        "en": (
+            "🔔 Following <b>{title}</b>\n"
+            "New videos will be sent to this chat automatically.\n"
+            "See the list with /following."
+        ),
+    },
+    "follow_failed": {
+        "my": (
+            "⚠️ ဒီလင့်ကို ဖတ်လို့မရပါဘူး။ "
+            "ချန်နယ် သို့ playlist လင့် ဖြစ်ရပါမယ်။"
+        ),
+        "en": (
+            "⚠️ Could not read this link. "
+            "It must be a channel or playlist link."
+        ),
+    },
+    "following_empty": {
+        "my": "🔔 စောင့်ကြည့်နေတာ မရှိသေးပါဘူး။\n/follow <လင့်> နဲ့ စလို့ရတယ်။",
+        "en": "🔔 You are not following anything yet.\nStart with /follow <link>.",
+    },
+    "following_header": {
+        "my": "🔔 စောင့်ကြည့်နေတဲ့ စာရင်း — {count} ခု",
+        "en": "🔔 Following — {count}",
+    },
+    "following_hint": {
+        "my": "/unfollow <နံပါတ်> နဲ့ ဖျက်နိုင်တယ်။",
+        "en": "Remove one with /unfollow <number>.",
+    },
+    "following_missing": {
+        "my": "🔔 အဲဒီနံပါတ် မတွေ့ပါဘူး။ /following နဲ့ စာရင်းကြည့်ပါ။",
+        "en": "🔔 That number was not found. Check the list with /following.",
+    },
+    "follow_removed": {
+        "my": "🔔 <b>{title}</b> ကို စောင့်ကြည့်တာ ရပ်လိုက်ပြီ။",
+        "en": "🔔 Stopped following <b>{title}</b>.",
+    },
+    "follow_new": {
+        "my": "🔔 <b>{title}</b> — ဗီဒီယိုအသစ် {count} ခု",
+        "en": "🔔 <b>{title}</b> — {count} new video(s)",
     },
 }
 

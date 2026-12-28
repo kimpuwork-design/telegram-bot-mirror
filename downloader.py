@@ -133,6 +133,8 @@ PLAYLIST_PREVIEW = 10
 PLAYLIST_MAX = 100
 # How many results /search shows.
 SEARCH_RESULTS = 5
+# How many newest entries a /follow check looks at.
+FOLLOW_ENTRIES = 5
 
 # Each retry is smaller, so the bot settles for whatever still fits
 # Telegram's upload limit. None means "best available".
@@ -795,6 +797,65 @@ class Downloader:
                 if len(entries) >= limit:
                     break
         return entries
+
+    async def follow_info(
+        self, url: str, limit: int = FOLLOW_ENTRIES
+    ) -> tuple[str, list[PlaylistEntry]]:
+        """The channel/playlist title and its newest entries."""
+        try:
+            return await asyncio.to_thread(self._follow_sync, url, limit)
+        except DownloadError as exc:
+            if not _is_yt_signin(exc):
+                raise Unsupported(str(exc)) from exc
+            log.info("follow check asked for a sign-in over IPv4, retrying over IPv6")
+            try:
+                return await asyncio.to_thread(self._follow_sync, url, limit, True)
+            except DownloadError as exc2:
+                log.info("IPv6 follow retry failed for %s: %s", url, exc2)
+                raise Unsupported(str(exc2)) from exc2
+
+    def _follow_sync(
+        self, url: str, limit: int, force_ipv6: bool = False
+    ) -> tuple[str, list[PlaylistEntry]]:
+        opts = self._opts(force_ipv6=force_ipv6)
+        opts.update(noplaylist=False, extract_flat="in_playlist", playlistend=limit)
+        entries: list[PlaylistEntry] = []
+        title = ""
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            data = ydl.extract_info(url, download=False)
+            if not data:
+                return title, entries
+            title = (
+                data.get("title") or data.get("channel") or data.get("uploader") or ""
+            )[:200]
+            if data.get("_type") != "playlist":
+                link = data.get("webpage_url") or url
+                entries.append(
+                    PlaylistEntry(
+                        title=title or "Untitled",
+                        url=link,
+                        duration=data.get("duration"),
+                    )
+                )
+                return title, entries
+            for item in data.get("entries") or []:
+                if not item:
+                    continue
+                link = item.get("webpage_url") or item.get("url") or ""
+                if not link.startswith("http") and item.get("id"):
+                    link = f"https://www.youtube.com/watch?v={item['id']}"
+                if not link.startswith("http"):
+                    continue
+                entries.append(
+                    PlaylistEntry(
+                        title=(item.get("title") or "Untitled")[:200],
+                        url=link,
+                        duration=item.get("duration"),
+                    )
+                )
+                if len(entries) >= limit:
+                    break
+        return title, entries
 
     def _probe_sync(self, url: str, force_ipv6: bool = False) -> MediaInfo:
         with yt_dlp.YoutubeDL(self._opts(force_ipv6=force_ipv6)) as ydl:

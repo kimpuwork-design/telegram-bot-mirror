@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 NOTE_MARKER = "KLS1:"
 MAX_HISTORY = 5
 MAX_FAVOURITES = 50
+MAX_FOLLOWS = 10
 SAVE_DELAY_SECONDS = 0.8
 
 
@@ -37,6 +38,7 @@ class _Record:
     bitrate: int | None = None
     history: list[dict[str, str]] = field(default_factory=list)
     favourites: list[dict[str, str]] = field(default_factory=list)
+    follows: list[dict[str, str]] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -45,6 +47,7 @@ class _Record:
             "b": self.bitrate,
             "h": self.history,
             "f": self.favourites,
+            "w": self.follows,
         }
 
     @classmethod
@@ -65,6 +68,20 @@ class _Record:
                         out.append({"u": item["u"], "t": item["t"]})
             return out
 
+        follows: list[dict[str, str]] = []
+        raw_follows = raw.get("w")
+        if isinstance(raw_follows, list):
+            for item in raw_follows:
+                if (
+                    isinstance(item, dict)
+                    and isinstance(item.get("u"), str)
+                    and isinstance(item.get("t"), str)
+                    and isinstance(item.get("s"), str)
+                ):
+                    follows.append(
+                        {"u": item["u"], "t": item["t"], "s": item["s"]}
+                    )
+
         lang = raw.get("l")
         quality = raw.get("q")
         bitrate = raw.get("b")
@@ -74,6 +91,7 @@ class _Record:
             bitrate=bitrate if isinstance(bitrate, int) else None,
             history=pairs("h")[:MAX_HISTORY],
             favourites=pairs("f")[:MAX_FAVOURITES],
+            follows=follows[:MAX_FOLLOWS],
         )
 
 
@@ -160,6 +178,12 @@ class ChatNotes:
             (item["t"], item["u"]) for item in self._record(user_id).favourites
         ]
 
+    def follows(self, user_id: int) -> list[tuple[str, str, str]]:
+        return [
+            (item["u"], item["t"], item["s"])
+            for item in self._record(user_id).follows
+        ]
+
     # ------------------------------------------------------------- setters
 
     def set_language(self, user_id: int, lang: str) -> None:
@@ -187,6 +211,34 @@ class ChatNotes:
         items.insert(0, {"u": url, "t": title})
         record.favourites = items[:MAX_FAVOURITES]
         self._touch(user_id)
+
+    def add_follow(self, user_id: int, url: str, title: str, seen: str) -> bool:
+        record = self._record(user_id)
+        if any(item["u"] == url for item in record.follows):
+            return False
+        if len(record.follows) >= MAX_FOLLOWS:
+            return False
+        record.follows.append({"u": url, "t": title, "s": seen})
+        self._touch(user_id)
+        return True
+
+    def remove_follow(
+        self, user_id: int, index: int
+    ) -> tuple[str, str, str] | None:
+        record = self._record(user_id)
+        if not 0 <= index < len(record.follows):
+            return None
+        item = record.follows.pop(index)
+        self._touch(user_id)
+        return item["u"], item["t"], item["s"]
+
+    def set_follow_seen(self, user_id: int, url: str, seen: str) -> None:
+        record = self._record(user_id)
+        for item in record.follows:
+            if item["u"] == url and item["s"] != seen:
+                item["s"] = seen
+                self._touch(user_id)
+                return
 
     # ------------------------------------------------------------- saving
 
@@ -232,6 +284,7 @@ class ChatNotes:
                 bitrate=record.bitrate or 192,
                 history=len(record.history),
                 favourites=len(record.favourites),
+                follows=len(record.follows),
                 marker=NOTE_MARKER,
                 payload=_encode(record),
             )
