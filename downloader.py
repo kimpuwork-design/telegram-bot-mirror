@@ -910,8 +910,8 @@ class Downloader:
             ways.append({"impersonate": True})
         if has_cookies:
             ways.append({"use_cookies": False})
-        if HAS_CURL_CFFI:
-            ways.append({"impersonate": True, "use_cookies": False})
+            if HAS_CURL_CFFI:
+                ways.append({"impersonate": True, "use_cookies": False})
         site = _site_args(url)
         if site:
             ways.append(
