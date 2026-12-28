@@ -84,6 +84,7 @@ from stats import (
     memory_free,
     process_memory_mb,
 )
+from textstore import TextStore
 from downloader import (
     AUDIO_EXT,
     FOLLOW_ENTRIES,
@@ -194,6 +195,7 @@ _admin_webapp_url: str | None = None
 _log_buffer: LogBuffer | None = None
 _schedule: ScheduleStore | None = None
 _bot_settings: BotSettings | None = None
+_texts: TextStore | None = None
 _announce_state: dict = {
     "running": False,
     "sent": 0,
@@ -9038,6 +9040,46 @@ async def web_set_bot_settings(changes: dict) -> tuple[bool, str]:
     return True, "Bot settings saved"
 
 
+def web_texts() -> dict:
+    """Every user-facing text with its current and edited state."""
+    items = []
+    for key in i18n.keys():
+        items.append(
+            {
+                "key": key,
+                "my": i18n.current_text("my", key),
+                "en": i18n.current_text("en", key),
+                "edited_my": i18n.is_edited("my", key),
+                "edited_en": i18n.is_edited("en", key),
+            }
+        )
+    return {"texts": items}
+
+
+async def web_save_text(key: str, my: str, en: str) -> tuple[bool, str]:
+    """Save the panel's Myanmar and English wording for one text key."""
+    if _texts is None:
+        return False, "Texts are not loaded"
+    if key not in set(i18n.keys()):
+        return False, "Unknown text"
+    _texts.save(key, my, en)
+    return True, f"Text {key} saved"
+
+
+async def web_reset_text(key: str, lang: str = "") -> tuple[bool, str]:
+    """Put one text key (or one language of it) back to its built-in wording."""
+    if _texts is None:
+        return False, "Texts are not loaded"
+    if key not in set(i18n.keys()):
+        return False, "Unknown text"
+    code = str(lang).strip().lower()
+    if code and code not in i18n.LANGS:
+        return False, "lang must be my or en"
+    if not _texts.reset(key, code or None):
+        return True, "Already the default text"
+    return True, "Default text restored"
+
+
 def web_logs() -> dict:
     """Recent warnings and errors kept in memory for the panel."""
     if _log_buffer is None:
@@ -9179,6 +9221,7 @@ async def main() -> None:
     global _log_buffer
     global _schedule
     global _bot_settings, _maintenance, _group_auto, _autodelete_minutes
+    global _texts
     global _started_at
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
@@ -9211,6 +9254,7 @@ async def main() -> None:
     _schedule = ScheduleStore(state_dir / "broadcast_schedule.json")
     _bot_settings = BotSettings(state_dir / "bot_settings.json")
     apply_bot_settings()
+    _texts = TextStore(state_dir / "texts.json")
     _owner_id = cfg.owner_id
     _upload_limit = cfg.max_upload_bytes
     _media_download_limit = (
@@ -9263,6 +9307,9 @@ async def main() -> None:
             set_payment=web_set_payment,
             set_platforms=web_set_platforms,
             set_bot_settings=web_set_bot_settings,
+            texts=web_texts,
+            save_text=web_save_text,
+            reset_text=web_reset_text,
             logs=web_logs,
             jobs=web_jobs,
             announce=web_announce,

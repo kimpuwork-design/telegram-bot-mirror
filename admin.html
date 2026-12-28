@@ -193,6 +193,7 @@
   <button data-tab="subs">Subscriber</button>
   <button data-tab="promos">ပရိုမိုကုဒ်</button>
   <button data-tab="broadcast">ပို့စာ</button>
+  <button data-tab="texts">စာသား</button>
   <button data-tab="logs">Log<span class="count" id="log-count"></span></button>
   <button data-tab="settings">ဆက်တင်</button>
 </nav>
@@ -226,13 +227,14 @@
       <div id="schedule-info" style="margin-top:10px"></div>
     </div>
   </section>
+  <section id="texts"></section>
   <section id="logs"></section>
   <section id="settings"></section>
 </main>
 <div id="toast"></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
-const app = { data: null, user: null, payFilter: "", subFilter: "", announce: null, schedule: null };
+const app = { data: null, user: null, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "" };
 let reloadTimer = null;
 
 const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
@@ -1033,6 +1035,93 @@ function renderSettings(d) {
   }
 }
 
+// -------------------------------------------------------------------- texts
+async function loadTexts() {
+  const box = document.getElementById("texts");
+  if (!box) return;
+  try {
+    const res = await fetch("api/texts", { cache: "no-store" });
+    if (!res.ok) return;
+    const json = await res.json();
+    renderTexts(json.data || { texts: [] });
+  } catch (err) {
+    box.innerHTML = '<div class="card"><p class="empty">စာသားများ မရနိုင်ပါ။</p></div>';
+  }
+}
+
+function renderTexts(data) {
+  const items = data.texts || [];
+  const filter = (app.textFilter || "").trim().toLowerCase();
+  let html = '<div class="card"><h2>✏️ User မြင်ရတဲ့ စာသားများ <small>' + items.length + ' ခု</small></h2>' +
+    '<p class="muted tiny" style="margin:0 0 8px">မြန်မာ / English စာသားများကို ပြင်နိုင်ပါတယ်။ ကွက်လပ်ထားရင် မူလစာသားအတိုင်း ပြန်သုံးပါမယ်။ {name} စသည့် နေရာလွတ်များကို မဖျက်ပါနဲ့။</p>' +
+    '<div class="field"><input id="texts-filter" type="text" placeholder="key / စာသား ရှာရန်" value="' +
+    esc(app.textFilter || "") + '"></div></div>';
+  html += '<div id="texts-list">';
+  if (!items.length) {
+    html += '<div class="card"><p class="empty">စာသားများ မရှိပါ။</p></div>';
+  }
+  for (const item of items) {
+    const badges = [];
+    if (item.edited_my) badges.push("my ✏️");
+    if (item.edited_en) badges.push("en ✏️");
+    const search = (item.key + " " + item.my + " " + item.en).toLowerCase();
+    const hidden = filter && !search.includes(filter);
+    html += '<div class="user-box text-row" data-text-row="' + esc(item.key) + '" data-search="' +
+      esc(search) + '"' + (hidden ? ' style="display:none"' : '') + '>' +
+      '<div class="row" style="justify-content:space-between;align-items:center">' +
+      '<b class="tiny">' + esc(item.key) + '</b>' +
+      (badges.length ? '<span class="badge warn tiny">' + badges.join(" · ") + '</span>' : '') +
+      '</div>' +
+      '<div class="field" style="margin-top:6px"><label>မြန်မာ</label>' +
+      '<textarea data-text-my="' + esc(item.key) + '" style="min-height:64px">' + esc(item.my) + '</textarea>' +
+      '<button class="btn ghost tiny" data-reset-my="' + esc(item.key) + '" style="margin-top:4px">↩ မူလအတိုင်း</button></div>' +
+      '<div class="field" style="margin-top:6px"><label>English</label>' +
+      '<textarea data-text-en="' + esc(item.key) + '" style="min-height:64px">' + esc(item.en) + '</textarea>' +
+      '<button class="btn ghost tiny" data-reset-en="' + esc(item.key) + '" style="margin-top:4px">↩ မူလအတိုင်း</button></div>' +
+      '<div class="row" style="margin-top:6px"><button class="btn primary tiny" data-text-save="' + esc(item.key) + '">သိမ်း</button></div>' +
+      '</div>';
+  }
+  html += '</div>';
+  const box = document.getElementById("texts");
+  box.innerHTML = html;
+  const input = document.getElementById("texts-filter");
+  if (input) {
+    input.oninput = () => {
+      app.textFilter = input.value;
+      const needle = app.textFilter.trim().toLowerCase();
+      document.querySelectorAll("#texts-list .text-row").forEach(row => {
+        row.style.display = !needle || row.dataset.search.includes(needle) ? "" : "none";
+      });
+    };
+  }
+  box.onclick = async (ev) => {
+    const saveBtn = ev.target.closest("[data-text-save]");
+    if (saveBtn) {
+      const key = saveBtn.dataset.textSave;
+      const myEl = box.querySelector('[data-text-my="' + key + '"]');
+      const enEl = box.querySelector('[data-text-en="' + key + '"]');
+      const res = await post("api/texts/save", {
+        key: key,
+        my: myEl ? myEl.value : "",
+        en: enEl ? enEl.value : "",
+      });
+      if (res.ok) loadTexts();
+      return;
+    }
+    const resetMy = ev.target.closest("[data-reset-my]");
+    if (resetMy) {
+      const res = await post("api/texts/reset", { key: resetMy.dataset.resetMy, lang: "my" });
+      if (res.ok) loadTexts();
+      return;
+    }
+    const resetEn = ev.target.closest("[data-reset-en]");
+    if (resetEn) {
+      const res = await post("api/texts/reset", { key: resetEn.dataset.resetEn, lang: "en" });
+      if (res.ok) loadTexts();
+    }
+  };
+}
+
 // --------------------------------------------------------------------- logs
 function updateLogBadge(counts) {
   const badge = document.getElementById("log-count");
@@ -1248,6 +1337,7 @@ document.getElementById("tabs").addEventListener("click", ev => {
   window.scrollTo({ top: 0, behavior: "smooth" });
   if (btn.dataset.tab === "logs") loadLogs();
   if (btn.dataset.tab === "broadcast") loadLive();
+  if (btn.dataset.tab === "texts") loadTexts();
 });
 
 document.getElementById("refresh").onclick = () => {
@@ -1255,6 +1345,7 @@ document.getElementById("refresh").onclick = () => {
   load(true);
   loadLive();
   if (document.getElementById("logs").classList.contains("active")) loadLogs();
+  if (document.getElementById("texts").classList.contains("active")) loadTexts();
 };
 load(true);
 loadLive();

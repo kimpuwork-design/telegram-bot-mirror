@@ -2111,8 +2111,50 @@ _STRINGS: dict[str, dict[str, str]] = {
 }
 
 
+_OVERRIDES: dict[str, dict[str, str]] = {}
+
+
+def keys() -> tuple[str, ...]:
+    """Every text key the bot can show, in their built-in order."""
+    return tuple(_STRINGS.keys())
+
+
+def default_text(lang: str, key: str) -> str:
+    """The built-in text for key in lang."""
+    table = _STRINGS[key]
+    return table.get(lang) or table[DEFAULT]
+
+
+def set_overrides(overrides: dict[str, dict[str, str]]) -> None:
+    """Replace the admin panel's edited texts; empty means the built-in ones."""
+    _OVERRIDES.clear()
+    _OVERRIDES.update(overrides)
+
+
+def current_text(lang: str, key: str) -> str:
+    """The text in use: the panel's edit if any, else the built-in one."""
+    overrides = _OVERRIDES.get(key)
+    if isinstance(overrides, dict):
+        edited = overrides.get(lang)
+        if isinstance(edited, str) and edited:
+            return edited
+    return default_text(lang, key)
+
+
+def is_edited(lang: str, key: str) -> bool:
+    overrides = _OVERRIDES.get(key)
+    if not isinstance(overrides, dict):
+        return False
+    edited = overrides.get(lang)
+    return isinstance(edited, str) and bool(edited)
+
+
 def t(lang: str, key: str, /, **fields: object) -> str:
     """The string for key in lang, with fields filled in."""
-    table = _STRINGS[key]
-    template = table.get(lang) or table[DEFAULT]
-    return template.format(**fields) if fields else template
+    template = current_text(lang, key)
+    if not fields:
+        return template
+    try:
+        return template.format(**fields)
+    except (KeyError, IndexError, ValueError):
+        return template

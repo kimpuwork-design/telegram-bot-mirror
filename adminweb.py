@@ -38,6 +38,9 @@ PROVIDER_METHODS = (
     "set_payment",
     "set_platforms",
     "set_bot_settings",
+    "texts",
+    "save_text",
+    "reset_text",
     "logs",
     "jobs",
     "announce",
@@ -395,6 +398,31 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         ok, message = await provider.set_bot_settings(body)
         return _result(ok, message)
 
+    async def texts(request: web.Request) -> web.StreamResponse:
+        return web.json_response({"ok": True, "data": provider.texts()})
+
+    async def save_text(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        key = str(body.get("key", "")).strip()
+        if not key:
+            return _result(False, "key is required")
+        ok, message = await provider.save_text(
+            key, str(body.get("my", "")), str(body.get("en", ""))
+        )
+        return _result(ok, message)
+
+    async def reset_text(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        key = str(body.get("key", "")).strip()
+        if not key:
+            return _result(False, "key is required")
+        ok, message = await provider.reset_text(key, str(body.get("lang", "")))
+        return _result(ok, message)
+
     app.router.add_get("/", index)
     app.router.add_get("/api/state", state)
     app.router.add_get("/api/logs", logs)
@@ -421,6 +449,9 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     app.router.add_post("/api/payment-account", set_payment)
     app.router.add_post("/api/platforms", set_platforms)
     app.router.add_post("/api/bot-settings", set_bot_settings)
+    app.router.add_get("/api/texts", texts)
+    app.router.add_post("/api/texts/save", save_text)
+    app.router.add_post("/api/texts/reset", reset_text)
     return app
 
 
