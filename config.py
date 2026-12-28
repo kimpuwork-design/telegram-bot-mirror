@@ -18,7 +18,6 @@ class Config:
     max_concurrent: int
     cookies_file: str | None
     daily_max_downloads: int
-    daily_max_bytes: int
     quota_file: str
     owner_id: int | None
     tg_api_id: int | None
@@ -63,9 +62,6 @@ def load() -> Config:
     daily_downloads = _int_env("DAILY_MAX_DOWNLOADS", 10)
     if daily_downloads < 1:
         raise ConfigError("DAILY_MAX_DOWNLOADS must be at least 1")
-    daily_mb = _int_env("DAILY_MAX_MB", 500)
-    if daily_mb < 1:
-        raise ConfigError("DAILY_MAX_MB must be at least 1")
     quota_file = os.getenv("QUOTA_FILE", "").strip() or "quota.json"
 
     owner_raw = os.getenv("OWNER_ID", "").strip()
@@ -94,7 +90,6 @@ def load() -> Config:
         max_concurrent=max(1, _int_env("MAX_CONCURRENT", 3)),
         cookies_file=cookies,
         daily_max_downloads=daily_downloads,
-        daily_max_bytes=daily_mb * 1024 * 1024,
         quota_file=quota_file,
         owner_id=owner_id,
         tg_api_id=tg_api_id,

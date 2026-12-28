@@ -318,17 +318,17 @@ _STRINGS: dict[str, dict[str, str]] = {
     },
     "quota_override_usage": {
         "my": (
-            "📊 အသုံးပြုနည်း — /setquota <user_id> <count> <mb>\n"
+            "📊 အသုံးပြုနည်း — /setquota <user_id> <count>\n"
             "ဖျက်ချင်ရင် /delquota <user_id>"
         ),
         "en": (
-            "📊 Usage — /setquota <user_id> <count> <mb>\n"
+            "📊 Usage — /setquota <user_id> <count>\n"
             "To remove — /delquota <user_id>"
         ),
     },
     "quota_override_set": {
-        "my": "📊 <b>{user_id}</b> — တစ်နေ့ {count} ခု / {mb} MB သတ်မှတ်ပြီး။",
-        "en": "📊 <b>{user_id}</b> — set to {count} files / {mb} MB per day.",
+        "my": "📊 <b>{user_id}</b> — တစ်နေ့ {count} ခု သတ်မှတ်ပြီး။",
+        "en": "📊 <b>{user_id}</b> — set to {count} files per day.",
     },
     "quota_override_removed": {
         "my": "📊 <b>{user_id}</b> ရဲ့ သီးသန့် ကန့်သတ်ချက် ဖျက်ပြီးပါပြီ။",
@@ -407,16 +407,13 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": (
             "⏳ <b>ယနေ့ ဒေါင်းလုဒ် ကန့်သတ်ချက် ပြည့်သွားပါပြီ</b>\n\n"
             "• ကျန်ရှိတဲ့ အရေအတွက် — {remaining_count} ခု "
-            "(ယနေ့ {count} ခု ဒေါင်းလုဒ်လုပ်ပြီး)\n"
-            "• ကျန်ရှိတဲ့ ဆိုဒ် — {remaining_mb} MB "
-            "(ယနေ့ {used_mb} MB သုံးပြီး)\n\n"
+            "(ယနေ့ {count} ခု ဒေါင်းလုဒ်လုပ်ပြီး၊ {used_mb} MB)\n\n"
             "ဒီနေ့အတွက် ကန့်သတ်ချက် ပြည့်နေပါပြီ။ "
             "နောက်ရက် (မနက်ဖြန်) ရက်လွန်ရင် ပြန်သုံးနိုင်ပါတယ်။"
         ),
         "en": (
             "⏳ <b>Today's download limit is reached</b>\n\n"
-            "• Downloads left — {remaining_count} ({count} used today)\n"
-            "• Size left — {remaining_mb} MB ({used_mb} MB used today)\n\n"
+            "• Downloads left — {remaining_count} ({count} used today, {used_mb} MB)\n\n"
             "You have used today's allowance. You can download again tomorrow "
             "once the day rolls over."
         ),
@@ -1204,13 +1201,13 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": (
             "📊 <b>ယနေ့ ဒေါင်းလုဒ် အသုံးပြုမှု</b>\n\n"
             "• ဒေါင်းလုဒ် — {count} / {max_count} ခု (ကျန် {remaining_count} ခု)\n"
-            "• ဆိုဒ် — {used_mb} MB / {max_mb} MB (ကျန် {remaining_mb} MB)\n\n"
+            "• ဆိုဒ် — {used_mb} MB\n\n"
             "အချက်အလက်တွေက နေ့စဉ် UTC သန်းခေါင်ယံမှာ ပြန်စပါတယ်။"
         ),
         "en": (
             "📊 <b>Today's download usage</b>\n\n"
             "• Downloads — {count} / {max_count} (left {remaining_count})\n"
-            "• Size — {used_mb} MB / {max_mb} MB (left {remaining_mb} MB)\n\n"
+            "• Size — {used_mb} MB\n\n"
             "Counters reset at midnight UTC."
         ),
     },

@@ -37,8 +37,7 @@ Reddit, Tumblr, Pixiv, DeviantArt, Flickr, Imgur, SoundCloud စတဲ့ ဆိ
    | `BOT_API_URL` | ရွေးချယ်ခွင့် — ကိုယ်ပိုင် Bot API server URL (၂ GB အတွက်)၊ မထည့်ရင် cloud API |
    | `MAX_UPLOAD_MB` | `49` (cloud API) သို့မဟုတ် `1900` (`BOT_API_URL` ရှိရင်) |
    | `MAX_CONCURRENT` | `3` |
-   | `DAILY_MAX_DOWNLOADS` | `10` (တစ်ဦးချင်း တစ်နေ့ အများဆုံး ဒေါင်းလုဒ် အရေအတွက်) |
-   | `DAILY_MAX_MB` | `500` (တစ်ဦးချင်း တစ်နေ့ အများဆုံး ဆိုဒ် — ဖိုင်ကြီးတွေရင် မြှင့်ပါ) |
+   | `DAILY_MAX_DOWNLOADS` | `10` (တစ်ဦးချင်း တစ်နေ့ အများဆုံး ဒေါင်းလုဒ် အရေအတွက် — ဆိုဒ် ကန့်သတ်ချက် မရှိပါ) |
    | `QUOTA_FILE` | `quota.json` (ကန့်သတ်ချက် မှတ်တမ်း ဖိုင်) |
    | `OWNER_ID` | သင့် Telegram user ID (`/keimah` admin panel ကို ဒီသူပဲ သုံးနိုင်မယ်) |
 
@@ -72,7 +71,7 @@ Telegram ရဲ့ cloud Bot API က upload ကို ၅၀ MB၊ getFile downl
    - `BOT_API_URL` = `http://<server host>:8081` (Railway private network ဆိုရင်
      `http://<service>.railway.internal:8081`)
    - `MAX_UPLOAD_MB` = `1900`
-   - `DAILY_MAX_MB` = `5000` (မဟုတ်ရင် ဖိုင်ကြီးတစ်ခုတည်းနဲ့ နေ့စဉ် ကန့်သတ်ချက် ပြည့်သွားမယ်)
+   (ဆိုဒ် ကန့်သတ်ချက် မရှိတော့သလို့ ဖိုင်ကြီးတွေအတွက် ထပ်မြှင့်စရာ မလိုပါ)
 4. Bot ပြန် deploy လုပ်ပါ။ Logs မှာ `starting as @your_bot via http://…` ဆိုတာ မြင်ရင်
    အဆင်ပြေပြီ — ဖိုင် ၂ GB အထိ ဆွဲ/ပို့နိုင်ပြီ။
 

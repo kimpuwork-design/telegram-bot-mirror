@@ -14,18 +14,16 @@ class Usage:
     count: int
     bytes_used: int
     remaining_count: int
-    remaining_bytes: int
 
     @property
     def allowed(self) -> bool:
-        return self.remaining_count > 0 and self.remaining_bytes > 0
+        return self.remaining_count > 0
 
 
 class DailyQuota:
-    def __init__(self, path: Path, max_downloads: int, max_bytes: int) -> None:
+    def __init__(self, path: Path, max_downloads: int) -> None:
         self.path = path
         self.max_downloads = max_downloads
-        self.max_bytes = max_bytes
         self._lock = threading.Lock()
         self._data = self._load()
 
@@ -67,7 +65,6 @@ class DailyQuota:
             count=count,
             bytes_used=used,
             remaining_count=max(0, self.max_downloads - count),
-            remaining_bytes=max(0, self.max_bytes - used),
         )
 
     def add(self, user_id: int, size: int) -> None:
@@ -105,19 +102,19 @@ class QuotaOverrides:
         except OSError:
             pass
 
-    def get(self, user_id: int) -> tuple[int, int] | None:
+    def get(self, user_id: int) -> int | None:
         with self._lock:
             entry = self._data.get(str(user_id))
         if not isinstance(entry, dict):
             return None
         try:
-            return int(entry.get("count", 0)), int(entry.get("bytes", 0))
+            return int(entry.get("count", 0))
         except (TypeError, ValueError):
             return None
 
-    def set(self, user_id: int, max_downloads: int, max_bytes: int) -> None:
+    def set(self, user_id: int, max_downloads: int) -> None:
         with self._lock:
-            self._data[str(user_id)] = {"count": max_downloads, "bytes": max_bytes}
+            self._data[str(user_id)] = {"count": max_downloads}
             self._save()
 
     def remove(self, user_id: int) -> bool:

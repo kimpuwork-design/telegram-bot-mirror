@@ -995,35 +995,33 @@ def quota_text(usage: Usage, lang: str) -> str:
         "quota_full",
         remaining_count=usage.remaining_count,
         count=usage.count,
-        remaining_mb=f"{usage.remaining_bytes / (1024 * 1024):.1f}",
         used_mb=f"{usage.bytes_used / (1024 * 1024):.1f}",
     )
 
 
-def usage_with_limits(user_id: int) -> tuple[Usage, int, int]:
-    """Today's usage and the user's effective download count and byte limits."""
+def usage_with_limits(user_id: int) -> tuple[Usage, int]:
+    """Today's usage and the user's effective download count limit."""
     assert _quota is not None
     usage = _quota.usage(user_id)
-    max_count, max_bytes = _quota.max_downloads, _quota.max_bytes
+    max_count = _quota.max_downloads
     override = (
         _quota_overrides.get(user_id) if _quota_overrides is not None else None
     )
     if override is not None:
-        max_count, max_bytes = override
+        max_count = override
     usage = Usage(
         count=usage.count,
         bytes_used=usage.bytes_used,
         remaining_count=max(0, max_count - usage.count),
-        remaining_bytes=max(0, max_bytes - usage.bytes_used),
     )
-    return usage, max_count, max_bytes
+    return usage, max_count
 
 
 def quota_exhausted(user_id: int, lang: str) -> str | None:
     """Returns the message to show when this user is out of quota today."""
     if _owner_id is not None and user_id == _owner_id:
         return None
-    usage, _max_count, _max_bytes = usage_with_limits(user_id)
+    usage, _max_count = usage_with_limits(user_id)
     if usage.allowed:
         return None
     return quota_text(usage, lang)
@@ -1033,7 +1031,7 @@ async def show_usage(message: Message, lang: str, user_id: int | None = None) ->
     """How much of today's download allowance this user has used."""
     if user_id is None:
         user_id = message.from_user.id if message.from_user else message.chat.id
-    usage, max_count, max_bytes = usage_with_limits(user_id)
+    usage, max_count = usage_with_limits(user_id)
     if _owner_id is not None and user_id == _owner_id:
         text = i18n.t(
             lang,
@@ -1050,8 +1048,6 @@ async def show_usage(message: Message, lang: str, user_id: int | None = None) ->
         max_count=max_count,
         remaining_count=usage.remaining_count,
         used_mb=f"{usage.bytes_used / (1024 * 1024):.1f}",
-        max_mb=f"{max_bytes / (1024 * 1024):.0f}",
-        remaining_mb=f"{usage.remaining_bytes / (1024 * 1024):.1f}",
     )
     if not usage.allowed:
         text += "\n\n" + i18n.t(lang, "usage_limit_reached")
@@ -3652,22 +3648,21 @@ async def on_message(message: Message, bot: Bot) -> None:
             return
         pieces = text.split()
         if command == "/setquota":
-            if len(pieces) != 4 or _quota_overrides is None:
+            if len(pieces) not in (3, 4) or _quota_overrides is None:
                 await message.reply(i18n.t(lang, "quota_override_usage"))
                 return
             try:
                 target_id = int(pieces[1])
                 count = int(pieces[2])
-                mb = int(pieces[3])
             except ValueError:
                 await message.reply(i18n.t(lang, "quota_override_usage"))
                 return
-            if target_id <= 0 or count <= 0 or mb <= 0:
+            if target_id <= 0 or count <= 0:
                 await message.reply(i18n.t(lang, "quota_override_usage"))
                 return
-            _quota_overrides.set(target_id, count, mb * 1024 * 1024)
+            _quota_overrides.set(target_id, count)
             await message.reply(
-                i18n.t(lang, "quota_override_set", user_id=target_id, count=count, mb=mb)
+                i18n.t(lang, "quota_override_set", user_id=target_id, count=count)
             )
             return
         if len(pieces) != 2 or _quota_overrides is None:
@@ -6565,9 +6560,7 @@ async def main() -> None:
     cfg = config.load()
     _slots = DownloadSlots(cfg.max_concurrent)
     _downloader = Downloader(cfg)
-    _quota = DailyQuota(
-        Path(cfg.quota_file), cfg.daily_max_downloads, cfg.daily_max_bytes
-    )
+    _quota = DailyQuota(Path(cfg.quota_file), cfg.daily_max_downloads)
     _notes = ChatNotes()
     _bans = BanStore()
     _quota_overrides = QuotaOverrides()
@@ -6618,13 +6611,12 @@ async def main() -> None:
     )
     log.info(
         "starting as @%s via %s, upload limit %s, %s download limit, "
-        "daily limit %d files / %d MB per user",
+        "daily limit %d files per user",
         me.username,
         cfg.api_base_url or "api.telegram.org",
         human_bytes(cfg.max_upload_bytes),
         human_bytes(_media_download_limit),
         cfg.daily_max_downloads,
-        cfg.daily_max_bytes // (1024 * 1024),
     )
 
     with contextlib.suppress(TelegramAPIError):
