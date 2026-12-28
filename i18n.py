@@ -79,17 +79,14 @@ _STRINGS: dict[str, dict[str, str]] = {
     },
     "probe_youtube_signin": {
         "my": (
-            "🤖 <b>YouTube က အတည်ပြုချက် တောင်းနေတယ်</b>\n\n"
-            "YouTube က \"bot မဟုတ်ကြောင်း အတည်ပြုပါ\" လို့ တောင်းနေတာပါ။ "
-            "ခဏနေပြီး ပြန်စမ်းကြည့်ပါ။\n\n"
-            "ပိုင်ရှင်ဆိုရင် YouTube cookie ဖိုင် (cookies.txt) ကို ဘော့ဆီ ပို့ပြီး "
-            "/setcookies နဲ့ သိမ်းထားရင် ပိုသေချာပါတယ်။"
+            "🤖 <b>YouTube က ခဏတာ အတည်ပြုချက် တောင်းနေတယ်</b>\n\n"
+            "ဘော့က IPv6 နဲ့ player client အမျိုးမျိုးကို အလိုအလျောက် ပြောင်းပြီး "
+            "ထပ်စမ်းပေးထားပါတယ် (cookie မလိုပါ)။ ခဏနေပြီး လင့်ကို ပြန်ပို့ကြည့်ပါ။"
         ),
         "en": (
             "🤖 <b>YouTube asked to confirm you're not a bot</b>\n\n"
-            "Please try again in a little while.\n\n"
-            "The bot owner can also send a YouTube cookies.txt to the bot and save it "
-            "with /setcookies — that makes it much more reliable."
+            "The bot already retried automatically over IPv6 and with other player "
+            "clients (no cookies needed). Please send the link again in a little while."
         ),
     },
     "probe_error": {

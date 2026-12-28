@@ -101,10 +101,11 @@ Railway ပေါ်မှာ redeploy လုပ်တိုင်း container 
   ရပါတယ် (`BOT_API_URL` ရှိရင် ၂ GB အထိ)။ ပိုကြီးတဲ့ ဗီဒီယိုတွေအတွက် လင့်အနေနဲ့ ပို့ပါ။
   အဖွဲ့ထဲမှာ bot က ဖိုင်တွေကို မြင်ရဖို့ @BotFather မှာ `/setprivacy` → Disable
   လုပ်ထားဖို့ လိုပါတယ် (ဒါမှမဟုတ် bot ကို အဖွဲ့ရဲ့ admin လုပ်ပါ)။
-- YouTube က "Sign in to confirm you're not a bot" လို့ တောင်းခံတာမျိုးရှိရင် ဘော့က IPv6 နဲ့
-  အလိုအလျောက် ပြန်စမ်းပါတယ် (Railway မှာ Outbound IPv6 ဖွင့်ထားရမယ်)။ မရသေးရင်
-  YouTube cookie ဖိုင် (cookies.txt) ကို bot ဆီ ပို့ပြီး `/setcookies` ပို့ကာ သိမ်းထားပါ
-  (Dockerfile မှာ deno နဲ့ yt-dlp-ejs ကို အလိုအလျောက် တပ်ဆင်ထားပြီးသားပါ)။
+- YouTube က "Sign in to confirm you're not a bot" လို့ တောင်းခံတာမျိုးရှိရင် ဘော့က IPv6၊
+  player client အမျိုးမျိုးနဲ့ cookie မပါဘဲ အလိုအလျောက် ထပ်စမ်းပါတယ်
+  (Railway မှာ Outbound IPv6 ဖွင့်ထားရမယ်)။ Dockerfile မှာ deno နဲ့ yt-dlp-ejs ကို
+  အလိုအလျောက် တပ်ဆင်ထားပြီးသားပါ။ လိုအပ်ရင်သာ cookies.txt ကို `/setcookies`
+  နဲ့ ထည့်နိုင်ပါတယ်။
 - ပုဂ္ဂလိက၊ လော့ဂ်အင် လိုတဲ့၊ ဒါမှမဟုတ် ငွေပေးရတဲ့ content တွေအတွက် `/tglogin` နဲ့
   ကိုယ်ပိုင် account ချိတ်ထားရင် ရပါတယ်။ မချိတ်ထားရင် bot က အဖွဲ့ဝင်ဖြစ်တဲ့
   ချန်နယ်/ဂရုပ်တွေနဲ့ တိုက်ရိုက် ဖိုင်လင့်တွေပဲ ရပါတယ်။
