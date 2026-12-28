@@ -48,6 +48,7 @@ Instagram, X, Vimeo စတဲ့ ဆိုဒ်တွေ အများစု�
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 # ffmpeg ကို အရင် သွင်းထားရမယ်:  sudo apt install ffmpeg
+# (aria2c ရှိရင် direct file လင့်တွေကို ပိုမြန်အောင် အလိုအလျောက် သုံးမယ်:  sudo apt install aria2)
 cp .env.example .env      # BOT_TOKEN ကို ထည့်ပါ
 export $(grep -v '^#' .env | xargs)
 python bot.py

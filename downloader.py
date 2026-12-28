@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import math
+import queue
 import re
 import shutil
 import subprocess
+import threading
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -171,6 +174,10 @@ class Unsupported(Exception):
 
 class _YtSignIn(Unsupported):
     """YouTube wants a signed-in session for this server's IPv4 address."""
+
+
+class _Aria2Failed(Exception):
+    """aria2c could not finish the download; the plain HTTP path takes over."""
 
 
 def _is_yt_signin(exc: Exception) -> bool:
@@ -581,6 +588,66 @@ async def fetch_image(url: str) -> bytes:
         return response.content
 
 
+async def _header_probe(url: str) -> httpx.Headers | None:
+    """Read a link's response headers without downloading its body."""
+    timeout = httpx.Timeout(8.0, connect=5.0)
+    try:
+        async with httpx.AsyncClient(
+            follow_redirects=True,
+            timeout=timeout,
+            headers={"User-Agent": USER_AGENT},
+        ) as client:
+            try:
+                head = await client.head(url)
+            except httpx.HTTPError:
+                head = None
+            if head is not None and head.status_code < 400:
+                return head.headers
+            async with client.stream("GET", url) as response:
+                if response.status_code >= 400:
+                    return None
+                return response.headers
+    except httpx.HTTPError:
+        return None
+
+
+# aria2c 1.x writes lines like "[#1 SIZE:1.5MiB/5.0MiB(31%) CN:16 DL:2.1MiB]".
+_ARIA2_SIZE_RE = re.compile(r"SIZE:([0-9.]+)([KMGTP]?)i?B?/([0-9.]+)([KMGTP]?)i?B?")
+_ARIA2_ONLY_RE = re.compile(r"SIZE:([0-9.]+)([KMGTP]?)i?B?")
+_ARIA2_SPEED_RE = re.compile(r"DL:([0-9.]+)([KMGTP]?)i?B?")
+_ARIA2_UNITS = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4, "P": 1024**5}
+
+
+def _aria2_bytes(number: str, unit: str) -> int:
+    return int(float(number) * _ARIA2_UNITS.get(unit.upper(), 1))
+
+
+def _aria2_progress(line: str, progress: Progress, limit: int) -> None:
+    """Copy the numbers aria2c printed into Progress and enforce the limit."""
+    text = line.strip()
+    full = _ARIA2_SIZE_RE.search(text)
+    if full is not None:
+        progress.downloaded = _aria2_bytes(full.group(1), full.group(2))
+        total = _aria2_bytes(full.group(3), full.group(4))
+        if total:
+            progress.total = total
+    else:
+        partial = _ARIA2_ONLY_RE.search(text)
+        if partial is None:
+            return
+        progress.downloaded = _aria2_bytes(partial.group(1), partial.group(2))
+    speed = _ARIA2_SPEED_RE.search(text)
+    if speed is not None:
+        progress.speed = _aria2_bytes(speed.group(1), speed.group(2)) or None
+    if progress.total and progress.speed:
+        left = progress.total - progress.downloaded
+        progress.eta = max(0, int(left / progress.speed)) if left > 0 else None
+    if progress.total and progress.total > limit:
+        raise TooLarge(progress.total, limit, direct=True)
+    if progress.downloaded > limit:
+        raise TooLarge(progress.downloaded, limit, direct=True)
+
+
 class _Hook:
     """yt-dlp calls this from its worker thread; it only writes to a Progress."""
 
@@ -647,26 +714,8 @@ class Downloader:
 
     async def probe_direct_headers(self, url: str) -> MediaInfo | None:
         """Read the response headers of a link that has no file extension."""
-        timeout = httpx.Timeout(8.0, connect=5.0)
-        headers: httpx.Headers | None = None
-        try:
-            async with httpx.AsyncClient(
-                follow_redirects=True,
-                timeout=timeout,
-                headers={"User-Agent": USER_AGENT},
-            ) as client:
-                try:
-                    head = await client.head(url)
-                except httpx.HTTPError:
-                    head = None
-                if head is not None and head.status_code < 400:
-                    headers = head.headers
-                else:
-                    async with client.stream("GET", url) as response:
-                        if response.status_code >= 400:
-                            return None
-                        headers = response.headers
-        except httpx.HTTPError:
+        headers = await _header_probe(url)
+        if headers is None:
             return None
         disposition = headers.get("content-disposition")
         content_type = headers.get("content-type")
@@ -806,11 +855,160 @@ class Downloader:
             except Unsupported:
                 raise exc from None
 
+    def _aria2_download(
+        self,
+        aria2: str,
+        url: str,
+        target: Path,
+        progress: Progress,
+        stop,
+        limit: int,
+        declared: int,
+    ) -> None:
+        """Fetch a direct link with aria2c's parallel connections."""
+        cmd = [
+            aria2,
+            "--no-conf=true",
+            "--console-log-level=warn",
+            "--show-console-readout=true",
+            "--summary-interval=1",
+            "--download-result=hide",
+            f"--dir={target.parent}",
+            f"--out={target.name}",
+            "--allow-overwrite=true",
+            "--auto-file-renaming=false",
+            "--file-allocation=none",
+            "--continue=false",
+            "--max-concurrent-downloads=1",
+            "--max-connection-per-server=16",
+            "--split=16",
+            "--min-split-size=1M",
+            "--max-tries=3",
+            "--retry-wait=1",
+            "--timeout=30",
+            "--connect-timeout=15",
+            f"--user-agent={USER_AGENT}",
+            url,
+        ]
+        progress.stage = "downloading"
+        progress.total = declared or None
+        progress.downloaded = 0
+        log.info("aria2c download %s -> %s", url, target.name)
+
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            errors="replace",
+        )
+        lines: queue.Queue[str | None] = queue.Queue()
+        last_line = [""]
+
+        def _read() -> None:
+            try:
+                if proc.stdout is not None:
+                    for line in proc.stdout:
+                        lines.put(line)
+            finally:
+                lines.put(None)
+
+        threading.Thread(target=_read, daemon=True).start()
+        try:
+            while True:
+                if stop is not None and stop.is_set():
+                    raise Stopped("stopped by user")
+                try:
+                    line = lines.get(timeout=0.5)
+                except queue.Empty:
+                    continue
+                if line is None:
+                    break
+                if line.strip():
+                    last_line[0] = line.strip()[:200]
+                _aria2_progress(line, progress, limit)
+            try:
+                returncode = proc.wait(timeout=15)
+            except subprocess.TimeoutExpired as exc:
+                raise _Aria2Failed("aria2c did not exit") from exc
+        except BaseException:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        proc.wait(timeout=3)
+            raise
+        finally:
+            if proc.stdout is not None:
+                with contextlib.suppress(Exception):
+                    proc.stdout.close()
+        if returncode != 0:
+            raise _Aria2Failed(f"aria2c exit {returncode}: {last_line[0]}")
+        if not target.is_file() or target.stat().st_size == 0:
+            raise _Aria2Failed("aria2c wrote no file")
+
     async def _fetch_direct(
         self, url: str, workdir: Path, progress: Progress, stop=None
     ) -> Path:
         limit = self.config.max_upload_bytes
         progress.stage = "downloading"
+
+        aria2 = shutil.which("aria2c")
+        if aria2:
+            headers = await _header_probe(url)
+            disposition = (
+                headers.get("content-disposition") if headers is not None else None
+            )
+            content_type = headers.get("content-type") if headers is not None else None
+            declared = 0
+            if headers is not None:
+                with contextlib.suppress(ValueError):
+                    declared = int(headers.get("content-length") or 0)
+            if declared > limit:
+                raise TooLarge(declared, limit, direct=True)
+            target = workdir / resolve_direct_filename(
+                url, disposition, content_type
+            )
+
+            def _cleanup() -> None:
+                for leftover in (target, target.with_name(target.name + ".aria2")):
+                    with contextlib.suppress(OSError):
+                        leftover.unlink(missing_ok=True)
+
+            try:
+                await asyncio.to_thread(
+                    self._aria2_download,
+                    aria2,
+                    url,
+                    target,
+                    progress,
+                    stop,
+                    limit,
+                    declared,
+                )
+            except _Aria2Failed as exc:
+                log.info("aria2c failed for %s (%s); using HTTP", url, exc)
+                _cleanup()
+                progress.downloaded = 0
+                progress.total = None
+                progress.speed = None
+                progress.eta = None
+                progress.stage = "downloading"
+            except (TooLarge, Stopped):
+                _cleanup()
+                raise
+            else:
+                size = target.stat().st_size
+                progress.downloaded = size
+                progress.total = size
+                progress.speed = None
+                progress.eta = None
+                progress.stage = "converting"
+                return target
 
         timeout = httpx.Timeout(30.0, read=60.0)
         async with httpx.AsyncClient(

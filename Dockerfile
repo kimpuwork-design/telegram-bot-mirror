@@ -9,8 +9,9 @@ ENV PYTHONUNBUFFERED=1 \
 # fonts-noto-core: စာတန်းထိုးကို ဗီဒီယိုထဲ ထည့်တဲ့အခါ မြန်မာစာလုံးတွေ ပေါ်ဖို့
 # deno: yt-dlp ရဲ့ YouTube JavaScript challenge ကို ဖြေရှင်းဖို့ (မရှိရင်
 #       YouTube က "Sign in to confirm you're not a bot" ဆိုပြီး ပိတ်လေ့ရှိတယ်)
+# aria2: direct file လင့်တွေကို connection များများနဲ့ ပိုမြန်အောင် ဆွဲဖို့
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg ca-certificates fonts-noto-core curl unzip \
+ && apt-get install -y --no-install-recommends ffmpeg aria2 ca-certificates fonts-noto-core curl unzip \
  && rm -rf /var/lib/apt/lists/*
 
 RUN curl -fsSL -o /tmp/deno.zip \
