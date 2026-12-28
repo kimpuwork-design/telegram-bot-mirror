@@ -8,45 +8,26 @@ DEFAULT = "my"
 _STRINGS: dict[str, dict[str, str]] = {
     "help": {
         "my": (
-            "<b>📥 ဖိုင် / ဗီဒီယို ဒေါင်းလုဒ် ဘော့</b>\n\n"
-            "လင့်တစ်ခုကို ဒီ chat ထဲ ပို့လိုက်ရုံနဲ့ ရပါတယ်။\n"
-            "• YouTube, TikTok, Facebook, Instagram, X, Vimeo စတဲ့ ဗီဒီယိုလင့်တွေ\n"
-            "• တိုက်ရိုက် ဖိုင်လင့် (mp4, mp3, pdf, zip, apk …)\n\n"
-            "လင့်ပို့လိုက်ရင် ဗီဒီယိုအရည်အသွေး (<b>360p / 720p / 1080p / Best</b>) "
-            "ဒါမှမဟုတ် <b>🎵 MP3</b> ကို ရွေးလို့ရမယ်။\n"
-            "စာတန်းထိုး ရနိုင်တဲ့ ဗီဒီယိုတွေမှာ <b>မြန်မာ</b> ဒါမှမဟုတ် <b>English</b> "
-            "စာတန်းထိုးဖိုင်ကိုပါ ရွေးလို့ရမယ်။\n"
-            "Playlist လင့်ပို့ရင် ပထမ ၁၀ ပုဒ်အထိ စာရင်းပြပြီး တစ်ပုဒ်ချင်း "
-            "ဒါမှမဟုတ် အားလုံးကို ဒေါင်းလုဒ် လုပ်လို့ရမယ်။\n"
-            "Telegram ကနေ ပို့ထားတဲ့ ဗီဒီယို၊ ဖိုင်၊ အသံ တွေကို ဒီဘော့ဆီ "
-            "ပို့လိုက်ရုံနဲ့ ပြန်ပို့ပေးမယ် ({media_limit} အထိ)။ "
-            "အဖွဲ့ထဲမှာတော့ ဖိုင်ကို reply လုပ်ပြီး /save ပို့ပါ။\n"
-            "• Telegram post လင့် (t.me/… ဒါမှမဟုတ် t.me/c/…) ကိုလည်း "
-            "ဘော့ အဲဒီချန်နယ်/ဂရုပ်ထဲ ရှိရင် ပို့ပေးမယ်။\n"
-            "• ပိုက်ဆံပေးဝင်ထားတဲ့ ချန်နယ်/ဂရုပ် တွေအတွက် ကိုယ်ပိုင် account ကို "
-            "/tglogin နဲ့ ချိတ်ထားလို့ရတယ်။\n\n"
-            "⚠️ ဖိုင်အများဆုံး {upload_limit} အထိ ပို့နိုင်တယ်။ "
-            "ကြီးလွန်းရင် ဗော့က အရည်အသွေး အလိုအလျောက် လျှော့ပြီး ကြိုးစားပေးမယ်။\n\n"
-            "ကော်မန့်: /start  /help"
+            "<b>📥 လင့်ပို့ရုံနဲ့ ဒေါင်းလုဒ်ရမယ်</b>\n\n"
+            "• ဗီဒီယိုလင့် — YouTube, TikTok, Facebook, Instagram, X, Vimeo …\n"
+            "• ဖိုင်လင့် — mp4, mp3, pdf, zip, apk …\n"
+            "• Playlist — ပထမ ၁၀ ပုဒ်၊ တစ်ပုဒ်ချင်း သို့ အားလုံး\n"
+            "• Telegram မှ ဗီဒီယို/ဖိုင် — ပို့ရုံနဲ့ ပြန်ပို့မယ် (အဖွဲ့မှာ /save)\n"
+            "• Private ချန်နယ် — /tglogin နဲ့ ချိတ်ပါ\n\n"
+            "🎬 360p / 720p / 1080p / Best · 🎵 MP3 · 🎧 M4A · 📝 စာတန်းထိုး\n"
+            "⚠️ ဖိုင်အများဆုံး {upload_limit} "
+            "(ကြီးရင် အရည်အသွေး အလိုအလျောက် လျှော့မယ်)"
         ),
         "en": (
-            "<b>📥 File / Video Download Bot</b>\n\n"
-            "Just send a link to this chat.\n"
-            "• Video links from YouTube, TikTok, Facebook, Instagram, X, Vimeo and more\n"
-            "• Direct file links (mp4, mp3, pdf, zip, apk …)\n\n"
-            "After sending a link, pick a video quality (<b>360p / 720p / 1080p / Best</b>) "
-            "or <b>🎵 MP3</b>.\n"
-            "Videos with subtitles also offer a <b>Myanmar</b> or <b>English</b> subtitle file.\n"
-            "Send a playlist link to see its first 10 items and download one or all of them.\n"
-            "Videos, files and audio sent from Telegram itself (saved or forwarded) are sent "
-            "back as a clean copy (up to {media_limit}). In groups, reply to the file with "
-            "/save.\n"
-            "• Telegram post links (t.me/… or t.me/c/…) work too when the bot is in that "
-            "channel or group.\n"
-            "• For paid or private channels, link your own account with /tglogin.\n\n"
-            "⚠️ Files up to {upload_limit} can be delivered. "
-            "If a file is too large, the bot retries at a lower quality automatically.\n\n"
-            "Commands: /start  /help"
+            "<b>📥 Send a link to download</b>\n\n"
+            "• Video — YouTube, TikTok, Facebook, Instagram, X, Vimeo …\n"
+            "• File — mp4, mp3, pdf, zip, apk …\n"
+            "• Playlist — first 10 items, one or all\n"
+            "• Telegram videos/files — forward here (in groups: /save)\n"
+            "• Private channels — link your account with /tglogin\n\n"
+            "🎬 360p / 720p / 1080p / Best · 🎵 MP3 · 🎧 M4A · 📝 Subtitles\n"
+            "⚠️ Up to {upload_limit} per file "
+            "(bigger files retry at a lower quality automatically)"
         ),
     },
     "choose_lang": {
@@ -1266,6 +1247,30 @@ _STRINGS: dict[str, dict[str, str]] = {
     "link_file_empty": {
         "my": "📄 ဖိုင်ထဲမှာ လင့် မတွေ့ပါဘူး။",
         "en": "📄 No links found in the file.",
+    },
+    "menu_settings": {
+        "my": "သတ်မှတ်ချက်",
+        "en": "Settings",
+    },
+    "menu_usage": {
+        "my": "အသုံးပြုမှု",
+        "en": "Usage",
+    },
+    "menu_history": {
+        "my": "မှတ်တမ်း",
+        "en": "History",
+    },
+    "menu_favorites": {
+        "my": "သိမ်းထားတာ",
+        "en": "Favorites",
+    },
+    "menu_queue": {
+        "my": "တန်းစီ",
+        "en": "Queue",
+    },
+    "menu_language": {
+        "my": "ဘာသာစကား",
+        "en": "Language",
     },
 }
 

@@ -175,6 +175,34 @@ def language_keyboard() -> InlineKeyboardMarkup:
     )
 
 
+def main_keyboard(lang: str) -> InlineKeyboardMarkup:
+    """The menu buttons under the /start and /help message."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                button(f"⚙️ {i18n.t(lang, 'menu_settings')}", "mn:settings", "primary"),
+                button(f"📊 {i18n.t(lang, 'menu_usage')}", "mn:usage", "primary"),
+            ],
+            [
+                button(f"🕘 {i18n.t(lang, 'menu_history')}", "mn:history", "primary"),
+                button(
+                    f"⭐ {i18n.t(lang, 'menu_favorites')}",
+                    "mn:favorites",
+                    "primary",
+                ),
+            ],
+            [
+                button(f"📋 {i18n.t(lang, 'menu_queue')}", "mn:queue", "primary"),
+                button(
+                    f"🌐 {i18n.t(lang, 'menu_language')}",
+                    "mn:language",
+                    "primary",
+                ),
+            ],
+        ]
+    )
+
+
 QUALITY_CHOICES = (("360p", "360"), ("720p", "720"), ("1080p", "1080"))
 BITRATES = ("128", "192", "320")
 M4A_BITRATES = ("128", "192", "256")
@@ -731,8 +759,11 @@ def favourite_keyboard(url: str, title: str, lang: str) -> InlineKeyboardMarkup:
     )
 
 
-async def show_favorites(message: Message, lang: str) -> None:
-    user_id = message.from_user.id
+async def show_favorites(
+    message: Message, lang: str, user_id: int | None = None
+) -> None:
+    if user_id is None:
+        user_id = message.from_user.id
     items = _notes.favourites(user_id) if _notes is not None else []
     if not items:
         await message.answer(i18n.t(lang, "favorites_empty"))
@@ -750,8 +781,9 @@ async def show_favorites(message: Message, lang: str) -> None:
     )
 
 
-async def show_history(message: Message, lang: str) -> None:
-    user_id = message.from_user.id
+async def show_history(message: Message, lang: str, user_id: int | None = None) -> None:
+    if user_id is None:
+        user_id = message.from_user.id
     entries = _notes.recent(user_id) if _notes is not None else []
     if not entries:
         await message.answer(i18n.t(lang, "history_empty"))
@@ -839,9 +871,10 @@ def quota_exhausted(user_id: int, lang: str) -> str | None:
     return quota_text(usage, lang)
 
 
-async def show_usage(message: Message, lang: str) -> None:
+async def show_usage(message: Message, lang: str, user_id: int | None = None) -> None:
     """How much of today's download allowance this user has used."""
-    user_id = message.from_user.id if message.from_user else message.chat.id
+    if user_id is None:
+        user_id = message.from_user.id if message.from_user else message.chat.id
     usage, max_count, max_bytes = usage_with_limits(user_id)
     text = i18n.t(
         lang,
@@ -3324,7 +3357,8 @@ async def on_message(message: Message, bot: Bot) -> None:
                 i18n.t(i18n.DEFAULT, "choose_lang"), reply_markup=language_keyboard()
             )
             return
-        await message.answer(help_text(user_lang(message.from_user.id)))
+        lang = user_lang(message.from_user.id)
+        await message.answer(help_text(lang), reply_markup=main_keyboard(lang))
         return
 
     lang = user_lang(message.from_user.id)
@@ -3445,7 +3479,36 @@ async def on_language(callback: CallbackQuery) -> None:
     _notes.set_language(callback.from_user.id, code)
     await callback.answer(i18n.t(code, "lang_saved"))
     with contextlib.suppress(TelegramAPIError):
-        await callback.message.edit_text(help_text(code))
+        await callback.message.edit_text(
+            help_text(code), reply_markup=main_keyboard(code)
+        )
+
+
+@router.callback_query(F.data.startswith("mn:"))
+async def on_menu(callback: CallbackQuery) -> None:
+    assert callback.data is not None and callback.message is not None
+    action = callback.data.split(":", 1)[1]
+    lang = user_lang(callback.from_user.id)
+    await callback.answer()
+    message = callback.message
+    user_id = callback.from_user.id
+    if action == "settings":
+        await message.answer(
+            settings_text(user_id, lang),
+            reply_markup=settings_keyboard(user_id, lang),
+        )
+    elif action == "usage":
+        await show_usage(message, lang, user_id)
+    elif action == "history":
+        await show_history(message, lang, user_id)
+    elif action == "favorites":
+        await show_favorites(message, lang, user_id)
+    elif action == "queue":
+        await show_queue(message, lang, user_id)
+    elif action == "language":
+        await message.answer(
+            i18n.t(lang, "choose_lang"), reply_markup=language_keyboard()
+        )
 
 
 @router.callback_query(F.data.startswith("st:"))
