@@ -1460,10 +1460,13 @@ async def _wait_for_memory(cancel: threading.Event | None) -> None:
 
 
 class DownloadSlots:
-    """Limits how many downloads run at once and numbers those waiting."""
+    """Limits how many downloads run at once and numbers those waiting.
+
+    A size of 0 means no limit: every download starts right away.
+    """
 
     def __init__(self, size: int) -> None:
-        self.limit = max(1, size)
+        self.limit = max(0, size)
         self._free = self.limit
         self._waiters: list[asyncio.Future[None]] = []
         self._waiting: dict[int, QueueEntry] = {}
@@ -1497,6 +1500,8 @@ class DownloadSlots:
         return entry
 
     def _release(self) -> None:
+        if self.limit == 0:
+            return
         while self._waiters:
             waiter = self._waiters.pop(0)
             if not waiter.done():
@@ -1513,9 +1518,10 @@ class DownloadSlots:
         cancel: threading.Event | None = None,
     ):
         entry = QueueEntry(owner, title, progress, cancel)
-        if self._free > 0:
+        unlimited = self.limit == 0
+        if not unlimited and self._free > 0:
             self._free -= 1
-        else:
+        elif not unlimited:
             ticket: asyncio.Future[None] = asyncio.get_running_loop().create_future()
             entry.ticket = ticket
             self._waiters.append(ticket)
@@ -1548,7 +1554,8 @@ class DownloadSlots:
         entry.started = True
         self._running[id(progress)] = entry
         try:
-            await _wait_for_memory(cancel)
+            if not unlimited:
+                await _wait_for_memory(cancel)
             yield
         finally:
             self._running.pop(id(progress), None)
@@ -6611,12 +6618,13 @@ async def main() -> None:
     )
     log.info(
         "starting as @%s via %s, upload limit %s, %s download limit, "
-        "daily limit %d files per user",
+        "daily limit %d files per user, concurrency %s",
         me.username,
         cfg.api_base_url or "api.telegram.org",
         human_bytes(cfg.max_upload_bytes),
         human_bytes(_media_download_limit),
         cfg.daily_max_downloads,
+        "unlimited" if cfg.max_concurrent == 0 else cfg.max_concurrent,
     )
 
     with contextlib.suppress(TelegramAPIError):

@@ -87,7 +87,7 @@ def load() -> Config:
         bot_token=token,
         api_base_url=api_base_url,
         max_upload_bytes=max_mb * 1024 * 1024,
-        max_concurrent=max(1, _int_env("MAX_CONCURRENT", 3)),
+        max_concurrent=max(0, _int_env("MAX_CONCURRENT", 0)),
         cookies_file=cookies,
         daily_max_downloads=daily_downloads,
         quota_file=quota_file,
