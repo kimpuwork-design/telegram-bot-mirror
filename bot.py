@@ -32,7 +32,13 @@ from aiogram.types import (
     FSInputFile,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    InlineQuery,
+    InlineQueryResultCachedAudio,
+    InlineQueryResultCachedDocument,
+    InlineQueryResultCachedPhoto,
+    InlineQueryResultCachedVideo,
     Message,
+    SwitchInlineQueryChosenChat,
 )
 
 import config
@@ -108,6 +114,9 @@ DEFAULT_COOKIES_FILE = "cookies.txt"
 
 router = Router()
 _pending: dict[str, str] = {}
+_inline_ok = False
+_forward_files: dict[str, tuple[str, str, str]] = {}
+_forward_pending: dict[int, str] = {}
 _searches: dict[str, list[PlaylistEntry]] = {}
 _search_queries: dict[str, str] = {}
 SEARCH_PAGE_SIZE = 5
@@ -756,8 +765,101 @@ async def send_backup(bot: Bot, message: Message, lang: str) -> None:
         shutil.rmtree(workdir, ignore_errors=True)
 
 
+def new_forward_token() -> str:
+    token = secrets.token_hex(6)
+    _forward_files[token] = ("", "", "")
+    while len(_forward_files) > 1000:
+        _forward_files.pop(next(iter(_forward_files)), None)
+    return token
+
+
+def register_forward(token: str, sent: Message, caption: str) -> None:
+    """Remember a delivered file so the bot can also send it to another chat."""
+    kind = ""
+    file_id = ""
+    if sent.video:
+        kind, file_id = "video", sent.video.file_id
+    elif sent.animation:
+        kind, file_id = "video", sent.animation.file_id
+    elif sent.audio:
+        kind, file_id = "audio", sent.audio.file_id
+    elif sent.photo:
+        kind, file_id = "photo", sent.photo[-1].file_id
+    elif sent.document:
+        kind, file_id = "document", sent.document.file_id
+    elif sent.voice:
+        kind, file_id = "audio", sent.voice.file_id
+    if kind and file_id:
+        _forward_files[token] = (kind, file_id, caption)
+
+
+def forward_button(token: str, lang: str) -> InlineKeyboardButton:
+    """The button that lets the file be sent to any chat the user picks."""
+    text = i18n.t(lang, "forward_button")
+    if _inline_ok:
+        chosen = SwitchInlineQueryChosenChat(
+            query=f"fw:{token}",
+            allow_user_chats=True,
+            allow_bot_chats=True,
+            allow_group_chats=True,
+            allow_channel_chats=True,
+        )
+        if _BUTTON_HAS_STYLE:
+            return InlineKeyboardButton(
+                text=text,
+                switch_inline_query_chosen_chat=chosen,
+                style="success",
+            )
+        return InlineKeyboardButton(
+            text=text, switch_inline_query_chosen_chat=chosen
+        )
+    return button(text, f"fw:{token}", "success")
+
+
+async def send_forward_file(
+    bot: Bot, chat_id: int | str, kind: str, file_id: str, caption: str
+) -> None:
+    """Send a delivered file to another chat using its file id."""
+    if kind == "video":
+        await bot.send_video(
+            chat_id, file_id, caption=caption, supports_streaming=True
+        )
+    elif kind == "audio":
+        await bot.send_audio(chat_id, file_id, caption=caption)
+    elif kind == "photo":
+        await bot.send_photo(chat_id, file_id, caption=caption)
+    else:
+        await bot.send_document(chat_id, file_id, caption=caption)
+
+
+async def finish_forward(
+    bot: Bot, message: Message, user_id: int, token: str, target: str
+) -> None:
+    """Send a delivered file to the chat the user typed."""
+    lang = user_lang(user_id)
+    entry = _forward_files.get(token)
+    if not entry or not entry[1]:
+        await message.reply(i18n.t(lang, "forward_expired"))
+        return
+    kind, file_id, caption = entry
+    chat: int | str = target.strip()
+    if chat.lstrip("-").isdigit():
+        chat = int(chat)
+    try:
+        await send_forward_file(bot, chat, kind, file_id, caption)
+    except TelegramAPIError as exc:
+        log.info("forward to %s failed: %s", chat, exc)
+        await message.reply(i18n.t(lang, "forward_failed"))
+        return
+    await message.reply(i18n.t(lang, "forward_sent"))
+
+
 def favourite_keyboard(
-    url: str, title: str, lang: str, options: bool = True
+    url: str,
+    title: str,
+    lang: str,
+    options: bool = True,
+    forward_key: str | None = None,
 ) -> InlineKeyboardMarkup:
     row = [
         button(
@@ -766,7 +868,10 @@ def favourite_keyboard(
     ]
     if options:
         row.append(button(i18n.t(lang, "again_button"), f"op:{remember(url)}", "primary"))
-    return InlineKeyboardMarkup(inline_keyboard=[row])
+    rows = [row]
+    if forward_key:
+        rows.append([forward_button(forward_key, lang)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def retry_keyboard(url: str, lang: str) -> InlineKeyboardMarkup:
@@ -1847,7 +1952,10 @@ async def _send_account_post(
     title = post.title or post.path.name
     safe_title = html.escape(title[:120])
     caption = f"<b>{safe_title}</b>"
-    fav_markup = favourite_keyboard(url, title, lang, options=False)
+    forward_key = new_forward_token()
+    fav_markup = favourite_keyboard(
+        url, title, lang, options=False, forward_key=forward_key
+    )
 
     if post.size > _upload_limit:
         if post.kind not in ("video", "video_note", "animation"):
@@ -1921,6 +2029,7 @@ async def _send_account_post(
             request_timeout=timeout,
             reply_markup=fav_markup,
         )
+    register_forward(forward_key, sent, caption)
     schedule_auto_delete(bot, chat_id, sent.message_id, lang)
     return 1
 
@@ -2041,6 +2150,53 @@ async def _session_flow(
                 )
 
 
+async def _reupload_copy(bot: Bot, chat_id: int, copied: Message) -> Message:
+    """Send a copied post again as a fresh upload so it can be forwarded."""
+    workdir = Path(tempfile.mkdtemp(prefix="tgcopy-"))
+    try:
+        caption = html.escape((copied.caption or copied.text or "")[:1000])
+        if copied.audio is not None:
+            target = workdir / (copied.audio.file_name or "audio.mp3")
+            await bot.download(
+                copied.audio.file_id, destination=str(target), timeout=7200
+            )
+            return await bot.send_audio(
+                chat_id,
+                FSInputFile(target, filename=copied.audio.file_name or target.name),
+                caption=caption,
+            )
+        if copied.video is not None or copied.animation is not None:
+            media = copied.video or copied.animation
+            target = workdir / (media.file_name or "video.mp4")
+            await bot.download(media.file_id, destination=str(target), timeout=7200)
+            return await bot.send_video(
+                chat_id,
+                FSInputFile(target, filename=media.file_name or target.name),
+                caption=caption,
+                supports_streaming=True,
+            )
+        if copied.document is not None:
+            document = copied.document
+            target = workdir / (document.file_name or "file")
+            await bot.download(document.file_id, destination=str(target), timeout=7200)
+            return await bot.send_document(
+                chat_id,
+                FSInputFile(target, filename=document.file_name or target.name),
+                caption=caption,
+            )
+        if copied.photo:
+            target = workdir / "photo.jpg"
+            await bot.download(
+                copied.photo[-1].file_id, destination=str(target), timeout=600
+            )
+            return await bot.send_photo(
+                chat_id, FSInputFile(target, filename="photo.jpg"), caption=caption
+            )
+        return copied
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
 async def _copy_posts_task(
     bot: Bot,
     chat_id: int,
@@ -2074,6 +2230,16 @@ async def _copy_posts_task(
             if _stats is not None:
                 _stats.add_failed_link()
             continue
+        if copied.has_protected_content:
+            try:
+                fresh = await _reupload_copy(bot, chat_id, copied)
+            except Exception:
+                log.exception("re-upload of protected post failed: %s", url)
+            else:
+                if fresh is not copied:
+                    with contextlib.suppress(TelegramAPIError):
+                        await bot.delete_message(chat_id, copied.message_id)
+                    copied = fresh
         sent += 1
         schedule_auto_delete(bot, chat_id, copied.message_id, lang)
         if _stats is not None:
@@ -2260,6 +2426,10 @@ async def _send_gallery_file(
 
     file = FSInputFile(path, filename=path.name)
     timeout = upload_timeout(size)
+    forward_key = new_forward_token()
+    forward_markup = InlineKeyboardMarkup(
+        inline_keyboard=[[forward_button(forward_key, lang)]]
+    )
     if suffix in GALLERY_VIDEO_EXT:
         sent = await bot.send_video(
             chat_id,
@@ -2267,10 +2437,15 @@ async def _send_gallery_file(
             caption=caption,
             supports_streaming=True,
             request_timeout=timeout,
+            reply_markup=forward_markup,
         )
     elif suffix in GALLERY_PHOTO_EXT and size <= GALLERY_PHOTO_LIMIT:
         sent = await bot.send_photo(
-            chat_id, file, caption=caption, request_timeout=timeout
+            chat_id,
+            file,
+            caption=caption,
+            request_timeout=timeout,
+            reply_markup=forward_markup,
         )
     elif suffix in GALLERY_AUDIO_EXT:
         sent = await bot.send_audio(
@@ -2279,11 +2454,17 @@ async def _send_gallery_file(
             caption=caption,
             title=path.stem[:64],
             request_timeout=timeout,
+            reply_markup=forward_markup,
         )
     else:
         sent = await bot.send_document(
-            chat_id, file, caption=caption, request_timeout=timeout
+            chat_id,
+            file,
+            caption=caption,
+            request_timeout=timeout,
+            reply_markup=forward_markup,
         )
+    register_forward(forward_key, sent, caption)
     schedule_auto_delete(bot, chat_id, sent.message_id, lang)
 
 
@@ -3247,6 +3428,21 @@ async def on_message(message: Message, bot: Bot) -> None:
         _login_state.pop(message.from_user.id, None)
         await telegram_user.cancel(message.from_user.id)
 
+    if (
+        message.from_user is not None
+        and message.from_user.id in _forward_pending
+        and not text.startswith("/")
+    ):
+        token = _forward_pending.pop(message.from_user.id)
+        await finish_forward(bot, message, message.from_user.id, token, text)
+        return
+
+    if command == "/cancel":
+        lang = user_lang(message.from_user.id)
+        if _forward_pending.pop(message.from_user.id, None) is not None:
+            await message.reply(i18n.t(lang, "forward_cancelled"))
+        return
+
     if command == "/keimah":
         lang = user_lang(message.from_user.id)
         if _owner_id is None or message.from_user.id != _owner_id:
@@ -3763,6 +3959,75 @@ async def on_details(callback: CallbackQuery, bot: Bot) -> None:
         await status.edit_text(
             details_text(info, lang), disable_web_page_preview=True
         )
+
+
+@router.callback_query(F.data.startswith("fw:"))
+async def on_forward(callback: CallbackQuery, bot: Bot) -> None:
+    """Ask where the delivered file should be sent, when inline mode is off."""
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    token = callback.data.split(":", 1)[1]
+    entry = _forward_files.get(token)
+    if not entry or not entry[1]:
+        await callback.answer(i18n.t(lang, "forward_expired"), show_alert=True)
+        return
+    await callback.answer()
+    _forward_pending[callback.from_user.id] = token
+    await callback.message.reply(i18n.t(lang, "forward_prompt"))
+
+
+@router.inline_query()
+async def on_inline_query(inline_query: InlineQuery) -> None:
+    """Answer the 📤 button with the delivered file ready to send to a chat."""
+    query = (inline_query.query or "").strip()
+    token = query.split(":", 1)[1] if query.startswith("fw:") else query
+    entry = _forward_files.get(token)
+    results: list = []
+    if entry and entry[1]:
+        kind, file_id, caption = entry
+        result_id = token or "file"
+        title = re.sub(r"<[^>]+>", "", caption).strip()[:60] or "file"
+        caption_or_none = caption or None
+        if kind == "video":
+            results.append(
+                InlineQueryResultCachedVideo(
+                    id=result_id,
+                    video_file_id=file_id,
+                    title=title,
+                    caption=caption_or_none,
+                    parse_mode="HTML",
+                )
+            )
+        elif kind == "audio":
+            results.append(
+                InlineQueryResultCachedAudio(
+                    id=result_id,
+                    audio_file_id=file_id,
+                    caption=caption_or_none,
+                    parse_mode="HTML",
+                )
+            )
+        elif kind == "photo":
+            results.append(
+                InlineQueryResultCachedPhoto(
+                    id=result_id,
+                    photo_file_id=file_id,
+                    caption=caption_or_none,
+                    parse_mode="HTML",
+                )
+            )
+        else:
+            results.append(
+                InlineQueryResultCachedDocument(
+                    id=result_id,
+                    document_file_id=file_id,
+                    title=title,
+                    caption=caption_or_none,
+                    parse_mode="HTML",
+                )
+            )
+    with contextlib.suppress(TelegramAPIError):
+        await inline_query.answer(results, cache_time=0, is_personal=True)
 
 
 @router.callback_query(F.data.startswith("rf:"))
@@ -4630,7 +4895,8 @@ async def _send_one(
     caption = f"<b>{html.escape(title[:120])}</b>"
     file = FSInputFile(path, filename=path.name)
     timeout = upload_timeout(size)
-    fav_markup = favourite_keyboard(url, title, lang)
+    forward_key = new_forward_token()
+    fav_markup = favourite_keyboard(url, title, lang, forward_key=forward_key)
 
     if suffix in AUDIO_EXT:
         sent = await bot.send_audio(
@@ -4658,6 +4924,7 @@ async def _send_one(
             request_timeout=timeout,
             reply_markup=fav_markup,
         )
+    register_forward(forward_key, sent, caption)
     schedule_auto_delete(bot, chat_id, sent.message_id, lang)
 
     if result.subtitles and subtitle in SUBTITLE_LANGS and not burned:
@@ -5608,9 +5875,6 @@ async def _queue_flow(
                             user_id, url, filename_from_url(url) or url
                         )
                         done += 1
-                        gallery_title = html.escape(
-                            (filename_from_url(url) or url)[:60]
-                        )
                         item_state["state"] = "done"
                         item_state["title"] = gallery_title
                         sent.append(f"{index}. {gallery_title}")
@@ -5819,6 +6083,10 @@ async def _media_flow(
                     + i18n.t(lang, "media_saved", size=human_bytes(size))
                 )
                 file = FSInputFile(path, filename=path.name)
+                forward_key = new_forward_token()
+                forward_markup = InlineKeyboardMarkup(
+                    inline_keyboard=[[forward_button(forward_key, lang)]]
+                )
                 if kind in ("video", "animation"):
                     sent = await bot.send_video(
                         chat_id,
@@ -5826,6 +6094,7 @@ async def _media_flow(
                         caption=caption,
                         supports_streaming=True,
                         request_timeout=timeout,
+                        reply_markup=forward_markup,
                     )
                 elif kind in ("audio", "voice"):
                     sent = await bot.send_audio(
@@ -5834,11 +6103,17 @@ async def _media_flow(
                         caption=caption,
                         title=path.stem[:64],
                         request_timeout=timeout,
+                        reply_markup=forward_markup,
                     )
                 else:
                     sent = await bot.send_document(
-                        chat_id, file, caption=caption, request_timeout=timeout
+                        chat_id,
+                        file,
+                        caption=caption,
+                        request_timeout=timeout,
+                        reply_markup=forward_markup,
                     )
+                register_forward(forward_key, sent, caption)
                 schedule_auto_delete(bot, chat_id, sent.message_id, lang)
 
         if _quota is not None:
@@ -6006,7 +6281,7 @@ def bot_commands(lang: str) -> list[BotCommand]:
 async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
-    global _accounts, _gallery, _tg_api_id, _tg_api_hash
+    global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
     cfg = config.load()
     _slots = DownloadSlots(cfg.max_concurrent)
@@ -6052,6 +6327,11 @@ async def main() -> None:
     dispatcher.include_router(router)
 
     me = await bot.get_me()
+    _inline_ok = bool(me.supports_inline_queries)
+    log.info(
+        "inline mode for sending files to other chats: %s",
+        "on" if _inline_ok else "off",
+    )
     log.info(
         "starting as @%s via %s, upload limit %s, %s download limit, "
         "daily limit %d files / %d MB per user",
@@ -6084,7 +6364,7 @@ async def main() -> None:
     _background_tasks.add(follow_task)
     follow_task.add_done_callback(_background_tasks.discard)
     await dispatcher.start_polling(
-        bot, allowed_updates=["message", "callback_query"]
+        bot, allowed_updates=["message", "callback_query", "inline_query"]
     )
 
 

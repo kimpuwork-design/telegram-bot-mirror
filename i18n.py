@@ -242,6 +242,46 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "⭐ သိမ်းထား",
         "en": "⭐ Save",
     },
+    "forward_button": {
+        "my": "📤 ပို့မယ်",
+        "en": "📤 Send to…",
+    },
+    "forward_prompt": {
+        "my": (
+            "📤 <b>ဘယ်ချတ်ကို ပို့မလဲ?</b>\n\n"
+            "• @username — bot ရှိတဲ့ ဂရုပ်/ချန်နယ်\n"
+            "• chat id — ဥပမာ -1001234567890\n\n"
+            "ပယ်ဖျက်ရန် /cancel"
+        ),
+        "en": (
+            "📤 <b>Where should it go?</b>\n\n"
+            "• @username — a group or channel the bot is in\n"
+            "• chat id — for example -1001234567890\n\n"
+            "Send /cancel to stop"
+        ),
+    },
+    "forward_sent": {
+        "my": "✅ ပို့ပြီးပါပြီ",
+        "en": "✅ Sent",
+    },
+    "forward_failed": {
+        "my": (
+            "❌ မပို့နိုင်ပါ။ @username မှန်ကန်မှုနဲ့ bot အဲဒီချတ်ထဲ "
+            "ရှိမရှိ စစ်ပါ။"
+        ),
+        "en": (
+            "❌ Could not send. Check that the @username is right "
+            "and the bot is in that chat."
+        ),
+    },
+    "forward_expired": {
+        "my": "⌛ သက်တမ်းကုန်ပါပြီ။",
+        "en": "⌛ This expired.",
+    },
+    "forward_cancelled": {
+        "my": "📤 ပယ်ဖျက်ပါပြီ",
+        "en": "📤 Cancelled",
+    },
     "fav_saved_button": {
         "my": "✅ ⭐ သိမ်းပြီး",
         "en": "✅ ⭐ Saved",
