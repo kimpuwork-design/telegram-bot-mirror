@@ -36,6 +36,10 @@ PROVIDER_METHODS = (
     "reset_trial",
     "clear_user",
     "set_payment",
+    "set_qr",
+    "del_qr",
+    "set_cookies",
+    "del_cookies",
     "set_platforms",
     "set_bot_settings",
     "set_menu_buttons",
@@ -120,7 +124,7 @@ def _whole(body: dict, name: str) -> int | None:
 
 
 def make_app(provider: AdminProvider, password: str) -> web.Application:
-    app = web.Application()
+    app = web.Application(client_max_size=8 * 1024 * 1024)
 
     @web.middleware
     async def auth_middleware(
@@ -380,6 +384,33 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         )
         return _result(ok, message)
 
+    async def set_qr(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        ok, message = await provider.set_qr(
+            str(body.get("method", "")), str(body.get("data_url", ""))
+        )
+        return _result(ok, message)
+
+    async def del_qr(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        ok, message = await provider.del_qr(str(body.get("method", "")))
+        return _result(ok, message)
+
+    async def set_cookies(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        ok, message = await provider.set_cookies(str(body.get("content", "")))
+        return _result(ok, message)
+
+    async def del_cookies(request: web.Request) -> web.StreamResponse:
+        ok, message = await provider.del_cookies()
+        return _result(ok, message)
+
     async def set_platforms(request: web.Request) -> web.StreamResponse:
         body = await _read_json(request)
         if body is None:
@@ -455,6 +486,10 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     app.router.add_post("/api/user/reset_trial", user_reset_trial)
     app.router.add_post("/api/user/clear", user_clear)
     app.router.add_post("/api/payment-account", set_payment)
+    app.router.add_post("/api/qr", set_qr)
+    app.router.add_post("/api/qr/delete", del_qr)
+    app.router.add_post("/api/cookies", set_cookies)
+    app.router.add_post("/api/cookies/delete", del_cookies)
     app.router.add_post("/api/platforms", set_platforms)
     app.router.add_post("/api/bot-settings", set_bot_settings)
     app.router.add_post("/api/menu-buttons", set_menu_buttons)

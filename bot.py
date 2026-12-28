@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import contextlib
 import csv
 import html
@@ -8704,6 +8706,12 @@ def web_admin_state() -> dict:
         promos = [
             {"code": code, "percent": percent} for code, percent in _promos.items()
         ]
+    try:
+        cookies_present = _cookies_path.exists()
+        cookies_size = _cookies_path.stat().st_size if cookies_present else 0
+    except OSError:
+        cookies_present = False
+        cookies_size = 0
     return {
         "stats": (
             {
@@ -8745,6 +8753,7 @@ def web_admin_state() -> dict:
             }
             for key, method in PAYMENT_METHODS.items()
         ],
+        "cookies": {"present": cookies_present, "size": cookies_size},
         "platform_catalog": [
             {"key": key, "label": label} for key, label in PLATFORMS.items()
         ],
@@ -9050,6 +9059,96 @@ async def web_set_payment(key: str, account: str) -> tuple[bool, str]:
     if method is None:
         return False, "Unknown method or empty account"
     return True, f"{method['label']} saved"
+
+
+async def web_set_qr(method_key: str, data_url: str) -> tuple[bool, str]:
+    """Upload a payment QR image: get its Telegram file id and save it."""
+    if _premium_settings is None:
+        return False, "Premium settings are not loaded"
+    if method_key not in PAYMENT_METHODS:
+        return False, "Unknown payment method"
+    if _bot is None or _owner_id is None:
+        return False, "Bot is not ready"
+    raw = str(data_url or "").strip()
+    if raw.startswith("data:"):
+        header, _, raw = raw.partition(",")
+        if not header.startswith("data:image/"):
+            return False, "Only image files are allowed"
+    try:
+        data = base64.b64decode(raw, validate=True)
+    except (ValueError, binascii.Error):
+        return False, "Invalid image data"
+    if not data:
+        return False, "Invalid image data"
+    if len(data) > 5 * 1024 * 1024:
+        return False, "Image is too large"
+    try:
+        sent = await _bot.send_photo(
+            _owner_id,
+            BufferedInputFile(data, filename="qr.png"),
+            disable_notification=True,
+        )
+    except TelegramAPIError:
+        log.exception("sending QR to Telegram failed")
+        return False, "Telegram rejected the QR image"
+    if not sent.photo:
+        return False, "Telegram rejected the QR image"
+    if not _premium_settings.set_qr(method_key, sent.photo[-1].file_id):
+        return False, "Could not save the QR image"
+    with contextlib.suppress(TelegramAPIError):
+        await _bot.delete_message(_owner_id, sent.message_id)
+    label = PAYMENT_METHODS[method_key]["label"]
+    return True, f"QR saved for {label}"
+
+
+async def web_del_qr(method_key: str) -> tuple[bool, str]:
+    """Remove a payment method's QR image."""
+    if _premium_settings is None:
+        return False, "Premium settings are not loaded"
+    if method_key not in PAYMENT_METHODS:
+        return False, "Unknown payment method"
+    if not _premium_settings.clear_qr(method_key):
+        return False, "This method has no QR image"
+    label = PAYMENT_METHODS[method_key]["label"]
+    return True, f"QR removed for {label}"
+
+
+async def web_set_cookies(text: str) -> tuple[bool, str]:
+    """Save cookies.txt from the admin panel and use it right away."""
+    content = str(text or "")
+    if not content.strip():
+        return False, "Cookies file is empty"
+    if len(content.encode("utf-8")) > 2 * 1024 * 1024:
+        return False, "Cookies file is too large"
+    try:
+        _cookies_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _cookies_path.with_suffix(_cookies_path.suffix + ".tmp")
+        tmp.write_text(content, encoding="utf-8")
+        tmp.replace(_cookies_path)
+    except OSError:
+        log.exception("saving cookies failed")
+        return False, "Could not save cookies"
+    if _downloader is not None:
+        _downloader.set_cookies_file(str(_cookies_path))
+    if _gallery is not None:
+        _gallery.set_cookies_file(str(_cookies_path))
+    return True, "Cookies saved"
+
+
+async def web_del_cookies() -> tuple[bool, str]:
+    """Remove cookies.txt and stop using it."""
+    if not _cookies_path.exists():
+        return False, "No cookies file"
+    try:
+        _cookies_path.unlink()
+    except OSError:
+        log.exception("deleting cookies failed")
+        return False, "Could not delete cookies"
+    if _downloader is not None:
+        _downloader.set_cookies_file(None)
+    if _gallery is not None:
+        _gallery.set_cookies_file(None)
+    return True, "Cookies deleted"
 
 
 async def web_set_platforms(key: str, keys: list[str]) -> tuple[bool, str]:
@@ -9378,6 +9477,10 @@ async def main() -> None:
             reset_trial=web_reset_trial,
             clear_user=web_clear_user,
             set_payment=web_set_payment,
+            set_qr=web_set_qr,
+            del_qr=web_del_qr,
+            set_cookies=web_set_cookies,
+            del_cookies=web_del_cookies,
             set_platforms=web_set_platforms,
             set_bot_settings=web_set_bot_settings,
             set_menu_buttons=web_set_menu_buttons,

@@ -315,6 +315,24 @@ async function post(path, body) {
   }
 }
 
+function readFileData(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+function readFileText(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(file);
+  });
+}
+
 function money(ks, usdt) {
   const parts = [];
   if (ks) parts.push(Number(ks).toLocaleString() + " Ks");
@@ -956,15 +974,37 @@ function renderSettings(d) {
       '<button class="btn" data-chip-save="' + esc(p.key) + '">Platform သိမ်း</button></div></div>';
   }
 
-  html += '<div class="card"><h2>💳 ငွေလွှဲ အကောင့်များ</h2>';
+  html += '<div class="card"><h2>💳 ငွေလွှဲ အကောင့်များနှင့် QR</h2>';
   for (const m of (d.payment_methods || [])) {
-    html += '<div class="row" style="margin-bottom:10px">' +
+    html += '<div class="user-box" style="margin-top:8px">' +
+      '<div class="row">' +
       '<div class="field"><label>' + esc(m.label) + (m.has_qr ? ' · QR ရှိ' : ' · QR မရှိ') +
       '</label><input data-method="' + esc(m.key) + '" type="text" value="' +
       esc(m.account) + '"></div>' +
-      '<button class="btn" data-save-method="' + esc(m.key) + '">သိမ်း</button></div>';
+      '<button class="btn" data-save-method="' + esc(m.key) + '">သိမ်း</button></div>' +
+      '<div class="row" style="margin-top:8px">' +
+      '<div class="field"><label>QR ပုံ (PNG / JPG)</label>' +
+      '<input data-qr-file="' + esc(m.key) + '" type="file" accept="image/png,image/jpeg,image/webp" ' +
+      'style="width:100%;font:inherit;font-size:13px;color:var(--text)"></div>' +
+      '<button class="btn primary" data-qr-upload="' + esc(m.key) + '">QR တင်</button>' +
+      (m.has_qr ? '<button class="btn danger" data-qr-del="' + esc(m.key) + '">QR ဖျက်</button>' : '') +
+      '</div></div>';
   }
   html += '</div>';
+
+  const ck = d.cookies || {};
+  html += '<div class="card"><h2>🍪 cookies.txt</h2>' +
+    '<p class="muted tiny" style="margin:0 0 8px">' +
+    (ck.present
+      ? 'Cookies ရှိပြီး — ' + esc(ck.size) + ' bytes'
+      : 'Cookies မရှိသေးပါ။') +
+    '</p><div class="row">' +
+    '<div class="field"><label>cookies.txt ဖိုင်</label>' +
+    '<input id="cookies-file" type="file" accept=".txt,text/plain" ' +
+    'style="width:100%;font:inherit;font-size:13px;color:var(--text)"></div>' +
+    '<button class="btn primary" id="cookies-upload">တင်</button>' +
+    (ck.present ? '<button class="btn danger" id="cookies-del">ဖျက်</button>' : '') +
+    '</div></div>';
 
   const bs = d.bot_settings || {};
   html += '<div class="card"><h2>⚙️ ဘော့ ဆက်တင်</h2>' +
@@ -1043,6 +1083,49 @@ function renderSettings(d) {
       post("api/payment-account", { key: btn.dataset.saveMethod, account: input ? input.value : "" });
     };
   });
+  document.querySelectorAll("[data-qr-upload]").forEach(btn => {
+    btn.onclick = async () => {
+      const key = btn.dataset.qrUpload;
+      const input = document.querySelector('[data-qr-file="' + key + '"]');
+      const file = input && input.files && input.files[0];
+      if (!file) { toast("QR ပုံ ရွေးပါ", true); return; }
+      if (!String(file.type || "").startsWith("image/")) {
+        toast("ပုံဖိုင် ရွေးပါ", true);
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const dataUrl = await readFileData(file);
+        await post("api/qr", { method: key, data_url: dataUrl });
+      } catch (err) {
+        toast("ဖိုင် ဖတ်လို့မရပါ", true);
+      }
+      btn.disabled = false;
+    };
+  });
+  document.querySelectorAll("[data-qr-del]").forEach(btn => {
+    btn.onclick = () => post("api/qr/delete", { method: btn.dataset.qrDel });
+  });
+  const cookiesUpload = document.getElementById("cookies-upload");
+  if (cookiesUpload) {
+    cookiesUpload.onclick = async () => {
+      const input = document.getElementById("cookies-file");
+      const file = input && input.files && input.files[0];
+      if (!file) { toast("cookies.txt ဖိုင် ရွေးပါ", true); return; }
+      cookiesUpload.disabled = true;
+      try {
+        const text = await readFileText(file);
+        await post("api/cookies", { content: text });
+      } catch (err) {
+        toast("ဖိုင် ဖတ်လို့မရပါ", true);
+      }
+      cookiesUpload.disabled = false;
+    };
+  }
+  const cookiesDel = document.getElementById("cookies-del");
+  if (cookiesDel) {
+    cookiesDel.onclick = () => post("api/cookies/delete", {});
+  }
   const botSave = document.getElementById("bot-settings-save");
   if (botSave) {
     botSave.onclick = () => {
