@@ -944,7 +944,7 @@ def queue_detail(progress: Progress, lang: str) -> str:
 def queue_item_title(progress: Progress, title: str) -> str:
     if progress.label:
         return progress.label.split("\n")[0][:120]
-    clean = re.sub(r"<[^>]+>", "", title or "").strip() or "…"
+    clean = (title or "").strip() or "…"
     short = clean[:80] + ("…" if len(clean) > 80 else "")
     return html.escape(short)
 
