@@ -36,7 +36,7 @@ Reddit, Tumblr, Pixiv, DeviantArt, Flickr, Imgur, SoundCloud စတဲ့ ဆိ
    | `BOT_TOKEN` | BotFather က ပေးတဲ့ token |
    | `BOT_API_URL` | ရွေးချယ်ခွင့် — ကိုယ်ပိုင် Bot API server URL (၂ GB အတွက်)၊ မထည့်ရင် cloud API |
    | `MAX_UPLOAD_MB` | `49` (cloud API) သို့မဟုတ် `1900` (`BOT_API_URL` ရှိရင်) |
-   | `MAX_CONCURRENT` | `2` |
+   | `MAX_CONCURRENT` | `3` |
    | `DAILY_MAX_DOWNLOADS` | `10` (တစ်ဦးချင်း တစ်နေ့ အများဆုံး ဒေါင်းလုဒ် အရေအတွက်) |
    | `DAILY_MAX_MB` | `500` (တစ်ဦးချင်း တစ်နေ့ အများဆုံး ဆိုဒ် — ဖိုင်ကြီးတွေရင် မြှင့်ပါ) |
    | `QUOTA_FILE` | `quota.json` (ကန့်သတ်ချက် မှတ်တမ်း ဖိုင်) |

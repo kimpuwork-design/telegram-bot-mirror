@@ -462,6 +462,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "⚠️ <b>အမှား ဖြစ်သွားတယ်။</b>\nခဏနေပြီး ပြန်ကြိုးစားကြည့်ပါ။",
         "en": "⚠️ <b>Something went wrong.</b>\nPlease try again in a moment.",
     },
+    "whoops_error": {
+        "my": "⚠️ <b>တစ်ခုခု မှားသွားပါတယ်။</b>\nခဏနေရင် ထပ်စမ်းပေးပါ။",
+        "en": "⚠️ <b>Something went wrong.</b>\nPlease try again in a moment.",
+    },
     "playlist_done": {
         "my": "✅ <b>Playlist ပြီးပါပြီ — {done}/{total} ပုဒ် ပို့ပြီး</b>",
         "en": "✅ <b>Playlist finished — {done}/{total} sent</b>",

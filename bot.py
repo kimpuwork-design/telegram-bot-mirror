@@ -26,11 +26,12 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
 from aiogram.enums import ParseMode
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 from aiogram.types import (
     BotCommand,
     BufferedInputFile,
     CallbackQuery,
+    ErrorEvent,
     FSInputFile,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -464,7 +465,7 @@ def remember(url: str, thumbnail: str | None = None) -> str:
     _pending[key] = url
     if thumbnail:
         _thumbnails[key] = thumbnail
-    while len(_pending) > 500:
+    while len(_pending) > 3000:
         oldest = next(iter(_pending))
         _pending.pop(oldest, None)
         _thumbnails.pop(oldest, None)
@@ -477,7 +478,7 @@ def remember_playlist(
     key = secrets.token_hex(6)
     _playlists[key] = items
     _playlist_totals[key] = total or len(items)
-    while len(_playlists) > 200:
+    while len(_playlists) > 1500:
         oldest = next(iter(_playlists))
         _playlists.pop(oldest, None)
         _playlist_totals.pop(oldest, None)
@@ -776,7 +777,7 @@ async def send_backup(bot: Bot, message: Message, lang: str) -> None:
 def new_forward_token() -> str:
     token = secrets.token_hex(6)
     _forward_files[token] = ("", "", "")
-    while len(_forward_files) > 1000:
+    while len(_forward_files) > 3000:
         _forward_files.pop(next(iter(_forward_files)), None)
     return token
 
@@ -1240,7 +1241,7 @@ async def show_queue(message: Message, lang: str, user_id: int) -> None:
 def remember_favourite(url: str, title: str) -> str:
     token = secrets.token_hex(6)
     _fav_tokens[token] = (url, title)
-    while len(_fav_tokens) > 500:
+    while len(_fav_tokens) > 3000:
         _fav_tokens.pop(next(iter(_fav_tokens)), None)
     return token
 
@@ -1269,7 +1270,7 @@ def mark_downloaded_today(user_id: int, url: str) -> None:
         entry = (day, set())
         _today_done[user_id] = entry
     entry[1].add(url)
-    while len(_today_done) > 1000:
+    while len(_today_done) > 5000:
         _today_done.pop(next(iter(_today_done)), None)
 
 
@@ -1432,6 +1433,36 @@ class QueueEntry:
         self.stopped = False
 
 
+SLOT_RESERVE_MB = 150.0
+SLOT_MEMORY_WAIT_SECONDS = 60.0
+
+
+async def send_with_flood_wait(call, *args, **kwargs):
+    """Call a Telegram send method, waiting out a flood limit if it asks."""
+    for _ in range(5):
+        try:
+            return await call(*args, **kwargs)
+        except TelegramRetryAfter as exc:
+            wait = min(max(float(exc.retry_after), 1.0), 90.0)
+            log.info("flood wait %ss before sending again", wait)
+            await asyncio.sleep(wait)
+    return await call(*args, **kwargs)
+
+
+async def _wait_for_memory(cancel: threading.Event | None) -> None:
+    """Pause a starting download while the server is nearly out of free RAM."""
+    deadline = asyncio.get_running_loop().time() + SLOT_MEMORY_WAIT_SECONDS
+    while True:
+        memory = memory_free()
+        if memory is None or memory[0] >= SLOT_RESERVE_MB:
+            return
+        if cancel is not None and cancel.is_set():
+            return
+        if asyncio.get_running_loop().time() >= deadline:
+            return
+        await asyncio.sleep(1.0)
+
+
 class DownloadSlots:
     """Limits how many downloads run at once and numbers those waiting."""
 
@@ -1521,6 +1552,7 @@ class DownloadSlots:
         entry.started = True
         self._running[id(progress)] = entry
         try:
+            await _wait_for_memory(cancel)
             yield
         finally:
             self._running.pop(id(progress), None)
@@ -2484,7 +2516,8 @@ async def _send_gallery_file(
         inline_keyboard=[[forward_button(forward_key, lang)]]
     )
     if suffix in GALLERY_VIDEO_EXT:
-        sent = await bot.send_video(
+        sent = await send_with_flood_wait(
+            bot.send_video,
             chat_id,
             file,
             caption=caption,
@@ -2493,7 +2526,8 @@ async def _send_gallery_file(
             reply_markup=forward_markup,
         )
     elif suffix in GALLERY_PHOTO_EXT and size <= GALLERY_PHOTO_LIMIT:
-        sent = await bot.send_photo(
+        sent = await send_with_flood_wait(
+            bot.send_photo,
             chat_id,
             file,
             caption=caption,
@@ -2501,7 +2535,8 @@ async def _send_gallery_file(
             reply_markup=forward_markup,
         )
     elif suffix in GALLERY_AUDIO_EXT:
-        sent = await bot.send_audio(
+        sent = await send_with_flood_wait(
+            bot.send_audio,
             chat_id,
             file,
             caption=caption,
@@ -2510,7 +2545,8 @@ async def _send_gallery_file(
             reply_markup=forward_markup,
         )
     else:
-        sent = await bot.send_document(
+        sent = await send_with_flood_wait(
+            bot.send_document,
             chat_id,
             file,
             caption=caption,
@@ -2929,7 +2965,7 @@ def remember_search(entries: list[PlaylistEntry], query: str = "") -> str:
     key = secrets.token_hex(6)
     _searches[key] = entries
     _search_queries[key] = query
-    while len(_searches) > 200:
+    while len(_searches) > 1500:
         oldest = next(iter(_searches))
         _searches.pop(oldest, None)
         _search_queries.pop(oldest, None)
@@ -5005,7 +5041,8 @@ async def _send_one(
     fav_markup = favourite_keyboard(url, title, lang, forward_key=forward_key)
 
     if suffix in AUDIO_EXT and suffix != ".flac":
-        sent = await bot.send_audio(
+        sent = await send_with_flood_wait(
+            bot.send_audio,
             chat_id,
             file,
             caption=caption,
@@ -5014,7 +5051,8 @@ async def _send_one(
             reply_markup=fav_markup,
         )
     elif suffix == ".mp4":
-        sent = await bot.send_video(
+        sent = await send_with_flood_wait(
+            bot.send_video,
             chat_id,
             file,
             caption=caption,
@@ -5023,7 +5061,8 @@ async def _send_one(
             reply_markup=fav_markup,
         )
     else:
-        sent = await bot.send_document(
+        sent = await send_with_flood_wait(
+            bot.send_document,
             chat_id,
             file,
             caption=caption,
@@ -5451,7 +5490,9 @@ async def _send_one_retrying(
 ) -> tuple[int, str]:
     """Run _send_one again up to two more times when it hits an error."""
     last_error: Exception | None = None
-    for attempt in range(1, RETRY_ATTEMPTS + 1):
+    attempt = 1
+    flood_waits = 0
+    while attempt <= RETRY_ATTEMPTS:
         if stop is not None and stop.is_set():
             raise Stopped("stopped by user")
         progress.attempt = attempt
@@ -5478,6 +5519,14 @@ async def _send_one_retrying(
             )
         except (Stopped, TooLarge):
             raise
+        except TelegramRetryAfter as exc:
+            last_error = exc
+            flood_waits += 1
+            wait = min(max(float(exc.retry_after), 1.0), 90.0)
+            log.info("flood wait %ss for %s (%d)", wait, url, flood_waits)
+            if flood_waits > 5:
+                break
+            await asyncio.sleep(wait)
         except Exception as exc:
             last_error = exc
             log.info(
@@ -5485,6 +5534,7 @@ async def _send_one_retrying(
             )
             if attempt >= RETRY_ATTEMPTS:
                 break
+            attempt += 1
             progress.stage = "starting"
             progress.downloaded = 0
             progress.total = None
@@ -6389,6 +6439,35 @@ async def _announce_media_flow(
 LOGO_FILES = (".freemilk/icon.png", "logo.jpg", "logo.png")
 
 
+async def report_error(bot: Bot, event: ErrorEvent) -> bool:
+    """Tell the user something went wrong instead of leaving them waiting."""
+    log.error(
+        "update failed: %r", event.exception, exc_info=event.exception
+    )
+    update = event.update
+    callback = update.callback_query
+    message = update.message
+    chat_id: int | None = None
+    user_id: int | None = None
+    if callback is not None:
+        if callback.from_user is not None:
+            user_id = callback.from_user.id
+        with contextlib.suppress(TelegramAPIError):
+            await callback.answer()
+        if callback.message is not None:
+            chat_id = callback.message.chat.id
+    elif message is not None:
+        chat_id = message.chat.id
+        if message.from_user is not None:
+            user_id = message.from_user.id
+    if chat_id is None:
+        return True
+    lang = user_lang(user_id) if user_id is not None else i18n.DEFAULT
+    with contextlib.suppress(TelegramAPIError):
+        await bot.send_message(chat_id, i18n.t(lang, "whoops_error"))
+    return True
+
+
 async def set_bot_logo(
     token: str, api_base_url: str | None, logo_files: tuple[str, ...] = LOGO_FILES
 ) -> None:
@@ -6524,6 +6603,11 @@ async def main() -> None:
     router.message.outer_middleware(notes_middleware)
     router.callback_query.outer_middleware(notes_middleware)
     dispatcher = Dispatcher()
+
+    async def on_error(event: ErrorEvent) -> bool:
+        return await report_error(bot, event)
+
+    dispatcher.errors.register(on_error)
     dispatcher.include_router(router)
 
     me = await bot.get_me()
