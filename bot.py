@@ -56,11 +56,13 @@ from quota import MonthlyQuota, QuotaOverrides, Usage
 from premium import (
     PAYMENT_METHODS,
     PLANS,
+    TRIAL_DAYS,
     PaymentLog,
     Plan,
     PremiumSettings,
     PromoCodes,
     SubscriptionStore,
+    TrialClaims,
     usdt_text,
 )
 from stats import StatsStore, memory_free
@@ -152,6 +154,7 @@ _subs: SubscriptionStore | None = None
 _premium_settings: PremiumSettings | None = None
 _payments: PaymentLog | None = None
 _promos: PromoCodes | None = None
+_trials: TrialClaims | None = None
 _promo_waiting: set[int] = set()
 _promo_codes: dict[int, str] = {}
 _premium_pending: dict[int, dict[str, str]] = {}
@@ -1372,6 +1375,15 @@ def setpremium_text(lang: str) -> str:
     return "\n".join(lines)
 
 
+def trial_available(user_id: int) -> bool:
+    """True when this user may still take the free trial."""
+    if _trials is None or _subs is None:
+        return False
+    if _trials.claimed(user_id):
+        return False
+    return active_subscription(user_id) is None
+
+
 def premium_keyboard(user_id: int, lang: str) -> InlineKeyboardMarkup:
     promo = promo_percent(user_id)
     percent = promo[1] if promo else None
@@ -1390,6 +1402,16 @@ def premium_keyboard(user_id: int, lang: str) -> InlineKeyboardMarkup:
                     ),
                     f"pr:plan:{plan.key}",
                     "success",
+                )
+            ]
+        )
+    if trial_available(user_id):
+        rows.append(
+            [
+                button(
+                    i18n.t(lang, "premium_trial_button", days=TRIAL_DAYS),
+                    "pr:trial",
+                    "primary",
                 )
             ]
         )
@@ -1537,6 +1559,42 @@ async def on_premium_promo(callback: CallbackQuery) -> None:
     await callback.answer()
     _promo_waiting.add(callback.from_user.id)
     await callback.message.answer(i18n.t(lang, "premium_promo_prompt"))
+
+
+@router.callback_query(F.data == "pr:trial")
+async def on_premium_trial(callback: CallbackQuery) -> None:
+    assert callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    user_id = callback.from_user.id
+    if _subs is None or _trials is None:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+    if _trials.claimed(user_id):
+        await callback.answer(i18n.t(lang, "premium_trial_used"), show_alert=True)
+        return
+    if active_subscription(user_id) is not None:
+        await callback.answer(
+            i18n.t(lang, "premium_trial_has_plan"), show_alert=True
+        )
+        return
+    if not _trials.claim(user_id):
+        await callback.answer(i18n.t(lang, "premium_trial_used"), show_alert=True)
+        return
+    until = _subs.grant(user_id, "premium", TRIAL_DAYS)
+    await callback.answer()
+    await callback.message.answer(
+        i18n.t(
+            lang,
+            "premium_trial_started",
+            plan=PLANS["premium"].name,
+            until=until[:10],
+        )
+    )
+    await callback.message.answer(
+        premium_text(user_id, lang),
+        reply_markup=premium_keyboard(user_id, lang),
+        disable_web_page_preview=True,
+    )
 
 
 @router.callback_query(F.data.startswith("pr:plan:"))
@@ -7590,7 +7648,7 @@ def bot_commands(lang: str) -> list[BotCommand]:
 
 async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides, _subs
-    global _premium_settings, _payments, _promos
+    global _premium_settings, _payments, _promos, _trials
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
@@ -7610,6 +7668,7 @@ async def main() -> None:
     _subs = SubscriptionStore(state_dir / "subscriptions.json")
     _payments = PaymentLog(state_dir / "payments.json")
     _promos = PromoCodes(state_dir / "promos.json")
+    _trials = TrialClaims(state_dir / "trials.json")
     _stats = StatsStore(state_dir / "stats.json")
     _owner_id = cfg.owner_id
     _upload_limit = cfg.max_upload_bytes

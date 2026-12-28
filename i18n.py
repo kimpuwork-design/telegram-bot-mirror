@@ -1592,6 +1592,22 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "🎟 ပရိုမိုကုဒ်",
         "en": "🎟 Promo code",
     },
+    "premium_trial_button": {
+        "my": "🎁 {days} ရက် အခမဲ့ စမ်းမယ်",
+        "en": "🎁 Try {days} days free",
+    },
+    "premium_trial_started": {
+        "my": "🎁 <b>{plan}</b> အစမ်း စတင်ပါပြီ — {until} အထိ။",
+        "en": "🎁 Your <b>{plan}</b> trial has started — until {until}.",
+    },
+    "premium_trial_used": {
+        "my": "🎁 အစမ်းကို တစ်ခါ ယူပြီးပါပြီ — ထပ်ယူလို့မရပါဘူး။",
+        "en": "🎁 You have already used your free trial.",
+    },
+    "premium_trial_has_plan": {
+        "my": "⭐ လက်ရှိ အစီအစဉ် ရှိနေသေးတာမို့ အစမ်းကို သက်တမ်းကုန်မှ စနိုင်ပါတယ်။",
+        "en": "⭐ You already have an active plan — you can start the trial after it ends.",
+    },
     "premium_promo_prompt": {
         "my": "🎟 ပရိုမိုကုဒ် ရိုက်ထည့်ပြီး ပို့ပါ။",
         "en": "🎟 Send your promo code.",
