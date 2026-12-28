@@ -1339,6 +1339,18 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "• အကောင်းဆုံးနေ့ — {day} ({downloads} ခု)",
         "en": "• Best day — {day} ({downloads})",
     },
+    "report_header": {
+        "my": "📊 <b>အပတ်စဉ် အစီရင်ခံစာ</b>\n<i>ပြီးခဲ့တဲ့ ၇ ရက်</i>",
+        "en": "📊 <b>Weekly report</b>\n<i>Last 7 days</i>",
+    },
+    "report_platform_line": {
+        "my": "• အများဆုံး platform — {platform} ({count} ခု)",
+        "en": "• Top platform — {platform} ({count})",
+    },
+    "report_platform_none": {
+        "my": "• အများဆုံး platform — မရှိသေးပါ",
+        "en": "• Top platform — none yet",
+    },
     "growth_day_line": {
         "my": "• {day} · {bar} {downloads} ခု · 👤 {users} · {money}",
         "en": "• {day} · {bar} {downloads} · 👤 {users} · {money}",

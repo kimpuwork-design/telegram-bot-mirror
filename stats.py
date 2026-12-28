@@ -242,6 +242,42 @@ class DailyGrowth:
         return rows
 
 
+class ReportState:
+    """The date on which the owner's weekly report was last sent."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._data = self._load()
+
+    def _load(self) -> dict:
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return raw if isinstance(raw, dict) else {}
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            tmp.write_text(json.dumps(self._data), encoding="utf-8")
+            tmp.replace(self.path)
+        except OSError:
+            pass
+
+    def last(self) -> str:
+        """The ISO date the report last went out, or an empty string."""
+        with self._lock:
+            value = self._data.get("last", "")
+        return str(value) if isinstance(value, str) else ""
+
+    def mark(self, day: str) -> None:
+        with self._lock:
+            self._data["last"] = day
+            self._save()
+
+
 def process_memory_mb() -> float | None:
     """This Python process's resident memory in MB, or None off Linux."""
     try:

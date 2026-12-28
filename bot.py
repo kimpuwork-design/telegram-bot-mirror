@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import zipfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -76,6 +77,7 @@ from referrals import BONUS_PER_INVITE, ReferralStore
 from stats import (
     DailyGrowth,
     PlatformStats,
+    ReportState,
     StatsStore,
     memory_free,
     process_memory_mb,
@@ -181,6 +183,7 @@ _failed_links: dict[int, list[str]] = {}
 _stats: StatsStore | None = None
 _platform_stats: PlatformStats | None = None
 _growth: DailyGrowth | None = None
+_report_state: ReportState | None = None
 _bot: Bot | None = None
 _web_runner: object | None = None
 _admin_webapp_url: str | None = None
@@ -1394,6 +1397,48 @@ def growth_text(lang: str) -> str:
                 money=money_text(row["Ks"], row["USDT"]),
             )
         )
+    return "\n".join(lines)
+
+
+def weekly_report_text(lang: str) -> str:
+    """The owner's last seven days: totals, best day and top platform."""
+    rows = _growth.recent(7) if _growth is not None else []
+    total_downloads = sum(row["downloads"] for row in rows)
+    total_users = sum(row["users"] for row in rows)
+    total_ks = sum(row["Ks"] for row in rows)
+    total_usdt = round(sum(row["USDT"] for row in rows), 2)
+    peak = max((row["downloads"] for row in rows), default=0)
+    best_day = "-"
+    if peak:
+        best_day = next(row["date"] for row in rows if row["downloads"] == peak)
+    top_row = None
+    if _platform_stats is not None:
+        items = _platform_stats.items()
+        if items:
+            top_row = items[0]
+    lines = [
+        i18n.t(lang, "report_header"),
+        "",
+        i18n.t(
+            lang,
+            "growth_total_line",
+            downloads=total_downloads,
+            users=total_users,
+            money=money_text(total_ks, total_usdt),
+        ),
+        i18n.t(lang, "growth_best_line", day=best_day, downloads=peak),
+    ]
+    if top_row is not None:
+        lines.append(
+            i18n.t(
+                lang,
+                "report_platform_line",
+                platform=PLATFORMS.get(top_row[0], top_row[0]),
+                count=top_row[1],
+            )
+        )
+    else:
+        lines.append(i18n.t(lang, "report_platform_none"))
     return "\n".join(lines)
 
 
@@ -4546,6 +4591,50 @@ async def _premium_loop(bot: Bot) -> None:
         await asyncio.sleep(PREMIUM_CHECK_SECONDS)
 
 
+MYANMAR_TZ = timezone(timedelta(hours=6, minutes=30))
+REPORT_WEEKDAY = 0  # Monday
+REPORT_HOUR = 9
+REPORT_CHECK_SECONDS = 300
+
+
+def myanmar_now() -> datetime:
+    """The current time in Myanmar (UTC+06:30)."""
+    return datetime.now(MYANMAR_TZ)
+
+
+def report_due(now: datetime, sent_day: str) -> bool:
+    """True on Monday from 09:00 Myanmar time unless that day's report went out."""
+    return (
+        now.weekday() == REPORT_WEEKDAY
+        and now.hour >= REPORT_HOUR
+        and now.date().isoformat() != sent_day
+    )
+
+
+async def send_weekly_report(bot: Bot) -> bool:
+    """Send the owner their report once, on Monday morning Myanmar time."""
+    if _owner_id is None or _report_state is None:
+        return False
+    now = myanmar_now()
+    if not report_due(now, _report_state.last()):
+        return False
+    await bot.send_message(_owner_id, weekly_report_text(user_lang(_owner_id)))
+    _report_state.mark(now.date().isoformat())
+    return True
+
+
+async def _report_loop(bot: Bot) -> None:
+    """Check every five minutes whether Monday's report is due."""
+    while True:
+        try:
+            await send_weekly_report(bot)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("weekly report failed")
+        await asyncio.sleep(REPORT_CHECK_SECONDS)
+
+
 async def _check_follows(bot: Bot) -> None:
     if _downloader is None or _notes is None:
         return
@@ -4819,6 +4908,14 @@ async def on_message(message: Message, bot: Bot) -> None:
             await message.answer(i18n.t(lang, "admin_denied"))
             return
         await message.reply(growth_text(lang))
+        return
+
+    if command == "/report":
+        lang = user_lang(message.from_user.id)
+        if _owner_id is None or message.from_user.id != _owner_id:
+            await message.answer(i18n.t(lang, "admin_denied"))
+            return
+        await message.reply(weekly_report_text(lang))
         return
 
     if command == "/platforms":
@@ -8652,6 +8749,7 @@ async def main() -> None:
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
     global _platform_stats
     global _growth
+    global _report_state
     global _bot
     global _web_runner
     global _admin_webapp_url
@@ -8684,6 +8782,7 @@ async def main() -> None:
     _stats = StatsStore(state_dir / "stats.json")
     _platform_stats = PlatformStats(state_dir / "platform_stats.json")
     _growth = DailyGrowth(state_dir / "growth.json")
+    _report_state = ReportState(state_dir / "report_state.json")
     _owner_id = cfg.owner_id
     _upload_limit = cfg.max_upload_bytes
     _media_download_limit = (
@@ -8801,6 +8900,9 @@ async def main() -> None:
     premium_task = asyncio.create_task(_premium_loop(bot))
     _background_tasks.add(premium_task)
     premium_task.add_done_callback(_background_tasks.discard)
+    report_task = asyncio.create_task(_report_loop(bot))
+    _background_tasks.add(report_task)
+    report_task.add_done_callback(_background_tasks.discard)
     await dispatcher.start_polling(
         bot, allowed_updates=["message", "callback_query", "inline_query"]
     )
