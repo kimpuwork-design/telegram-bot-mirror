@@ -745,18 +745,17 @@ async def send_backup(bot: Bot, message: Message, lang: str) -> None:
         shutil.rmtree(workdir, ignore_errors=True)
 
 
-def favourite_keyboard(url: str, title: str, lang: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                button(
-                    i18n.t(lang, "fav_button"),
-                    f"fv:{remember_favourite(url, title)}",
-                    "primary",
-                )
-            ]
-        ]
-    )
+def favourite_keyboard(
+    url: str, title: str, lang: str, options: bool = True
+) -> InlineKeyboardMarkup:
+    row = [
+        button(
+            i18n.t(lang, "fav_button"), f"fv:{remember_favourite(url, title)}", "primary"
+        )
+    ]
+    if options:
+        row.append(button(i18n.t(lang, "again_button"), f"op:{remember(url)}", "primary"))
+    return InlineKeyboardMarkup(inline_keyboard=[row])
 
 
 async def show_favorites(
@@ -1798,7 +1797,7 @@ async def _send_account_post(
     title = post.title or post.path.name
     safe_title = html.escape(title[:120])
     caption = f"<b>{safe_title}</b>"
-    fav_markup = favourite_keyboard(url, title, lang)
+    fav_markup = favourite_keyboard(url, title, lang, options=False)
 
     if post.size > _upload_limit:
         if post.kind not in ("video", "video_note", "animation"):
@@ -3509,6 +3508,20 @@ async def on_menu(callback: CallbackQuery) -> None:
         await message.answer(
             i18n.t(lang, "choose_lang"), reply_markup=language_keyboard()
         )
+
+
+@router.callback_query(F.data.startswith("op:"))
+async def on_options(callback: CallbackQuery, bot: Bot) -> None:
+    """Re-open the format choices for a link that was already downloaded."""
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    url = _pending.get(callback.data.split(":", 1)[1])
+    if not url:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+    await callback.answer()
+    status = await callback.message.answer(i18n.t(lang, "status_checking"))
+    await show_link_choice(bot, status, callback.from_user.id, lang, url)
 
 
 @router.callback_query(F.data.startswith("st:"))
@@ -5510,6 +5523,32 @@ class NotesMiddleware(BaseMiddleware):
         return await handler(event, data)
 
 
+BOT_COMMANDS = (
+    "start",
+    "help",
+    "search",
+    "settings",
+    "queue",
+    "usage",
+    "history",
+    "favorites",
+    "follow",
+    "tglogin",
+    "tgchats",
+    "language",
+    "feedback",
+    "clear",
+)
+
+
+def bot_commands(lang: str) -> list[BotCommand]:
+    """The command menu shown in Telegram, in the given language."""
+    return [
+        BotCommand(command=name, description=i18n.t(lang, f"cmd_{name}"))
+        for name in BOT_COMMANDS
+    ]
+
+
 async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
@@ -5571,43 +5610,19 @@ async def main() -> None:
     )
 
     with contextlib.suppress(TelegramAPIError):
-        await bot.set_my_commands(
-            [
-                BotCommand(command="start", description="အစပြုရန်"),
-                BotCommand(command="help", description="အသုံးပြုနည်း"),
-                BotCommand(
-                    command="tglogin",
-                    description="ကိုယ်ပိုင် Telegram account ချိတ်ရန်",
-                ),
-                BotCommand(
-                    command="tgchats",
-                    description="ချန်နယ်/ဂရုပ် စာရင်းနဲ့ ဗီဒီယိုတွေ",
-                ),
-                BotCommand(
-                    command="search",
-                    description="စကားလုံးနဲ့ ရှာပြီး ဒေါင်းလုဒ်လုပ်ရန်",
-                ),
-                BotCommand(
-                    command="follow",
-                    description="ချန်နယ်အသစ်တွေကို အလိုအလျောက် စောင့်ကြည့်ရန်",
-                ),
-                BotCommand(
-                    command="usage",
-                    description="ယနေ့ ဒေါင်းလုဒ် အသုံးပြုမှု ကြည့်ရန်",
-                ),
-                BotCommand(
-                    command="clear",
-                    description="သိမ်းထားတဲ့ မှတ်တမ်းတွေ ဖျက်ရန်",
-                ),
-                BotCommand(
-                    command="feedback",
-                    description="ပိုင်ရှင်ဆီ စာပို့ရန်",
-                ),
-                BotCommand(
-                    command="queue",
-                    description="တန်းစီနေတဲ့ ဒေါင်းလုဒ်တွေ ကြည့်ရန်",
-                ),
-            ]
+        await bot.set_my_commands(bot_commands("my"))
+        await bot.set_my_commands(bot_commands("en"), language_code="en")
+        await bot.set_my_short_description(
+            short_description=i18n.t("my", "profile_short")
+        )
+        await bot.set_my_short_description(
+            short_description=i18n.t("en", "profile_short"), language_code="en"
+        )
+        await bot.set_my_description(
+            description=i18n.t("my", "profile_description")
+        )
+        await bot.set_my_description(
+            description=i18n.t("en", "profile_description"), language_code="en"
         )
 
     await bot.delete_webhook(drop_pending_updates=False)

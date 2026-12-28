@@ -1272,6 +1272,67 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "ဘာသာစကား",
         "en": "Language",
     },
+    "again_button": {
+        "my": "🔁 ရွေးချယ်စရာ",
+        "en": "🔁 More options",
+    },
+    "profile_short": {
+        "my": "လင့်ပို့ရုံနဲ့ ဗီဒီယို၊ အသံ၊ ဖိုင်တွေ ဒေါင်းလုဒ်လုပ်ပေးတဲ့ ဘော့ — YouTube, TikTok, Facebook, Instagram, X",
+        "en": "Send a link and get the video, audio or file — YouTube, TikTok, Facebook, Instagram, X",
+    },
+    "profile_description": {
+        "my": (
+            "📥 လင့်ပို့ရုံနဲ့ ဒေါင်းလုဒ်ရမယ်။\n\n"
+            "• ဗီဒီယို — YouTube, TikTok, Facebook, Instagram, X, Vimeo\n"
+            "• ဖိုင် — mp4, mp3, pdf, zip, apk …\n"
+            "• Playlist · စာတန်းထိုး · MP3 / M4A · အပိုင်းဖြတ်\n"
+            "• Telegram က ဗီဒီယို/ဖိုင် — ပို့ရုံနဲ့ ပြန်ပို့မယ်\n\n"
+            "စတင်ရန် /start ပို့ပါ။"
+        ),
+        "en": (
+            "📥 Send a link to download.\n\n"
+            "• Video — YouTube, TikTok, Facebook, Instagram, X, Vimeo\n"
+            "• File — mp4, mp3, pdf, zip, apk …\n"
+            "• Playlist · subtitles · MP3 / M4A · cut a part\n"
+            "• Telegram videos/files — forward here\n\n"
+            "Send /start to begin."
+        ),
+    },
+    "cmd_start": {"my": "အစပြုရန်", "en": "Start"},
+    "cmd_help": {"my": "အသုံးပြုနည်း", "en": "Help"},
+    "cmd_search": {
+        "my": "စကားလုံးနဲ့ ရှာပြီး ဒေါင်းလုဒ်",
+        "en": "Search and download",
+    },
+    "cmd_settings": {
+        "my": "မူလ အရည်အသွေး သတ်မှတ်ချက်",
+        "en": "Default quality & bitrate",
+    },
+    "cmd_queue": {
+        "my": "တန်းစီနေတဲ့ ဒေါင်းလုဒ်တွေ",
+        "en": "Download queue",
+    },
+    "cmd_usage": {"my": "ဒီနေ့ အသုံးပြုမှု", "en": "Today's usage"},
+    "cmd_history": {"my": "မကြာသေးခင် လင့်တွေ", "en": "Recent links"},
+    "cmd_favorites": {"my": "⭐ သိမ်းထားတာတွေ", "en": "⭐ Saved favourites"},
+    "cmd_follow": {
+        "my": "ချန်နယ်အသစ် စောင့်ကြည့်ရန်",
+        "en": "Follow a channel",
+    },
+    "cmd_tglogin": {
+        "my": "ကိုယ်ပိုင် Telegram account ချိတ်ရန်",
+        "en": "Link your Telegram account",
+    },
+    "cmd_tgchats": {
+        "my": "ချန်နယ်/ဂရုပ် စာရင်းနဲ့ ဗီဒီယိုတွေ",
+        "en": "Your chats and videos",
+    },
+    "cmd_language": {"my": "ဘာသာစကား ပြောင်းရန်", "en": "Change language"},
+    "cmd_feedback": {"my": "ပိုင်ရှင်ဆီ စာပို့ရန်", "en": "Message the owner"},
+    "cmd_clear": {
+        "my": "သိမ်းထားတဲ့ မှတ်တမ်း ဖျက်ရန်",
+        "en": "Clear saved data",
+    },
 }
 
 
