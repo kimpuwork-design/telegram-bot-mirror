@@ -855,6 +855,73 @@ async def clear_saved(message: Message, lang: str, text: str) -> None:
     )
 
 
+async def handle_feedback(
+    bot: Bot, message: Message, lang: str, text: str
+) -> None:
+    """Forward a user's message to the owner with their name and id."""
+    pieces = text.split(None, 1)
+    body = pieces[1].strip() if len(pieces) > 1 else ""
+    if not body:
+        await message.reply(i18n.t(lang, "feedback_usage"))
+        return
+    if _owner_id is None:
+        await message.reply(i18n.t(lang, "feedback_failed"))
+        return
+    user = message.from_user
+    sender = (
+        f"@{user.username}" if user.username else (user.full_name or str(user.id))
+    )
+    owner_lang = user_lang(_owner_id)
+    try:
+        await bot.send_message(
+            _owner_id,
+            i18n.t(
+                owner_lang,
+                "feedback_to_owner",
+                name=html.escape(sender[:100]),
+                user_id=user.id,
+                text=html.escape(body[:3000]),
+            ),
+        )
+    except TelegramAPIError:
+        await message.reply(i18n.t(lang, "feedback_failed"))
+        return
+    await message.reply(i18n.t(lang, "feedback_sent"))
+
+
+async def handle_reply(
+    bot: Bot, message: Message, lang: str, text: str
+) -> None:
+    """Let the owner answer a user with /reply <user_id> <message>."""
+    if _owner_id is None or message.from_user.id != _owner_id:
+        await message.answer(i18n.t(lang, "admin_denied"))
+        return
+    pieces = text.split(None, 2)
+    target: int | None = None
+    if len(pieces) >= 3:
+        try:
+            target = int(pieces[1])
+        except ValueError:
+            target = None
+    body = pieces[2].strip() if len(pieces) >= 3 else ""
+    if target is None or target <= 0 or not body:
+        await message.reply(i18n.t(lang, "reply_usage"))
+        return
+    try:
+        await bot.send_message(
+            target,
+            i18n.t(
+                user_lang(target),
+                "reply_to_user",
+                text=html.escape(body[:3000]),
+            ),
+        )
+    except TelegramAPIError:
+        await message.reply(i18n.t(lang, "reply_failed", user_id=target))
+        return
+    await message.reply(i18n.t(lang, "reply_sent", user_id=target))
+
+
 def remember_favourite(url: str, title: str) -> str:
     token = secrets.token_hex(6)
     _fav_tokens[token] = (url, title)
@@ -2735,6 +2802,14 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if command == "/clear":
         await clear_saved(message, user_lang(message.from_user.id), text)
+        return
+
+    if command == "/feedback":
+        await handle_feedback(bot, message, user_lang(message.from_user.id), text)
+        return
+
+    if command == "/reply":
+        await handle_reply(bot, message, user_lang(message.from_user.id), text)
         return
 
     if command == "/favorites":
@@ -5091,6 +5166,10 @@ async def main() -> None:
                 BotCommand(
                     command="clear",
                     description="သိမ်းထားတဲ့ မှတ်တမ်းတွေ ဖျက်ရန်",
+                ),
+                BotCommand(
+                    command="feedback",
+                    description="ပိုင်ရှင်ဆီ စာပို့ရန်",
                 ),
             ]
         )

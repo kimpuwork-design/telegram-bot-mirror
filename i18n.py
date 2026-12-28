@@ -1149,6 +1149,48 @@ _STRINGS: dict[str, dict[str, str]] = {
             "{favorites} favourite(s) • {follows} followed link(s)"
         ),
     },
+    "feedback_usage": {
+        "my": "📝 /feedback &lt;စာ&gt; ပုံစံနဲ့ ပိုင်ရှင်ဆီ ပို့ပါ။",
+        "en": "📝 Send /feedback &lt;message&gt; to reach the owner.",
+    },
+    "feedback_sent": {
+        "my": "✅ ပိုင်ရှင်ဆီ ပို့ပြီးပါပြီ။",
+        "en": "✅ Sent to the owner.",
+    },
+    "feedback_failed": {
+        "my": "⚠️ ပို့လို့ မရပါဘူး — ခဏနေပြီး ထပ်စမ်းပါ။",
+        "en": "⚠️ Could not send — please try again shortly.",
+    },
+    "feedback_to_owner": {
+        "my": (
+            "📝 <b>အသုံးပြုသူဆီက စာ</b>\n\n"
+            "👤 {name} (ID <code>{user_id}</code>)\n\n"
+            "{text}\n\n"
+            "↩️ ပြန်ဖို့: /reply {user_id} &lt;စာ&gt;"
+        ),
+        "en": (
+            "📝 <b>Message from a user</b>\n\n"
+            "👤 {name} (ID <code>{user_id}</code>)\n\n"
+            "{text}\n\n"
+            "↩️ To answer: /reply {user_id} &lt;message&gt;"
+        ),
+    },
+    "reply_usage": {
+        "my": "↩️ /reply &lt;user_id&gt; &lt;စာ&gt; ပုံစံနဲ့ ပို့ပါ။",
+        "en": "↩️ Send /reply &lt;user_id&gt; &lt;message&gt;.",
+    },
+    "reply_sent": {
+        "my": "✅ {user_id} ဆီ ပို့ပြီးပါပြီ။",
+        "en": "✅ Delivered to {user_id}.",
+    },
+    "reply_failed": {
+        "my": "⚠️ {user_id} ဆီ ပို့လို့ မရပါဘူး — အသုံးပြုသူက bot ကို ပိတ်ထားနိုင်ပါတယ်။",
+        "en": "⚠️ Could not deliver to {user_id} — the user may have blocked the bot.",
+    },
+    "reply_to_user": {
+        "my": "📬 <b>ပိုင်ရှင်ဆီက ပြန်စာ</b>\n\n{text}",
+        "en": "📬 <b>Reply from the owner</b>\n\n{text}",
+    },
 }
 
 
