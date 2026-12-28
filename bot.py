@@ -55,7 +55,10 @@ from history import Entry
 from quota import MonthlyQuota, QuotaOverrides, Usage
 from premium import (
     PAYMENT_METHODS,
+    PLAN_ORDER,
+    PLAN_PLATFORMS,
     PLANS,
+    PLATFORMS,
     TRIAL_DAYS,
     PaymentLog,
     Plan,
@@ -1133,6 +1136,77 @@ def free_limit_text(lang: str) -> str:
     return i18n.t(lang, "premium_per_month", count=limit)
 
 
+PLATFORM_DOMAINS: dict[str, tuple[str, ...]] = {
+    "youtube": ("youtube.com", "youtu.be", "youtube-nocookie.com"),
+    "tiktok": ("tiktok.com", "douyin.com"),
+    "facebook": ("facebook.com", "fb.com", "fb.watch"),
+    "instagram": ("instagram.com", "instagr.am"),
+    "x": ("x.com", "twitter.com", "t.co"),
+    "pinterest": ("pinterest.com", "pin.it"),
+    "threads": ("threads.net", "threads.com"),
+    "reddit": ("reddit.com", "redd.it"),
+    "telegram": ("t.me", "telegram.me", "telegram.dog"),
+}
+
+
+def url_platform(url: str) -> str:
+    """The platform key a link belongs to."""
+    host = (urlparse(url).hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    for key, domains in PLATFORM_DOMAINS.items():
+        if any(host == domain or host.endswith("." + domain) for domain in domains):
+            return key
+    if is_direct_file(url):
+        return "direct"
+    return "other"
+
+
+def current_plan_key(user_id: int) -> str:
+    plan = active_subscription(user_id)
+    return plan[0].key if plan is not None else "free"
+
+
+def plan_platforms_text(plan_key: str, lang: str) -> str:
+    chosen = PLAN_PLATFORMS.get(plan_key, set())
+    labels = [PLATFORMS[key] for key in PLATFORMS if key in chosen]
+    return ", ".join(labels) if labels else i18n.t(lang, "platforms_none")
+
+
+def plan_display_name(plan_key: str, lang: str) -> str:
+    plan = PLANS.get(plan_key)
+    return plan.name if plan is not None else i18n.t(lang, "free_plan_name")
+
+
+def platform_block_message(
+    user_id: int, lang: str, platform_key: str
+) -> str | None:
+    """The message to show when this user's plan may not download that platform."""
+    if _owner_id is not None and user_id == _owner_id:
+        return None
+    plan_key = current_plan_key(user_id)
+    if platform_key in PLAN_PLATFORMS.get(plan_key, set()):
+        return None
+    return i18n.t(
+        lang,
+        "platform_not_in_plan",
+        platform=PLATFORMS.get(platform_key, platform_key),
+        plan=plan_display_name(plan_key, lang),
+    )
+
+
+def url_blocked_message(user_id: int, lang: str, url: str) -> str | None:
+    return platform_block_message(user_id, lang, url_platform(url))
+
+
+def urls_blocked_message(user_id: int, lang: str, urls: list[str]) -> str | None:
+    for url in urls:
+        blocked = url_blocked_message(user_id, lang, url)
+        if blocked:
+            return blocked
+    return None
+
+
 def premium_status_line(user_id: int, lang: str) -> str:
     plan = active_subscription(user_id)
     if plan is None:
@@ -1197,6 +1271,13 @@ def premium_text(user_id: int, lang: str) -> str:
                 limit=plan_limit_text(plan, lang),
                 ks=ks,
                 usdt=usdt,
+            )
+        )
+        lines.append(
+            i18n.t(
+                lang,
+                "premium_plan_platforms",
+                platforms=plan_platforms_text(plan.key, lang),
             )
         )
     lines += ["", i18n.t(lang, "premium_pay_header")]
@@ -1348,6 +1429,11 @@ def setpremium_text(lang: str) -> str:
         i18n.t(lang, "setpremium_header"),
         "",
         i18n.t(lang, "setpremium_free_line", limit=free_limit_text(lang)),
+        i18n.t(
+            lang,
+            "premium_plan_platforms",
+            platforms=plan_platforms_text("free", lang),
+        ),
     ]
     for plan in PLANS.values():
         lines.append(
@@ -1359,6 +1445,13 @@ def setpremium_text(lang: str) -> str:
                 limit=plan_limit_text(plan, lang),
                 ks=f"{plan.price_ks:,}",
                 usdt=plan.price_usdt,
+            )
+        )
+        lines.append(
+            i18n.t(
+                lang,
+                "premium_plan_platforms",
+                platforms=plan_platforms_text(plan.key, lang),
             )
         )
     lines += ["", i18n.t(lang, "premium_pay_header")]
@@ -2455,6 +2548,10 @@ async def start_media_save(
     if found is None:
         await request.reply(i18n.t(lang, "media_usage"))
         return
+    blocked = platform_block_message(user_id, lang, "telegram")
+    if blocked:
+        await request.reply(blocked)
+        return
     blocked = quota_exhausted(user_id, lang)
     if blocked:
         await request.reply(blocked)
@@ -2517,6 +2614,11 @@ async def start_link_file(bot: Bot, message: Message, lang: str) -> None:
     if not urls:
         with contextlib.suppress(TelegramAPIError):
             await status.edit_text(i18n.t(lang, "link_file_empty"))
+        return
+    blocked = urls_blocked_message(user_id, lang, urls)
+    if blocked:
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(blocked)
         return
     blocked = quota_exhausted(user_id, lang)
     if blocked:
@@ -3066,6 +3168,10 @@ async def handle_telegram_posts(
     posts: list[tuple[str, int]],
 ) -> None:
     """Download or copy Telegram posts the requester is allowed to read."""
+    blocked = platform_block_message(message.from_user.id, lang, "telegram")
+    if blocked:
+        await message.reply(blocked)
+        return
     status = await message.reply(i18n.t(lang, "status_checking"))
     await _start_telegram_posts(
         bot=bot,
@@ -3614,6 +3720,12 @@ async def on_tgchat_media(callback: CallbackQuery, bot: Bot) -> None:
     source, item = entries[index]
     status = callback.message
     user_id = callback.from_user.id
+    blocked = platform_block_message(user_id, lang, "telegram")
+    if blocked:
+        await callback.answer()
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(blocked, reply_markup=None)
+        return
     blocked = quota_exhausted(user_id, lang)
     if blocked:
         await callback.answer()
@@ -3748,6 +3860,11 @@ async def show_link_choice(
 ) -> None:
     """Probe one link and show its playlist list or its format choices."""
     assert _downloader is not None
+    blocked = url_blocked_message(user_id, lang, url)
+    if blocked:
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(blocked, reply_markup=None)
+        return
 
     async def use_gallery() -> bool:
         if not await gallery_can_read(url):
@@ -3892,6 +4009,10 @@ async def run_search(bot: Bot, message: Message, lang: str, text: str) -> None:
     if not query:
         await message.reply(i18n.t(lang, "search_usage"))
         return
+    blocked = platform_block_message(message.from_user.id, lang, "youtube")
+    if blocked:
+        await message.reply(blocked)
+        return
     status = await message.reply(i18n.t(lang, "search_searching"))
     try:
         entries = await _downloader.search(query, SEARCH_MAX)
@@ -4000,6 +4121,10 @@ async def follow_channel(bot: Bot, message: Message, lang: str, text: str) -> No
         return
     url = urls[0]
     user_id = message.from_user.id
+    blocked = url_blocked_message(user_id, lang, url)
+    if blocked:
+        await message.reply(blocked)
+        return
     follows = _notes.follows(user_id)
     if any(item[0] == url for item in follows):
         await message.reply(i18n.t(lang, "follow_exists"))
@@ -4328,6 +4453,26 @@ async def on_message(message: Message, bot: Bot) -> None:
         await show_history(message, user_lang(message.from_user.id))
         return
 
+    if command == "/platforms":
+        lang = user_lang(message.from_user.id)
+        plan_key = current_plan_key(message.from_user.id)
+        owner = _owner_id is not None and message.from_user.id == _owner_id
+        platforms = (
+            ", ".join(PLATFORMS[key] for key in PLATFORMS)
+            if owner
+            else plan_platforms_text(plan_key, lang)
+        )
+        await message.answer(
+            i18n.t(
+                lang,
+                "platforms_text",
+                plan="Admin" if owner else plan_display_name(plan_key, lang),
+                platforms=platforms,
+            ),
+            disable_web_page_preview=True,
+        )
+        return
+
     if command == "/premium":
         await message.answer(
             premium_text(message.from_user.id, user_lang(message.from_user.id)),
@@ -4371,6 +4516,10 @@ async def on_message(message: Message, bot: Bot) -> None:
             await message.reply(i18n.t(lang, "retry_empty"))
             return
         _failed_links.pop(message.from_user.id, None)
+        blocked = urls_blocked_message(message.from_user.id, lang, urls)
+        if blocked:
+            await message.reply(blocked)
+            return
         posts = [parse_telegram_post_link(url) for url in urls]
         if all(post is not None for post in posts):
             await handle_telegram_posts(
@@ -4559,6 +4708,38 @@ async def on_message(message: Message, bot: Bot) -> None:
                     "setpremium_pay_done",
                     method=method["label"],
                     account=html.escape(method["account"]),
+                )
+            )
+            return
+        plan_key = pieces[1].lower()
+        if len(pieces) == 4 and pieces[2].lower() == "platforms":
+            if plan_key not in PLAN_ORDER:
+                await message.reply(i18n.t(lang, "setpremium_usage"))
+                return
+            raw = pieces[3].strip().lower()
+            if raw == "all":
+                keys = list(PLATFORMS.keys())
+            elif raw == "none":
+                keys = []
+            else:
+                keys = [part.strip() for part in raw.split(",") if part.strip()]
+            if any(key not in PLATFORMS for key in keys):
+                await message.reply(i18n.t(lang, "setpremium_bad"))
+                return
+            chosen = _premium_settings.set_platforms(plan_key, keys)
+            if chosen is None:
+                await message.reply(i18n.t(lang, "setpremium_bad"))
+                return
+            labels = ", ".join(
+                PLATFORMS[key] for key in PLATFORMS if key in chosen
+            )
+            await message.reply(
+                i18n.t(
+                    lang,
+                    "setpremium_done",
+                    name=plan_display_name(plan_key, lang),
+                    field="platforms",
+                    value=labels or i18n.t(lang, "platforms_none"),
                 )
             )
             return
@@ -4952,6 +5133,11 @@ async def on_message(message: Message, bot: Bot) -> None:
     urls = blocked_urls
     if not urls:
         await message.reply(i18n.t(lang, "need_link"))
+        return
+
+    blocked = urls_blocked_message(message.from_user.id, lang, urls)
+    if blocked:
+        await message.reply(blocked)
         return
 
     posts = [parse_telegram_post_link(url) for url in urls]
@@ -7626,6 +7812,7 @@ BOT_COMMANDS = (
     "queue",
     "usage",
     "premium",
+    "platforms",
     "mypayments",
     "history",
     "favorites",

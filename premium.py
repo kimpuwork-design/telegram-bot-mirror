@@ -52,6 +52,42 @@ PAYMENT_METHODS: dict[str, dict[str, str]] = {
     for key, label in PAYMENT_LABELS.items()
 }
 
+# The sites a plan may download from, by their short key.
+PLATFORMS: dict[str, str] = {
+    "youtube": "YouTube",
+    "tiktok": "TikTok",
+    "facebook": "Facebook",
+    "instagram": "Instagram",
+    "x": "X (Twitter)",
+    "pinterest": "Pinterest",
+    "threads": "Threads",
+    "reddit": "Reddit",
+    "telegram": "Telegram",
+    "direct": "Direct file",
+    "other": "Other sites",
+}
+PLAN_ORDER: tuple[str, ...] = ("free", "premium", "vip")
+DEFAULT_PLAN_PLATFORMS: dict[str, tuple[str, ...]] = {
+    "free": ("youtube", "tiktok", "telegram", "direct"),
+    "premium": (
+        "youtube",
+        "tiktok",
+        "facebook",
+        "instagram",
+        "x",
+        "pinterest",
+        "threads",
+        "reddit",
+        "telegram",
+        "direct",
+    ),
+    "vip": tuple(PLATFORMS.keys()),
+}
+# Which platforms each plan may download from. The owner edits these.
+PLAN_PLATFORMS: dict[str, set[str]] = {
+    key: set(value) for key, value in DEFAULT_PLAN_PLATFORMS.items()
+}
+
 
 def _pos_int(value: object) -> int | None:
     try:
@@ -119,6 +155,19 @@ class PremiumSettings:
         PLANS.update(DEFAULT_PLANS)
         for key, method in PAYMENT_METHODS.items():
             method["account"] = DEFAULT_ACCOUNTS[key]
+        PLAN_PLATFORMS.clear()
+        PLAN_PLATFORMS.update(
+            {key: set(value) for key, value in DEFAULT_PLAN_PLATFORMS.items()}
+        )
+        saved_platforms = data.get("platforms")
+        if isinstance(saved_platforms, dict):
+            for key in PLAN_ORDER:
+                saved_list = saved_platforms.get(key)
+                if not isinstance(saved_list, list):
+                    continue
+                PLAN_PLATFORMS[key] = {
+                    str(item) for item in saved_list if str(item) in PLATFORMS
+                }
         self._free_limit = self._free_default
         saved_free = data.get("free")
         if isinstance(saved_free, dict) and "limit" in saved_free:
@@ -173,6 +222,25 @@ class PremiumSettings:
             saved_free["limit"] = limit
             self._save()
             return value
+
+    def set_platforms(self, plan_key: str, keys: list[str]) -> set[str] | None:
+        """Replace which platforms one plan can download from, and save."""
+        if plan_key not in PLAN_PLATFORMS:
+            return None
+        if any(key not in PLATFORMS for key in keys):
+            return None
+        with self._lock:
+            chosen = set(keys)
+            PLAN_PLATFORMS[plan_key] = chosen
+            saved_platforms = self._data.get("platforms")
+            if not isinstance(saved_platforms, dict):
+                saved_platforms = {}
+                self._data["platforms"] = saved_platforms
+            saved_platforms[plan_key] = [
+                key for key in PLATFORMS if key in chosen
+            ]
+            self._save()
+            return chosen
 
     def set_plan(self, key: str, **changes: object) -> Plan | None:
         """Change one plan's fields, save, and return the new plan."""

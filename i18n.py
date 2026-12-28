@@ -1266,6 +1266,26 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "• <b>Free</b> — {limit}",
         "en": "• <b>Free</b> — {limit}",
     },
+    "premium_plan_platforms": {
+        "my": "  ↳ 🎬 {platforms}",
+        "en": "  ↳ 🎬 {platforms}",
+    },
+    "platforms_none": {"my": "မရှိ", "en": "none"},
+    "platforms_text": {
+        "my": "🎬 <b>ရနိုင်တဲ့ platform များ</b>\n\n👑 {plan} — {platforms}",
+        "en": "🎬 <b>Platforms you can download from</b>\n\n👑 {plan} — {platforms}",
+    },
+    "platform_not_in_plan": {
+        "my": (
+            "🔒 <b>{platform}</b> က <b>{plan}</b> အစီအစဉ်မှာ မပါပါဘူး။\n"
+            "/platforms နဲ့ ရနိုင်တဲ့ platform တွေ ကြည့်ပါ — "
+            "/premium နဲ့ အစီအစဉ် မြှင့်နိုင်ပါတယ်။"
+        ),
+        "en": (
+            "🔒 <b>{platform}</b> is not included in the <b>{plan}</b> plan.\n"
+            "Send /platforms to see what you can download, or /premium to upgrade."
+        ),
+    },
     "premium_unlimited": {
         "my": "ကန့်သတ်ချက် မရှိဘူး",
         "en": "Unlimited",
@@ -1426,6 +1446,7 @@ _STRINGS: dict[str, dict[str, str]] = {
             "• /setpremium [premium|vip] usdt [USDT]\n"
             "• /setpremium [premium|vip] days [ရက်]\n"
             "• /setpremium [premium|vip] limit [တစ်လ အရေအတွက်] (0 = ကန့်သတ်ချက် မရှိ)\n"
+            "• /setpremium [free|premium|vip] platforms [youtube,tiktok,direct|all|none]\n"
             "• /setpremium pay kbzpay|wavepay|binance [အကောင့်/နံပါတ်]\n"
             "လက်ရှိ ကြည့်ရန် — /setpremium"
         ),
@@ -1436,6 +1457,7 @@ _STRINGS: dict[str, dict[str, str]] = {
             "• /setpremium [premium|vip] usdt [USDT]\n"
             "• /setpremium [premium|vip] days [days]\n"
             "• /setpremium [premium|vip] limit [count per month] (0 = unlimited)\n"
+            "• /setpremium [free|premium|vip] platforms [youtube,tiktok,direct|all|none]\n"
             "• /setpremium pay kbzpay|wavepay|binance [account]\n"
             "To see the current settings — /setpremium"
         ),
@@ -1857,6 +1879,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "Download queue",
     },
     "cmd_usage": {"my": "ဒီလ အသုံးပြုမှု", "en": "This month's usage"},
+    "cmd_platforms": {
+        "my": "ရနိုင်တဲ့ platform များ",
+        "en": "Platforms you can download",
+    },
     "cmd_premium": {"my": "👑 Premium ဝယ်ရန်", "en": "👑 Get Premium"},
     "cmd_history": {"my": "မကြာသေးခင် လင့်တွေ", "en": "Recent links"},
     "cmd_favorites": {"my": "⭐ သိမ်းထားတာတွေ", "en": "⭐ Saved favourites"},
