@@ -1235,6 +1235,18 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "🔎 စစ်ဆေးနေတယ်",
         "en": "🔎 checking the link",
     },
+    "link_file_reading": {
+        "my": "📄 ဖိုင်ထဲက လင့်တွေကို ဖတ်နေတယ်…",
+        "en": "📄 Reading links from the file…",
+    },
+    "link_file_error": {
+        "my": "⚠️ ဖိုင်ကို ဖတ်လို့ မရပါဘူး။",
+        "en": "⚠️ Could not read the file.",
+    },
+    "link_file_empty": {
+        "my": "📄 ဖိုင်ထဲမှာ လင့် မတွေ့ပါဘူး။",
+        "en": "📄 No links found in the file.",
+    },
 }
 
 

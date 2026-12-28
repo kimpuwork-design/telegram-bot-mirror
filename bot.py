@@ -1435,6 +1435,67 @@ async def start_media_save(
     )
 
 
+def is_link_file(file_name: str) -> bool:
+    """A plain text file that may hold a list of links."""
+    return Path(file_name).suffix.lower() == ".txt"
+
+
+async def start_link_file(bot: Bot, message: Message, lang: str) -> None:
+    """Read the links in a .txt document and download them one by one."""
+    assert _downloader is not None
+    document = message.document
+    if document is None or message.from_user is None:
+        return
+    user_id = message.from_user.id
+    if _maintenance:
+        await message.reply(i18n.t(lang, "maintenance_text"))
+        return
+    if _bans is not None and _bans.is_banned(user_id):
+        await message.reply(i18n.t(lang, "banned_text"))
+        return
+    status = await message.reply(i18n.t(lang, "link_file_reading"))
+    workdir = Path(tempfile.mkdtemp(prefix="tgtxt-"))
+    try:
+        target = workdir / "links.txt"
+        await bot.download(document.file_id, destination=str(target), timeout=120)
+        content = target.read_text(encoding="utf-8", errors="replace")
+    except (TelegramAPIError, OSError):
+        log.exception("reading link file failed")
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "link_file_error"))
+        return
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+    urls = extract_urls(content)
+    if not urls:
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(i18n.t(lang, "link_file_empty"))
+        return
+    blocked = quota_exhausted(user_id, lang)
+    if blocked:
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(blocked)
+        return
+    with contextlib.suppress(TelegramAPIError):
+        await status.edit_text(
+            progress_text(
+                Progress(label=i18n.t(lang, "progress_label_initial", total=len(urls))),
+                lang,
+            ),
+            reply_markup=stop_keyboard(lang),
+        )
+    asyncio.create_task(
+        _queue_flow(
+            bot=bot,
+            chat_id=status.chat.id,
+            status_id=status.message_id,
+            user_id=user_id,
+            lang=lang,
+            urls=urls,
+        )
+    )
+
+
 # -------------------------------------------------------------------- handlers
 
 LOGIN_ERROR_KEYS = {
@@ -3241,6 +3302,13 @@ async def on_media(message: Message, bot: Bot) -> None:
             await save_cookies(bot, message, message, lang)
         else:
             await delete_cookies(message, lang)
+        return
+    if (
+        message.document is not None
+        and caption_command != "/save"
+        and is_link_file(message.document.file_name or "")
+    ):
+        await start_link_file(bot, message, user_lang(message.from_user.id))
         return
     if (
         message.chat.type != "private"
