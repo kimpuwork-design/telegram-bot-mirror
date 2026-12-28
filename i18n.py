@@ -1270,7 +1270,7 @@ _STRINGS: dict[str, dict[str, str]] = {
 }
 
 
-def t(lang: str, key: str, **fields: object) -> str:
+def t(lang: str, key: str, /, **fields: object) -> str:
     """The string for key in lang, with fields filled in."""
     table = _STRINGS[key]
     template = table.get(lang) or table[DEFAULT]
