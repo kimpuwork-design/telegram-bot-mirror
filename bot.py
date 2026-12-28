@@ -72,6 +72,7 @@ from premium import (
     TrialClaims,
     usdt_text,
 )
+from referrals import BONUS_PER_INVITE, ReferralStore
 from stats import (
     DailyGrowth,
     PlatformStats,
@@ -164,6 +165,7 @@ _notes: ChatNotes | None = None
 _bans: BanStore | None = None
 _quota_overrides: QuotaOverrides | None = None
 _quota_notices: QuotaNotices | None = None
+_referrals: ReferralStore | None = None
 _subs: SubscriptionStore | None = None
 _premium_settings: PremiumSettings | None = None
 _payments: PaymentLog | None = None
@@ -1083,16 +1085,21 @@ def user_download_limit(user_id: int) -> int | None:
     """Downloads this user gets a month, None when there is no limit."""
     plan = active_subscription(user_id)
     if plan is not None:
-        return plan[0].month_limit
-    override = (
-        _quota_overrides.get(user_id) if _quota_overrides is not None else None
-    )
-    if override is not None:
-        return override
-    if _premium_settings is not None:
-        return _premium_settings.free_limit
-    assert _quota is not None
-    return _quota.max_downloads
+        limit = plan[0].month_limit
+    else:
+        override = (
+            _quota_overrides.get(user_id) if _quota_overrides is not None else None
+        )
+        if override is not None:
+            limit = override
+        elif _premium_settings is not None:
+            limit = _premium_settings.free_limit
+        else:
+            assert _quota is not None
+            limit = _quota.max_downloads
+    if limit is not None and _referrals is not None:
+        limit += _referrals.bonus(user_id)
+    return limit
 
 
 def usage_with_limits(user_id: int) -> tuple[Usage, int | None]:
@@ -1192,6 +1199,63 @@ async def show_usage(message: Message, lang: str, user_id: int | None = None) ->
     if not usage.allowed:
         text += "\n\n" + i18n.t(lang, "usage_limit_reached")
     await message.reply(text, disable_web_page_preview=True)
+
+
+def invite_link(user_id: int) -> str:
+    return f"https://t.me/kls_downloader_bot?start=ref_{user_id}"
+
+
+async def show_invite(
+    message: Message, lang: str, user_id: int | None = None
+) -> None:
+    """The user's invite link and how many people joined through it."""
+    if user_id is None:
+        user_id = message.from_user.id
+    count = _referrals.count(user_id) if _referrals is not None else 0
+    bonus = _referrals.bonus(user_id) if _referrals is not None else 0
+    await message.answer(
+        i18n.t(
+            lang,
+            "invite_text",
+            link=invite_link(user_id),
+            count=count,
+            bonus=bonus,
+            per=BONUS_PER_INVITE,
+        ),
+        disable_web_page_preview=True,
+    )
+
+
+async def handle_referral(
+    bot: Bot, message: Message, raw_inviter: str, new_user: bool
+) -> None:
+    """Reward both sides when a new user arrives through an invite link."""
+    if _referrals is None or message.from_user is None:
+        return
+    try:
+        inviter_id = int(raw_inviter.strip())
+    except ValueError:
+        return
+    user_id = message.from_user.id
+    if not new_user or inviter_id <= 0:
+        return
+    if not _referrals.record(user_id, inviter_id):
+        return
+    user = message.from_user
+    name = f"@{user.username}" if user.username else (user.full_name or str(user.id))
+    with contextlib.suppress(TelegramAPIError):
+        await bot.send_message(
+            inviter_id,
+            i18n.t(
+                user_lang(inviter_id),
+                "invite_joined",
+                name=html.escape(name[:100]),
+                per=BONUS_PER_INVITE,
+            ),
+        )
+    await message.answer(
+        i18n.t(i18n.DEFAULT, "invite_new_bonus", per=BONUS_PER_INVITE)
+    )
 
 
 def plan_limit_text(plan: Plan, lang: str) -> str:
@@ -4576,8 +4640,10 @@ async def _send_follow_entries(
 async def on_message(message: Message, bot: Bot) -> None:
     global _autodelete_minutes, _group_auto, _maintenance
     text = (message.text or "").strip()
+    new_user = False
     if _stats is not None and message.from_user is not None:
-        if _stats.see_user(message.from_user.id) and _growth is not None:
+        new_user = _stats.see_user(message.from_user.id)
+        if new_user and _growth is not None:
             _growth.add_user()
 
     command = (text.split()[0].split("@")[0].lower() if text else "")
@@ -4787,6 +4853,10 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if command == "/usage":
         await show_usage(message, user_lang(message.from_user.id))
+        return
+
+    if command == "/invite":
+        await show_invite(message, user_lang(message.from_user.id))
         return
 
     if command == "/clear":
@@ -5430,6 +5500,11 @@ async def on_message(message: Message, bot: Bot) -> None:
         return
 
     if text.startswith(("/start", "/help")):
+        if command == "/start":
+            pieces = text.split(None, 1)
+            payload = pieces[1].strip() if len(pieces) > 1 else ""
+            if payload.startswith("ref_"):
+                await handle_referral(bot, message, payload[4:], new_user)
         if _notes is not None and _notes.language(message.from_user.id) is None:
             await message.answer(
                 i18n.t(i18n.DEFAULT, "choose_lang"), reply_markup=language_keyboard()
@@ -8196,6 +8271,7 @@ BOT_COMMANDS = (
     "mypayments",
     "history",
     "favorites",
+    "invite",
     "follow",
     "tglogin",
     "tgchats",
@@ -8571,6 +8647,7 @@ async def web_announce(text: str) -> tuple[bool, str]:
 async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides, _subs
     global _quota_notices
+    global _referrals
     global _premium_settings, _payments, _promos, _trials
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
     global _platform_stats
@@ -8596,6 +8673,7 @@ async def main() -> None:
     _bans = BanStore(state_dir / "bans.json")
     _quota_overrides = QuotaOverrides(state_dir / "quota_overrides.json")
     _quota_notices = QuotaNotices(state_dir / "quota_notices.json")
+    _referrals = ReferralStore(state_dir / "referrals.json")
     _premium_settings = PremiumSettings(
         state_dir / "premium.json", cfg.daily_max_downloads
     )

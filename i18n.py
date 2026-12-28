@@ -584,6 +584,44 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "🔎 “{query}” နဲ့ ကိုက်ညီတဲ့ မှတ်တမ်း မတွေ့ပါ။",
         "en": "🔎 No history matches “{query}”.",
     },
+    "invite_text": {
+        "my": (
+            "🤝 <b>မိတ်ဆက်လင့်နဲ့ အပိုဒေါင်းလုဒ်</b>\n\n"
+            "{link}\n\n"
+            "ဖိတ်ခဲ့တဲ့ ဦးရေ — {count} ဦး\n"
+            "ဒီလ ရထားတဲ့ အပိုဒေါင်းလုဒ် — +{bonus} ခု\n\n"
+            "ဒီလင့်ကနေ မိတ်ဆွေသစ် စတင်ရင် နှစ်ဦးစလုံး "
+            "ဒီလအတွက် ဒေါင်းလုဒ် +{per} ခု ရပါမယ်။"
+        ),
+        "en": (
+            "🤝 <b>Invite friends, earn extra downloads</b>\n\n"
+            "{link}\n\n"
+            "Invited so far — {count}\n"
+            "Extra downloads this month — +{bonus}\n\n"
+            "When someone new starts the bot from your link, "
+            "you both get +{per} downloads this month."
+        ),
+    },
+    "invite_joined": {
+        "my": (
+            "🎉 <b>{name}</b> က သင့်မိတ်ဆက်လင့်ကနေ စတင်ပါပြီ — "
+            "ဒီလအတွက် ဒေါင်းလုဒ် +{per} ခု ရပါပြီ။"
+        ),
+        "en": (
+            "🎉 <b>{name}</b> started the bot from your invite link — "
+            "you got +{per} downloads this month."
+        ),
+    },
+    "invite_new_bonus": {
+        "my": (
+            "🎉 မိတ်ဆက်လင့်ကနေ ရောက်လာပါတယ် — "
+            "ဒီလအတွက် ဒေါင်းလုဒ် +{per} ခု အပိုရပါပြီ။"
+        ),
+        "en": (
+            "🎉 You joined through an invite link — "
+            "you got +{per} extra downloads this month."
+        ),
+    },
     "history_header": {
         "my": "🕘 <b>မကြာသေးခင်က ဒေါင်းလုဒ် ၅ ခု</b>\n\nပြန်ဒေါင်းလုဒ်လုပ်ချင်တာကို ရွေးပါ။",
         "en": "🕘 <b>Your last 5 downloads</b>\n\nPick one to download again.",
@@ -2003,6 +2041,10 @@ _STRINGS: dict[str, dict[str, str]] = {
     },
     "cmd_premium": {"my": "👑 Premium ဝယ်ရန်", "en": "👑 Get Premium"},
     "cmd_history": {"my": "မကြာသေးခင် လင့်တွေ", "en": "Recent links"},
+    "cmd_invite": {
+        "my": "မိတ်ဆက်လင့်နဲ့ အပိုဒေါင်းလုဒ်",
+        "en": "Invite friends, earn downloads",
+    },
     "cmd_favorites": {"my": "⭐ သိမ်းထားတာတွေ", "en": "⭐ Saved favourites"},
     "cmd_follow": {
         "my": "ချန်နယ်အသစ် စောင့်ကြည့်ရန်",
