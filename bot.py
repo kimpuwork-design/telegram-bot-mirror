@@ -52,7 +52,7 @@ from telegram_user import Account, AccountError, PasswordNeeded
 from bans import BanStore
 from chatstore import MAX_FOLLOWS, ChatNotes
 from history import Entry
-from quota import MonthlyQuota, QuotaOverrides, Usage
+from quota import MonthlyQuota, QuotaNotices, QuotaOverrides, Usage
 from premium import (
     PAYMENT_METHODS,
     PLAN_ORDER,
@@ -153,6 +153,7 @@ _quota: MonthlyQuota | None = None
 _notes: ChatNotes | None = None
 _bans: BanStore | None = None
 _quota_overrides: QuotaOverrides | None = None
+_quota_notices: QuotaNotices | None = None
 _subs: SubscriptionStore | None = None
 _premium_settings: PremiumSettings | None = None
 _payments: PaymentLog | None = None
@@ -1074,6 +1075,28 @@ def quota_exhausted(user_id: int, lang: str) -> str | None:
     if usage.allowed:
         return None
     return quota_text(usage, lang)
+
+
+async def notify_low_quota(bot: Bot, chat_id: int, user_id: int, lang: str) -> None:
+    """Warn a user once a month when a download or two is left."""
+    if _owner_id is not None and user_id == _owner_id:
+        return
+    if _quota_notices is None:
+        return
+    max_count = user_download_limit(user_id)
+    if max_count is None:
+        return
+    usage, _max_count = usage_with_limits(user_id)
+    remaining = usage.remaining_count
+    if remaining not in (1, 2):
+        return
+    if not _quota_notices.should_notify(user_id):
+        return
+    with contextlib.suppress(TelegramAPIError):
+        await bot.send_message(
+            chat_id, i18n.t(lang, "quota_low_notice", remaining=remaining)
+        )
+        _quota_notices.mark(user_id)
 
 
 async def show_usage(message: Message, lang: str, user_id: int | None = None) -> None:
@@ -2985,6 +3008,7 @@ async def _session_flow(
                     _stats.add_download()
                 count_platform_download("telegram")
                 record_download(user_id, url, post.title)
+                await notify_low_quota(bot, chat_id, user_id, lang)
                 total_bytes += post.size
                 sent_files += 1
                 split_parts = max(split_parts, parts)
@@ -3138,6 +3162,7 @@ async def _copy_posts_task(
             _stats.add_download()
         count_platform_download(url_platform(url))
         record_download(user_id, url, url)
+        await notify_low_quota(bot, chat_id, user_id, lang)
     if sent:
         with contextlib.suppress(TelegramAPIError):
             await bot.edit_message_text(
@@ -3434,6 +3459,7 @@ async def _gallery_flow(
                 if _stats is not None:
                     _stats.add_download()
                 count_platform_download(url_platform(url))
+                await notify_low_quota(bot, chat_id, user_id, lang)
                 total_bytes += size
                 sent_files += 1
                 with contextlib.suppress(OSError):
@@ -5810,6 +5836,7 @@ async def on_thumbnail(callback: CallbackQuery, bot: Bot) -> None:
     if _stats is not None:
         _stats.add_download()
     count_platform_download(url_platform(url))
+    await notify_low_quota(bot, chat_id, callback.from_user.id, lang)
 
 
 @router.callback_query(F.data.startswith("tr:"))
@@ -7025,6 +7052,7 @@ async def _download_flow(
             _stats.add_download()
         count_platform_download(url_platform(url))
         record_download(user_id, url, title)
+        await notify_low_quota(bot, chat_id, user_id, lang)
 
         if compress and info.get("original_size"):
             final_text = i18n.t(
@@ -7183,6 +7211,7 @@ async def _playlist_flow(
                     _stats.add_download()
                 count_platform_download(url_platform(url))
                 record_download(user_id, url, title)
+                await notify_low_quota(bot, chat_id, user_id, lang)
                 done += 1
             except Stopped:
                 stopped_by_button = True
@@ -7276,6 +7305,7 @@ async def _queue_gallery_item(
                 if _stats is not None:
                     _stats.add_download()
                 count_platform_download(url_platform(url))
+                await notify_low_quota(bot, chat_id, user_id, lang)
                 sent_bytes += size
                 with contextlib.suppress(OSError):
                     path.unlink(missing_ok=True)
@@ -7519,6 +7549,7 @@ async def _queue_flow(
                     _stats.add_download()
                 count_platform_download(url_platform(url))
                 record_download(user_id, url, info.title)
+                await notify_low_quota(bot, chat_id, user_id, lang)
                 done += 1
                 item_state["state"] = "done"
                 sent.append(f"{index}. {short_title}")
@@ -7697,6 +7728,7 @@ async def _media_flow(
         if _stats is not None:
             _stats.add_download()
         count_platform_download("telegram")
+        await notify_low_quota(bot, chat_id, user_id, lang)
         if split_parts > 1:
             final_text = i18n.t(
                 lang,
@@ -7944,6 +7976,7 @@ def bot_commands(lang: str) -> list[BotCommand]:
 
 async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides, _subs
+    global _quota_notices
     global _premium_settings, _payments, _promos, _trials
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
     global _platform_stats
@@ -7959,6 +7992,7 @@ async def main() -> None:
     _notes = ChatNotes()
     _bans = BanStore(state_dir / "bans.json")
     _quota_overrides = QuotaOverrides(state_dir / "quota_overrides.json")
+    _quota_notices = QuotaNotices(state_dir / "quota_notices.json")
     _premium_settings = PremiumSettings(
         state_dir / "premium.json", cfg.daily_max_downloads
     )

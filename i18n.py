@@ -1216,6 +1216,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "⏳ ဒီလ ကန့်သတ်ချက် ပြည့်သွားပါပြီ — နောက်လ ပြန်သုံးနိုင်ပါတယ်။",
         "en": "⏳ This month's limit is reached — you can download again next month.",
     },
+    "quota_low_notice": {
+        "my": "⚠️ ဒီလ ဒေါင်းလုဒ် {remaining} ခုပဲ ကျန်တော့တယ်",
+        "en": "⚠️ Only {remaining} download(s) left this month.",
+    },
     "usage_text_owner": {
         "my": (
             "📊 <b>ဒီလ ဒေါင်းလုဒ် အသုံးပြုမှု</b>\n\n"

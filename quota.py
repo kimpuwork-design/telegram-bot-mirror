@@ -79,6 +79,44 @@ class MonthlyQuota:
 OVERRIDES_PATH = Path("quota_overrides.json")
 
 
+NOTICES_PATH = Path("quota_notices.json")
+
+
+class QuotaNotices:
+    """The month in which each user was already warned about low quota."""
+
+    def __init__(self, path: Path = NOTICES_PATH) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._data = self._load()
+
+    def _load(self) -> dict:
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return raw if isinstance(raw, dict) else {}
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            tmp.write_text(json.dumps(self._data), encoding="utf-8")
+            tmp.replace(self.path)
+        except OSError:
+            pass
+
+    def should_notify(self, user_id: int) -> bool:
+        """True until this user has been warned in the current UTC month."""
+        with self._lock:
+            return self._data.get(str(user_id)) != MonthlyQuota._month()
+
+    def mark(self, user_id: int) -> None:
+        with self._lock:
+            self._data[str(user_id)] = MonthlyQuota._month()
+            self._save()
+
+
 class QuotaOverrides:
     """Per-user monthly limits set by the owner, overriding the defaults."""
 
