@@ -987,6 +987,28 @@ function renderSettings(d) {
     esc(bs.invite_bonus == null ? 0 : bs.invite_bonus) + '"></div>' +
     '<button class="btn primary" id="bot-settings-save">သိမ်း</button></div></div>';
 
+  const mb = d.menu_buttons || {};
+  const menuItems = [
+    ["settings", "⚙️ သတ်မှတ်ချက်"],
+    ["usage", "📊 အသုံးပြုမှု"],
+    ["history", "🕘 မှတ်တမ်း"],
+    ["favorites", "⭐ သိမ်းထားတာ"],
+    ["queue", "📋 တန်းစီ"],
+    ["language", "🌐 ဘာသာစကား"],
+  ];
+  let menuChips = '<div class="chips" data-menu-chips>';
+  for (const [key, label] of menuItems) {
+    const on = mb[key] !== false;
+    menuChips += '<label class="chip' + (on ? " on" : "") + '">' +
+      '<input type="checkbox" value="' + key + '"' + (on ? " checked" : "") + '>' +
+      label + '</label>';
+  }
+  menuChips += '</div>';
+  html += '<div class="card"><h2>🔘 User menu ခလုတ်များ</h2>' +
+    '<p class="muted tiny" style="margin:0 0 8px">ပိတ်ထားတဲ့ ခလုတ်က /start menu မှာ မပေါ်ဘဲ သက်ဆိုင်ရာ command ကိုလည်း ပိတ်ထားတယ်လို့ ပြန်ဖြေပါမယ်။</p>' +
+    menuChips +
+    '<div class="row" style="margin-top:8px"><button class="btn primary" id="menu-save">သိမ်း</button></div></div>';
+
   document.getElementById("settings").innerHTML = html;
   const freeBtn = document.getElementById("free-save");
   if (freeBtn) {
@@ -1031,6 +1053,18 @@ function renderSettings(d) {
         trial_days: document.getElementById("bot-trial").value,
         invite_bonus: document.getElementById("bot-invite").value,
       });
+    };
+  }
+  const menuSave = document.getElementById("menu-save");
+  if (menuSave) {
+    menuSave.onclick = () => {
+      const box = document.querySelector("[data-menu-chips]");
+      if (!box) return;
+      const body = {};
+      box.querySelectorAll("input[type=checkbox]").forEach(inp => {
+        body[inp.value] = inp.checked;
+      });
+      post("api/menu-buttons", body);
     };
   }
 }

@@ -2108,6 +2108,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "သိမ်းထားတဲ့ မှတ်တမ်း ဖျက်ရန်",
         "en": "Clear saved data",
     },
+    "feature_off": {
+        "my": "🔒 ဒီ feature ကို ခဏပိတ်ထားပါတယ်။",
+        "en": "🔒 This feature is turned off right now.",
+    },
 }
 
 

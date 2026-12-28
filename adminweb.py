@@ -38,6 +38,7 @@ PROVIDER_METHODS = (
     "set_payment",
     "set_platforms",
     "set_bot_settings",
+    "set_menu_buttons",
     "texts",
     "save_text",
     "reset_text",
@@ -398,6 +399,13 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         ok, message = await provider.set_bot_settings(body)
         return _result(ok, message)
 
+    async def set_menu_buttons(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        ok, message = await provider.set_menu_buttons(body)
+        return _result(ok, message)
+
     async def texts(request: web.Request) -> web.StreamResponse:
         return web.json_response({"ok": True, "data": provider.texts()})
 
@@ -449,6 +457,7 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     app.router.add_post("/api/payment-account", set_payment)
     app.router.add_post("/api/platforms", set_platforms)
     app.router.add_post("/api/bot-settings", set_bot_settings)
+    app.router.add_post("/api/menu-buttons", set_menu_buttons)
     app.router.add_get("/api/texts", texts)
     app.router.add_post("/api/texts/save", save_text)
     app.router.add_post("/api/texts/reset", reset_text)

@@ -58,6 +58,7 @@ from bans import BanStore
 from botsettings import BotSettings
 from chatstore import MAX_FOLLOWS, ChatNotes
 from history import Entry
+from menustore import MENU_ITEMS, MenuStore
 from quota import MonthlyQuota, QuotaNotices, QuotaOverrides, Usage
 from premium import (
     PAYMENT_METHODS,
@@ -196,6 +197,7 @@ _log_buffer: LogBuffer | None = None
 _schedule: ScheduleStore | None = None
 _bot_settings: BotSettings | None = None
 _texts: TextStore | None = None
+_menus: MenuStore | None = None
 _announce_state: dict = {
     "running": False,
     "sent": 0,
@@ -271,6 +273,13 @@ def invite_bonus() -> int:
     return BONUS_PER_INVITE
 
 
+def menu_enabled(name: str) -> bool:
+    """Whether the /start menu button and its command are switched on."""
+    if _menus is None:
+        return True
+    return _menus.enabled(name)
+
+
 def user_lang(user_id: int) -> str:
     """The language the user picked on their first /start, else the default."""
     if _notes is not None:
@@ -305,32 +314,53 @@ def language_keyboard() -> InlineKeyboardMarkup:
     )
 
 
-def main_keyboard(lang: str) -> InlineKeyboardMarkup:
-    """The menu buttons under the /start and /help message."""
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                button(f"⚙️ {i18n.t(lang, 'menu_settings')}", "mn:settings", "primary"),
-                button(f"📊 {i18n.t(lang, 'menu_usage')}", "mn:usage", "primary"),
-            ],
-            [
-                button(f"🕘 {i18n.t(lang, 'menu_history')}", "mn:history", "primary"),
-                button(
-                    f"⭐ {i18n.t(lang, 'menu_favorites')}",
-                    "mn:favorites",
-                    "primary",
-                ),
-            ],
-            [
-                button(f"📋 {i18n.t(lang, 'menu_queue')}", "mn:queue", "primary"),
-                button(
-                    f"🌐 {i18n.t(lang, 'menu_language')}",
-                    "mn:language",
-                    "primary",
-                ),
-            ],
-        ]
-    )
+def main_keyboard(lang: str) -> InlineKeyboardMarkup | None:
+    """The menu buttons under /start and /help that are switched on."""
+    rows: list[list[InlineKeyboardButton]] = []
+    first: list[InlineKeyboardButton] = []
+    if menu_enabled("settings"):
+        first.append(
+            button(f"⚙️ {i18n.t(lang, 'menu_settings')}", "mn:settings", "primary")
+        )
+    if menu_enabled("usage"):
+        first.append(
+            button(f"📊 {i18n.t(lang, 'menu_usage')}", "mn:usage", "primary")
+        )
+    if first:
+        rows.append(first)
+    second: list[InlineKeyboardButton] = []
+    if menu_enabled("history"):
+        second.append(
+            button(f"🕘 {i18n.t(lang, 'menu_history')}", "mn:history", "primary")
+        )
+    if menu_enabled("favorites"):
+        second.append(
+            button(
+                f"⭐ {i18n.t(lang, 'menu_favorites')}",
+                "mn:favorites",
+                "primary",
+            )
+        )
+    if second:
+        rows.append(second)
+    third: list[InlineKeyboardButton] = []
+    if menu_enabled("queue"):
+        third.append(
+            button(f"📋 {i18n.t(lang, 'menu_queue')}", "mn:queue", "primary")
+        )
+    if menu_enabled("language"):
+        third.append(
+            button(
+                f"🌐 {i18n.t(lang, 'menu_language')}",
+                "mn:language",
+                "primary",
+            )
+        )
+    if third:
+        rows.append(third)
+    if not rows:
+        return None
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 QUALITY_CHOICES = (("360p", "360"), ("720p", "720"), ("1080p", "1080"))
@@ -5026,6 +5056,9 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if command == "/language":
         lang = user_lang(message.from_user.id)
+        if not menu_enabled("language"):
+            await message.answer(i18n.t(lang, "feature_off"))
+            return
         await message.answer(
             i18n.t(lang, "choose_lang"), reply_markup=language_keyboard()
         )
@@ -5061,6 +5094,9 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if command == "/history":
         lang = user_lang(message.from_user.id)
+        if not menu_enabled("history"):
+            await message.answer(i18n.t(lang, "feature_off"))
+            return
         pieces = text.split(None, 1)
         query = pieces[1].strip() if len(pieces) > 1 else ""
         await show_history(message, lang, query=query)
@@ -5133,7 +5169,11 @@ async def on_message(message: Message, bot: Bot) -> None:
         return
 
     if command == "/usage":
-        await show_usage(message, user_lang(message.from_user.id))
+        lang = user_lang(message.from_user.id)
+        if not menu_enabled("usage"):
+            await message.answer(i18n.t(lang, "feature_off"))
+            return
+        await show_usage(message, lang)
         return
 
     if command == "/invite":
@@ -5153,13 +5193,19 @@ async def on_message(message: Message, bot: Bot) -> None:
         return
 
     if command == "/queue":
-        await show_queue(
-            message, user_lang(message.from_user.id), message.from_user.id
-        )
+        lang = user_lang(message.from_user.id)
+        if not menu_enabled("queue"):
+            await message.answer(i18n.t(lang, "feature_off"))
+            return
+        await show_queue(message, lang, message.from_user.id)
         return
 
     if command == "/favorites":
-        await show_favorites(message, user_lang(message.from_user.id))
+        lang = user_lang(message.from_user.id)
+        if not menu_enabled("favorites"):
+            await message.answer(i18n.t(lang, "feature_off"))
+            return
+        await show_favorites(message, lang)
         return
 
     if command == "/retry":
@@ -5628,6 +5674,9 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if command == "/settings":
         lang = user_lang(message.from_user.id)
+        if not menu_enabled("settings"):
+            await message.answer(i18n.t(lang, "feature_off"))
+            return
         await message.answer(
             settings_text(message.from_user.id, lang),
             reply_markup=settings_keyboard(message.from_user.id, lang),
@@ -5975,6 +6024,9 @@ async def on_menu(callback: CallbackQuery) -> None:
     assert callback.data is not None and callback.message is not None
     action = callback.data.split(":", 1)[1]
     lang = user_lang(callback.from_user.id)
+    if not menu_enabled(action):
+        await callback.answer(i18n.t(lang, "feature_off"), show_alert=True)
+        return
     await callback.answer()
     message = callback.message
     user_id = callback.from_user.id
@@ -8729,6 +8781,7 @@ def web_admin_state() -> dict:
             "trial_days": trial_days(),
             "invite_bonus": invite_bonus(),
         },
+        "menu_buttons": {name: menu_enabled(name) for name in MENU_ITEMS},
         "log_counts": (
             _log_buffer.counts()
             if _log_buffer is not None
@@ -9040,6 +9093,24 @@ async def web_set_bot_settings(changes: dict) -> tuple[bool, str]:
     return True, "Bot settings saved"
 
 
+async def web_set_menu_buttons(changes: dict) -> tuple[bool, str]:
+    """Switch the user menu buttons (and their commands) on or off."""
+    if _menus is None:
+        return False, "Menu settings are not loaded"
+    parsed: dict[str, bool] = {}
+    for name in MENU_ITEMS:
+        if name in changes:
+            value = changes[name]
+            if not isinstance(value, bool):
+                return False, f"{name} must be true or false"
+            parsed[name] = value
+    if not parsed:
+        return False, "Nothing to change"
+    for name, value in parsed.items():
+        _menus.set(name, value)
+    return True, "Menu buttons saved"
+
+
 def web_texts() -> dict:
     """Every user-facing text with its current and edited state."""
     items = []
@@ -9222,6 +9293,7 @@ async def main() -> None:
     global _schedule
     global _bot_settings, _maintenance, _group_auto, _autodelete_minutes
     global _texts
+    global _menus
     global _started_at
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
@@ -9255,6 +9327,7 @@ async def main() -> None:
     _bot_settings = BotSettings(state_dir / "bot_settings.json")
     apply_bot_settings()
     _texts = TextStore(state_dir / "texts.json")
+    _menus = MenuStore(state_dir / "menu_buttons.json")
     _owner_id = cfg.owner_id
     _upload_limit = cfg.max_upload_bytes
     _media_download_limit = (
@@ -9307,6 +9380,7 @@ async def main() -> None:
             set_payment=web_set_payment,
             set_platforms=web_set_platforms,
             set_bot_settings=web_set_bot_settings,
+            set_menu_buttons=web_set_menu_buttons,
             texts=web_texts,
             save_text=web_save_text,
             reset_text=web_reset_text,
