@@ -35,6 +35,8 @@ PROVIDER_METHODS = (
     "logs",
     "jobs",
     "announce",
+    "schedule",
+    "cancel_schedule",
 )
 
 
@@ -160,6 +162,19 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         if body is None:
             return _result(False, "JSON body expected")
         ok, message = await provider.announce(str(body.get("text", "")))
+        return _result(ok, message)
+
+    async def schedule(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        ok, message = await provider.schedule(
+            str(body.get("text", "")), str(body.get("due", ""))
+        )
+        return _result(ok, message)
+
+    async def cancel_schedule(request: web.Request) -> web.StreamResponse:
+        ok, message = await provider.cancel_schedule()
         return _result(ok, message)
 
     async def set_plan(request: web.Request) -> web.StreamResponse:
@@ -309,6 +324,8 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     app.router.add_get("/api/logs", logs)
     app.router.add_get("/api/jobs", jobs)
     app.router.add_post("/api/announce", announce)
+    app.router.add_post("/api/schedule", schedule)
+    app.router.add_post("/api/schedule/cancel", cancel_schedule)
     app.router.add_get("/api/payments.csv", payments_csv)
     app.router.add_post("/api/plan", set_plan)
     app.router.add_post("/api/free", set_free_limit)

@@ -112,7 +112,7 @@
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
   .field { flex: 1 1 120px; min-width: 105px; }
   .field label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
-  input[type=text], input[type=number], select, textarea {
+  input[type=text], input[type=number], input[type=datetime-local], select, textarea {
     width: 100%; min-width: 0; padding: 9px 11px; border-radius: 10px;
     border: 1px solid var(--line); background: var(--bg-soft); color: var(--text);
     font: inherit; font-size: 14px;
@@ -215,6 +215,16 @@
         <span class="muted tiny" id="broadcast-status"></span>
       </div>
     </div>
+    <div class="card">
+      <h2>🕒 အချိန်ချိန်း ပို့စာ</h2>
+      <p class="muted tiny" style="margin:0 0 8px">အပေါ်က စာသားကို ချိန်းထားတဲ့အချိန် (မြန်မာချိန်) ရောက်ရင် အလိုအလျောက် ပို့ပါမယ်။</p>
+      <div class="field" style="margin-bottom:10px">
+        <label>ရက်စွဲ / အချိန် (မြန်မာချိန်)</label>
+        <input id="schedule-due" type="datetime-local">
+      </div>
+      <button class="btn primary" id="schedule-send">အချိန်ချိန်း</button>
+      <div id="schedule-info" style="margin-top:10px"></div>
+    </div>
   </section>
   <section id="logs"></section>
   <section id="settings"></section>
@@ -222,7 +232,7 @@
 <div id="toast"></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
-const app = { data: null, user: null, payFilter: "", subFilter: "", announce: null };
+const app = { data: null, user: null, payFilter: "", subFilter: "", announce: null, schedule: null };
 let reloadTimer = null;
 
 const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
@@ -974,6 +984,68 @@ document.getElementById("broadcast-send").onclick = async () => {
   loadLive();
 };
 
+function renderSchedule() {
+  const box = document.getElementById("schedule-info");
+  if (!box) return;
+  const s = app.schedule;
+  if (!s) {
+    box.innerHTML = '<p class="empty" style="margin:0">ချိန်းထားတာ မရှိပါ။</p>';
+    return;
+  }
+  box.innerHTML = '<div class="user-box" style="margin-top:0">' +
+    '<div class="row" style="justify-content:space-between;align-items:center">' +
+    '<b>⏰ ' + esc(fmtTime(s.due)) + '</b>' +
+    '<button class="btn danger" id="schedule-cancel">🗑 ဖျက်မည်</button></div>' +
+    '<div class="muted tiny" style="margin-top:6px;white-space:pre-wrap">' +
+    esc(String(s.text || "").slice(0, 200)) + '</div></div>';
+  const btn = document.getElementById("schedule-cancel");
+  if (btn) {
+    btn.onclick = async () => {
+      btn.disabled = true;
+      haptic("light");
+      try {
+        const res = await fetch("api/schedule/cancel", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+        const data = await res.json();
+        toast(data.message || (data.ok ? "ဖျက်ပြီးပါပြီ" : "မဖျက်နိုင်ပါ"), !data.ok);
+      } catch (err) {
+        toast("Network error", true);
+      }
+      loadLive();
+    };
+  }
+}
+
+document.getElementById("schedule-send").onclick = async () => {
+  const box = document.getElementById("broadcast-text");
+  const text = box.value.trim();
+  if (!text) { toast("စာသား ရိုက်ထည့်ပါ", true); return; }
+  const dueInput = document.getElementById("schedule-due");
+  const raw = dueInput.value;
+  if (!raw) { toast("ရက်စွဲ / အချိန် ရွေးပါ", true); return; }
+  const due = raw.length === 16 ? raw + ":00+06:30" : raw;
+  const btn = document.getElementById("schedule-send");
+  btn.disabled = true;
+  haptic("medium");
+  try {
+    const res = await fetch("api/schedule", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, due }),
+    });
+    const data = await res.json();
+    toast(data.message || (data.ok ? "အချိန်ချိန်းပြီးပါပြီ" : "မအောင်မြင်ပါ"), !data.ok);
+    if (data.ok) { box.value = ""; dueInput.value = ""; }
+  } catch (err) {
+    toast("Network error", true);
+  }
+  btn.disabled = false;
+  loadLive();
+};
+
 // --------------------------------------------------------------------- live
 async function loadLive() {
   if (document.hidden) return;
@@ -983,9 +1055,11 @@ async function loadLive() {
     const json = await res.json();
     const live = json.data || {};
     if (live.announce) app.announce = live.announce;
+    if (live.schedule !== undefined) app.schedule = live.schedule || null;
     updateStatus(live.jobs, live.uptime_seconds);
     updateJobsCard(live.jobs);
     renderBroadcast(app.announce);
+    renderSchedule();
   } catch (err) {}
 }
 
@@ -1001,6 +1075,7 @@ function render() {
   renderPromos(d);
   renderSettings(d);
   renderBroadcast(app.announce);
+  renderSchedule();
   updateStatus(d.jobs, d.uptime_seconds);
   updateLogBadge(d.log_counts);
   const now = new Date();

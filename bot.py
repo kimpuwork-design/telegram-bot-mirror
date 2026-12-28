@@ -74,6 +74,7 @@ from premium import (
     usdt_text,
 )
 from referrals import BONUS_PER_INVITE, ReferralStore
+from schedule import ScheduleStore
 from stats import (
     DailyGrowth,
     PlatformStats,
@@ -190,6 +191,7 @@ _bot: Bot | None = None
 _web_runner: object | None = None
 _admin_webapp_url: str | None = None
 _log_buffer: LogBuffer | None = None
+_schedule: ScheduleStore | None = None
 _announce_state: dict = {
     "running": False,
     "sent": 0,
@@ -8836,6 +8838,7 @@ def web_jobs() -> dict:
         "jobs": web_jobs_data(),
         "uptime_seconds": int(time.time() - _started_at) if _started_at else 0,
         "announce": dict(_announce_state),
+        "schedule": _schedule.get() if _schedule is not None else None,
     }
 
 
@@ -8881,6 +8884,73 @@ async def web_announce(text: str) -> tuple[bool, str]:
     return True, f"Sending to {len(user_ids)} user(s)"
 
 
+async def web_schedule(text: str, due: str) -> tuple[bool, str]:
+    """Keep one broadcast message for the given Myanmar-time moment."""
+    if _schedule is None:
+        return False, "Schedule store is not loaded"
+    message = text.strip()
+    if not message:
+        return False, "Message is empty"
+    try:
+        moment = datetime.fromisoformat(str(due).strip())
+    except ValueError:
+        return False, "Invalid date and time"
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=MYANMAR_TZ)
+    moment = moment.astimezone(MYANMAR_TZ)
+    _schedule.set(message, moment.isoformat(timespec="seconds"))
+    return True, "Scheduled for " + moment.strftime("%Y-%m-%d %H:%M")
+
+
+async def web_cancel_schedule() -> tuple[bool, str]:
+    if _schedule is None:
+        return False, "Schedule store is not loaded"
+    if not _schedule.clear():
+        return False, "No scheduled message"
+    return True, "Scheduled message removed"
+
+
+async def fire_scheduled_broadcast(bot: Bot) -> bool:
+    """Start the scheduled broadcast once its due time has arrived."""
+    if _schedule is None or _bot is None:
+        return False
+    pending = _schedule.get()
+    if not pending or _announce_state.get("running"):
+        return False
+    try:
+        due = datetime.fromisoformat(pending["due"])
+    except ValueError:
+        _schedule.clear()
+        return False
+    if due.tzinfo is None:
+        due = due.replace(tzinfo=MYANMAR_TZ)
+    if due > myanmar_now():
+        return False
+    text = pending["text"]
+    _schedule.clear()
+    if not text.strip():
+        return False
+    ok, message = await web_announce(text)
+    if not ok:
+        log.info("scheduled broadcast not sent: %s", message)
+    return ok
+
+
+SCHEDULE_CHECK_SECONDS = 20
+
+
+async def _schedule_loop(bot: Bot) -> None:
+    """Check every few seconds whether the scheduled broadcast is due."""
+    while True:
+        try:
+            await fire_scheduled_broadcast(bot)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("scheduled broadcast failed")
+        await asyncio.sleep(SCHEDULE_CHECK_SECONDS)
+
+
 async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides, _subs
     global _quota_notices
@@ -8894,6 +8964,7 @@ async def main() -> None:
     global _web_runner
     global _admin_webapp_url
     global _log_buffer
+    global _schedule
     global _started_at
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
@@ -8923,6 +8994,7 @@ async def main() -> None:
     _platform_stats = PlatformStats(state_dir / "platform_stats.json")
     _growth = DailyGrowth(state_dir / "growth.json")
     _report_state = ReportState(state_dir / "report_state.json")
+    _schedule = ScheduleStore(state_dir / "broadcast_schedule.json")
     _owner_id = cfg.owner_id
     _upload_limit = cfg.max_upload_bytes
     _media_download_limit = (
@@ -8972,6 +9044,8 @@ async def main() -> None:
             logs=web_logs,
             jobs=web_jobs,
             announce=web_announce,
+            schedule=web_schedule,
+            cancel_schedule=web_cancel_schedule,
         )
         try:
             _web_runner = await adminweb.start_web(
@@ -9043,6 +9117,9 @@ async def main() -> None:
     report_task = asyncio.create_task(_report_loop(bot))
     _background_tasks.add(report_task)
     report_task.add_done_callback(_background_tasks.discard)
+    schedule_task = asyncio.create_task(_schedule_loop(bot))
+    _background_tasks.add(schedule_task)
+    schedule_task.add_done_callback(_background_tasks.discard)
     await dispatcher.start_polling(
         bot, allowed_updates=["message", "callback_query", "inline_query"]
     )
