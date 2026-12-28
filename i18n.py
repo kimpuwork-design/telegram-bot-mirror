@@ -1260,6 +1260,14 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "… {count} ခု",
         "en": "… {count} more",
     },
+    "batch_skipped": {
+        "my": "ကျော်",
+        "en": "skipped",
+    },
+    "queue_skipped_header": {
+        "my": "⏭ <b>ကျော်သွားတဲ့ လင့် — {count} ခု</b>",
+        "en": "⏭ <b>Skipped links — {count}</b>",
+    },
     "queue_running_header": {
         "my": "▶️ <b>လက်ရှိ ဒေါင်းလုဒ်လုပ်နေတာ — {count} ခု</b>",
         "en": "▶️ <b>Downloading now — {count}</b>",

@@ -12,6 +12,7 @@ import secrets
 import shutil
 import tempfile
 import threading
+import time
 import zipfile
 from pathlib import Path
 from urllib.parse import urlparse
@@ -1105,6 +1106,37 @@ def remember_failed(user_id: int, url: str) -> None:
         items.pop(0)
 
 
+_today_done: dict[int, tuple[str, set[str]]] = {}
+
+
+def today_key() -> str:
+    return time.strftime("%Y-%m-%d")
+
+
+def mark_downloaded_today(user_id: int, url: str) -> None:
+    """Remember a link delivered today so a batch can skip it."""
+    day = today_key()
+    entry = _today_done.get(user_id)
+    if entry is None or entry[0] != day:
+        entry = (day, set())
+        _today_done[user_id] = entry
+    entry[1].add(url)
+    while len(_today_done) > 1000:
+        _today_done.pop(next(iter(_today_done)), None)
+
+
+def downloaded_today(user_id: int, url: str) -> bool:
+    entry = _today_done.get(user_id)
+    return bool(entry and entry[0] == today_key() and url in entry[1])
+
+
+def record_download(user_id: int, url: str, title: str) -> None:
+    """Note a link that finished downloading, for history and today's skips."""
+    mark_downloaded_today(user_id, url)
+    if _notes is not None:
+        _notes.add_history(user_id, url, title)
+
+
 def admin_panel_text(lang: str) -> str:
     assert _stats is not None
     counts = _stats.read()
@@ -1951,8 +1983,7 @@ async def _session_flow(
                     _quota.add(user_id, post.size)
                 if _stats is not None:
                     _stats.add_download()
-                if _notes is not None:
-                    _notes.add_history(user_id, url, post.title)
+                record_download(user_id, url, post.title)
                 total_bytes += post.size
                 sent_files += 1
                 split_parts = max(split_parts, parts)
@@ -2047,8 +2078,7 @@ async def _copy_posts_task(
         schedule_auto_delete(bot, chat_id, copied.message_id, lang)
         if _stats is not None:
             _stats.add_download()
-        if _notes is not None:
-            _notes.add_history(user_id, url, url)
+        record_download(user_id, url, url)
     if sent:
         with contextlib.suppress(TelegramAPIError):
             await bot.edit_message_text(
@@ -2321,8 +2351,7 @@ async def _gallery_flow(
                 with contextlib.suppress(OSError):
                     path.unlink(missing_ok=True)
             if not final_text:
-                if _notes is not None:
-                    _notes.add_history(user_id, url, title)
+                record_download(user_id, url, title)
                 final_text = i18n.t(
                     lang,
                     "gallery_done",
@@ -5159,8 +5188,7 @@ async def _download_flow(
             _quota.add(user_id, size)
         if _stats is not None:
             _stats.add_download()
-        if _notes is not None:
-            _notes.add_history(user_id, url, title)
+        record_download(user_id, url, title)
 
         if compress and info.get("original_size"):
             final_text = i18n.t(
@@ -5313,8 +5341,7 @@ async def _playlist_flow(
                     _quota.add(user_id, size)
                 if _stats is not None:
                     _stats.add_download()
-                if _notes is not None:
-                    _notes.add_history(user_id, url, title)
+                record_download(user_id, url, title)
                 done += 1
             except Stopped:
                 stopped_by_button = True
@@ -5444,8 +5471,16 @@ async def pump_batch_progress(
 
 def batch_text(states: list[dict], progress: Progress, lang: str) -> str:
     total = len(states)
-    done = sum(1 for item in states if item["state"] in ("done", "failed"))
-    marks = {"pending": "•", "running": "⏳", "done": "✅", "failed": "❌"}
+    done = sum(
+        1 for item in states if item["state"] in ("done", "failed", "skipped")
+    )
+    marks = {
+        "pending": "•",
+        "running": "⏳",
+        "done": "✅",
+        "failed": "❌",
+        "skipped": "⏭",
+    }
     lines = [i18n.t(lang, "batch_header", done=done, total=total), ""]
     if total <= BATCH_VISIBLE:
         numbers = list(range(1, total + 1))
@@ -5461,6 +5496,8 @@ def batch_text(states: list[dict], progress: Progress, lang: str) -> str:
     for number in numbers:
         item = states[number - 1]
         line = f"{marks[item['state']]} {number}. {item['title']}"
+        if item["state"] == "skipped":
+            line += " — " + i18n.t(lang, "batch_skipped")
         if item["state"] == "running":
             if progress.queue > 0:
                 detail = i18n.t(lang, "queue_waiting", position=progress.queue)
@@ -5504,6 +5541,7 @@ async def _queue_flow(
     done = 0
     sent: list[str] = []
     failed: list[str] = []
+    skipped: list[str] = []
     total = len(urls)
     stopped_by_quota: str | None = None
     stopped_by_button = False
@@ -5529,6 +5567,11 @@ async def _queue_flow(
             short_url = url if len(url) <= 60 else url[:57] + "…"
             shown_url = html.escape(short_url)
             item_state = states[index - 1]
+            if downloaded_today(user_id, url):
+                item_state["state"] = "skipped"
+                item_state["title"] = shown_url
+                skipped.append(f"{index}. {shown_url}")
+                continue
             item_state["state"] = "running"
             item_state["title"] = shown_url
             reset_progress(
@@ -5558,10 +5601,12 @@ async def _queue_flow(
                     except Exception:
                         log.exception("queue gallery error for %s", url)
                     else:
-                        if _notes is not None:
-                            _notes.add_history(
-                                user_id, url, filename_from_url(url) or url
-                            )
+                        gallery_title = html.escape(
+                            (filename_from_url(url) or url)[:60]
+                        )
+                        record_download(
+                            user_id, url, filename_from_url(url) or url
+                        )
                         done += 1
                         gallery_title = html.escape(
                             (filename_from_url(url) or url)[:60]
@@ -5633,8 +5678,7 @@ async def _queue_flow(
                     _quota.add(user_id, size)
                 if _stats is not None:
                     _stats.add_download()
-                if _notes is not None:
-                    _notes.add_history(user_id, url, info.title)
+                record_download(user_id, url, info.title)
                 done += 1
                 item_state["state"] = "done"
                 sent.append(f"{index}. {short_title}")
@@ -5678,6 +5722,11 @@ async def _queue_flow(
                 lines += ["", i18n.t(lang, "queue_sent_header")] + sent
             if failed:
                 lines += ["", i18n.t(lang, "queue_failed_header")] + failed
+            if skipped:
+                lines += [
+                    "",
+                    i18n.t(lang, "queue_skipped_header", count=len(skipped)),
+                ] + skipped
             if stopped_by_quota:
                 lines += ["", stopped_by_quota]
             final_text = "\n".join(lines)
