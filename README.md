@@ -41,6 +41,8 @@ Reddit, Tumblr, Pixiv, DeviantArt, Flickr, Imgur, SoundCloud စတဲ့ ဆိ
    | `QUOTA_FILE` | `quota.json` (ကန့်သတ်ချက် မှတ်တမ်း ဖိုင်) |
    | `STATE_DIR` | မှတ်တမ်းဖိုင်တွေ သိမ်းမယ့် folder (Docker volume ချိတ်ရင် `/data`) — မထည့်ရင် ကုဒ်ဘေးမှာပဲ |
    | `OWNER_ID` | သင့် Telegram user ID (`/keimah` admin panel ကို ဒီသူပဲ သုံးနိုင်မယ်) |
+   | `ADMIN_PASSWORD` | ရွေးချယ်ခွင့် — Web Admin Panel ရဲ့ password (မထည့်ရင် web panel ပိတ်ထားမယ်) |
+   | `PORT` | `8080` — Web Admin Panel ရဲ့ port (Railway က public domain နဲ့ ချိတ်တဲ့ port) |
 
 5. Deploy ပြီးရင် Railway ရဲ့ **Logs** မှာ `starting as @your_bot` လို့ ပေါ်ရင် အဆင်ပြေပါပြီ။
    Telegram မှာ bot ကို ဖွင့်ပြီး လင့်တစ်ခု ပို့ကြည့်ပါ။
@@ -128,6 +130,22 @@ Telegram ရဲ့ cloud Bot API က upload ကို ၅၀ MB၊ getFile downl
    (ဆိုဒ် ကန့်သတ်ချက် မရှိတော့သလို့ ဖိုင်ကြီးတွေအတွက် ထပ်မြှင့်စရာ မလိုပါ)
 4. Bot ပြန် deploy လုပ်ပါ။ Logs မှာ `starting as @your_bot via http://…` ဆိုတာ မြင်ရင်
    အဆင်ပြေပြီ — ဖိုင် ၂ GB အထိ ဆွဲ/ပို့နိုင်ပြီ။
+
+## Web Admin Panel (browser ကနေ ကြည့်/ပြင်ရန်)
+
+Bot command တွေအပြင် browser ကနေ သုံးနိုင်တဲ့ web panel လည်း ပါတယ်။
+
+1. Service ရဲ့ **Variables** မှာ `ADMIN_PASSWORD` (ဥပမာ ရှည်တဲ့ စကားဝှက်) ထည့်ပါ။
+2. Railway ရဲ့ **Settings → Networking → Generate Domain** မှာ port `8080`
+   (သို့မဟုတ် `PORT` သတ်မှတ်ထားတဲ့ port) ကို ရွေးပြီး domain ဖွင့်ပါ။
+3. ရလာတဲ့ `https://…up.railway.app/` ကို browser နဲ့ ဖွင့်ပါ။ username ဘာမဆို၊
+   password က `ADMIN_PASSWORD` ထည့်ရပါမယ်။
+
+ပါဝင်တာတွေ — စုစုပေါင်း ဒေါင်းလုဒ်/သုံးစွဲသူ/မှတ်ဉာဏ်၊ ၇ ရက်တိုးတက်မှု၊ platform
+အလိုက် စာရင်း၊ ငွေဝင်မှုနဲ့ နောက်ဆုံး ငွေပေးချေမှုများ၊ စောင့်နေတဲ့ ငွေပေးချေမှုကို
+✅ အတည်ပြု / ❌ ပယ်၊ subscriber စာရင်း၊ ပရိုမိုကုဒ် ထည့်/ဖျက်/သုံးမှုစာရင်း၊
+Free/Premium/VIP ဈေးနှုန်း၊ ရက်၊ တစ်လ ကန့်သတ်ချက် ပြင်ခြင်း။ `ADMIN_PASSWORD`
+မထည့်ရင် web panel လုံးဝ ပိတ်ထားပြီး port မဖွင့်ပါဘူး။
 
 ## ကိုယ်ပိုင် Telegram account နဲ့ private / paid ချန်နယ် ဒေါင်းလုဒ်
 

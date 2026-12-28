@@ -44,6 +44,7 @@ from aiogram.types import (
     SwitchInlineQueryChosenChat,
 )
 
+import adminweb
 import config
 import gallery
 import i18n
@@ -168,6 +169,8 @@ _failed_links: dict[int, list[str]] = {}
 _stats: StatsStore | None = None
 _platform_stats: PlatformStats | None = None
 _growth: DailyGrowth | None = None
+_bot: Bot | None = None
+_web_runner: object | None = None
 _owner_id: int | None = None
 _upload_limit = 49 * 1024 * 1024
 _media_download_limit = CLOUD_MEDIA_DOWNLOAD_LIMIT
@@ -1882,20 +1885,17 @@ async def on_premium_pay(callback: CallbackQuery) -> None:
     await callback.message.answer(instructions, reply_markup=None)
 
 
-@router.callback_query(F.data.startswith("pa:"))
-async def on_premium_decide(callback: CallbackQuery, bot: Bot) -> None:
-    assert callback.data is not None and callback.message is not None
-    lang = user_lang(callback.from_user.id)
-    if _owner_id is None or callback.from_user.id != _owner_id:
-        await callback.answer(i18n.t(lang, "admin_denied"), show_alert=True)
-        return
-    parts = callback.data.split(":")
-    action = parts[1] if len(parts) == 3 else ""
-    token = parts[2] if len(parts) == 3 else ""
+async def apply_payment_decision(
+    bot: Bot, token: str, action: str
+) -> tuple[str, str]:
+    """Approve or reject one pending payment request.
+
+    Returns ("ok", until), ("no", "") or ("expired", ""). The buyer is told the
+    result and an approved payment goes into the log and the day's totals.
+    """
     request = _premium_requests.get(token)
     if request is None or action not in ("ok", "no") or _subs is None:
-        await callback.answer(i18n.t(lang, "premium_expired"), show_alert=True)
-        return
+        return "expired", ""
     _premium_requests.pop(token, None)
     plan = PLANS[request["plan"]]
     if action == "ok":
@@ -1939,15 +1939,34 @@ async def on_premium_decide(callback: CallbackQuery, bot: Bot) -> None:
                     until=until[:10],
                 ),
             )
+        return "ok", until
+    with contextlib.suppress(TelegramAPIError):
+        await bot.send_message(
+            int(request["user_id"]), i18n.t(request["lang"], "premium_rejected")
+        )
+    return "no", ""
+
+
+@router.callback_query(F.data.startswith("pa:"))
+async def on_premium_decide(callback: CallbackQuery, bot: Bot) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    if _owner_id is None or callback.from_user.id != _owner_id:
+        await callback.answer(i18n.t(lang, "admin_denied"), show_alert=True)
+        return
+    parts = callback.data.split(":")
+    action = parts[1] if len(parts) == 3 else ""
+    token = parts[2] if len(parts) == 3 else ""
+    kind, until = await apply_payment_decision(bot, token, action)
+    if kind == "expired":
+        await callback.answer(i18n.t(lang, "premium_expired"), show_alert=True)
+        return
+    if kind == "ok":
         await callback.answer(i18n.t(lang, "premium_approved_note", until=until[:10]))
         await mark_premium_request(
             callback.message, i18n.t(lang, "premium_approved_note", until=until[:10])
         )
         return
-    with contextlib.suppress(TelegramAPIError):
-        await bot.send_message(
-            int(request["user_id"]), i18n.t(request["lang"], "premium_rejected")
-        )
     await callback.answer(i18n.t(lang, "premium_rejected_note"))
     await mark_premium_request(callback.message, i18n.t(lang, "premium_rejected_note"))
 
@@ -8074,6 +8093,144 @@ def bot_commands(lang: str) -> list[BotCommand]:
     ]
 
 
+def web_admin_state() -> dict:
+    """Everything the web admin panel shows, as plain JSON data."""
+    stats_data = _stats.read() if _stats is not None else None
+    memory = memory_free()
+    growth = _growth.recent(7) if _growth is not None else []
+    platforms = []
+    if _platform_stats is not None:
+        platforms = [
+            {"key": key, "name": PLATFORMS.get(key, key), "count": count}
+            for key, count in _platform_stats.items()
+        ]
+    pending = []
+    for token, request in list(_premium_requests.items()):
+        plan = PLANS.get(str(request.get("plan", "")))
+        method_key = str(request.get("method", ""))
+        method = PAYMENT_METHODS.get(method_key)
+        try:
+            percent = int(request.get("percent", 0) or 0)
+        except (TypeError, ValueError):
+            percent = 0
+        pending.append(
+            {
+                "token": token,
+                "user_id": request.get("user_id"),
+                "plan": plan.name if plan is not None else str(request.get("plan", "")),
+                "days": plan.days if plan is not None else 0,
+                "method": method["label"] if method is not None else method_key,
+                "promo": str(request.get("promo", "")),
+                "percent": percent,
+                "price": (
+                    premium_price(plan, method_key, percent or None)
+                    if plan is not None
+                    else ""
+                ),
+            }
+        )
+    subs = []
+    if _subs is not None:
+        for user_id, plan, until in _subs.active_list():
+            subs.append(
+                {
+                    "user_id": user_id,
+                    "plan": plan.key,
+                    "plan_name": plan.name,
+                    "until": until,
+                }
+            )
+    promos = []
+    if _promos is not None:
+        promos = [
+            {"code": code, "percent": percent} for code, percent in _promos.items()
+        ]
+    return {
+        "stats": (
+            {
+                "downloads": stats_data.downloads,
+                "users": stats_data.users,
+                "failed_links": stats_data.failed_links,
+            }
+            if stats_data is not None
+            else {"downloads": 0, "users": 0, "failed_links": 0}
+        ),
+        "memory": list(memory) if memory is not None else None,
+        "growth": growth,
+        "platforms": platforms,
+        "payments": {
+            "summary": _payments.summary() if _payments is not None else None,
+            "recent": _payments.recent(100) if _payments is not None else [],
+            "pending": pending,
+        },
+        "subs": subs,
+        "promos": promos,
+        "promo_usage": _payments.promo_stats() if _payments is not None else [],
+        "plans": [
+            {
+                "key": plan.key,
+                "name": plan.name,
+                "days": plan.days,
+                "month_limit": plan.month_limit,
+                "price_ks": plan.price_ks,
+                "price_usdt": plan.price_usdt,
+            }
+            for plan in PLANS.values()
+        ],
+        "free_limit": (
+            _premium_settings.free_limit if _premium_settings is not None else None
+        ),
+    }
+
+
+async def web_set_plan(key: str, changes: dict) -> tuple[bool, str]:
+    if _premium_settings is None:
+        return False, "Premium settings are not loaded"
+    if key not in PLANS:
+        return False, "Unknown plan"
+    plan = _premium_settings.set_plan(key, **changes)
+    if plan is None:
+        return False, "Invalid value"
+    return True, f"{plan.name} saved"
+
+
+async def web_set_free_limit(limit: int) -> tuple[bool, str]:
+    if _premium_settings is None:
+        return False, "Premium settings are not loaded"
+    if limit < 0:
+        return False, "Limit must be 0 or more"
+    _premium_settings.set_free_limit(limit)
+    return True, "Free limit saved"
+
+
+async def web_promo_add(code: str, percent: int) -> tuple[bool, str]:
+    if _promos is None:
+        return False, "Promo codes are not loaded"
+    saved = _promos.set(code, percent)
+    if saved is None:
+        return False, "Code or percent is invalid"
+    return True, f"Promo code {saved} saved"
+
+
+async def web_promo_del(code: str) -> tuple[bool, str]:
+    if _promos is None:
+        return False, "Promo codes are not loaded"
+    if not _promos.remove(code):
+        return False, "Promo code not found"
+    return True, "Promo code removed"
+
+
+async def web_decide_payment(token: str, action: str) -> tuple[bool, str]:
+    if _bot is None:
+        return False, "Bot is not ready"
+    kind, until = await apply_payment_decision(_bot, token, action)
+    if kind == "expired":
+        return False, "Request is no longer pending"
+    if kind == "ok":
+        return True, f"Approved until {until[:10]}"
+    return True, "Rejected"
+
+
 async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides, _subs
     global _quota_notices
@@ -8081,6 +8238,8 @@ async def main() -> None:
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
     global _platform_stats
     global _growth
+    global _bot
+    global _web_runner
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
 
     cfg = config.load()
@@ -8133,6 +8292,24 @@ async def main() -> None:
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
     _notes.set_bot(bot)
+    _bot = bot
+    if cfg.admin_password:
+        provider = adminweb.AdminProvider(
+            state=web_admin_state,
+            set_plan=web_set_plan,
+            set_free_limit=web_set_free_limit,
+            promo_add=web_promo_add,
+            promo_del=web_promo_del,
+            decide_payment=web_decide_payment,
+        )
+        try:
+            _web_runner = await adminweb.start_web(
+                provider, cfg.admin_password, cfg.web_port
+            )
+        except OSError:
+            log.exception("admin panel could not start on port %d", cfg.web_port)
+    else:
+        log.info("admin panel is off: set ADMIN_PASSWORD to turn it on")
     notes_middleware = NotesMiddleware()
     router.message.outer_middleware(notes_middleware)
     router.callback_query.outer_middleware(notes_middleware)

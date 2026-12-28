@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KLS Admin</title>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --card: #ffffff;
+    --text: #16181d;
+    --muted: #6b7280;
+    --line: #e5e7eb;
+    --accent: #2563eb;
+    --ok: #15803d;
+    --danger: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1218;
+      --card: #171c25;
+      --text: #e8ecf2;
+      --muted: #9aa4b2;
+      --line: #252c39;
+      --accent: #60a5fa;
+      --ok: #4ade80;
+      --danger: #f87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Padauk", "Myanmar Text",
+      "Noto Sans Myanmar", "Segoe UI", Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  header {
+    position: sticky; top: 0; z-index: 5;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 12px 14px;
+    background: var(--card); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0; font-size: 17px; }
+  nav {
+    display: flex; gap: 6px; overflow-x: auto; padding: 10px 12px;
+    background: var(--card); border-bottom: 1px solid var(--line);
+  }
+  nav button {
+    flex: 0 0 auto; padding: 7px 12px; border-radius: 999px;
+    border: 1px solid var(--line); background: transparent; color: var(--text);
+    font: inherit; cursor: pointer;
+  }
+  nav button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  main { padding: 12px; max-width: 900px; margin: 0 auto; }
+  section { display: none; }
+  section.active { display: block; }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; padding: 12px; margin-bottom: 12px;
+  }
+  .card h2 { margin: 0 0 8px; font-size: 15px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+  .stat b { display: block; font-size: 20px; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input[type=text], input[type=number], input[type=password] {
+    width: 100%; min-width: 0; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text);
+    font: inherit;
+  }
+  .field { flex: 1 1 120px; min-width: 110px; }
+  .field label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+  button.btn {
+    padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--text); font: inherit; cursor: pointer;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+  button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .muted { color: var(--muted); }
+  .bar { letter-spacing: 1px; }
+  #toast {
+    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    background: #111827; color: #fff; padding: 9px 14px; border-radius: 10px;
+    font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none;
+    max-width: 90vw; z-index: 20;
+  }
+  #toast.show { opacity: .95; }
+</style>
+</head>
+<body>
+<header>
+  <h1>KLS Admin</h1>
+  <button class="btn" id="refresh">↻ Refresh</button>
+</header>
+<nav id="tabs">
+  <button data-tab="overview" class="active">အနှစ်ချုပ်</button>
+  <button data-tab="growth">တိုးတက်မှု</button>
+  <button data-tab="payments">ငွေပေးချေမှု</button>
+  <button data-tab="subs">Subscriber</button>
+  <button data-tab="promos">ပရိုမိုကုဒ်</button>
+  <button data-tab="settings">ဆက်တင်</button>
+</nav>
+<main>
+  <section id="overview" class="active"></section>
+  <section id="growth"></section>
+  <section id="payments"></section>
+  <section id="subs"></section>
+  <section id="promos"></section>
+  <section id="settings"></section>
+</main>
+<div id="toast"></div>
+<script>
+const app = { data: null };
+
+function esc(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function toast(text) {
+  const el = document.getElementById("toast");
+  el.textContent = text;
+  el.classList.add("show");
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.remove("show"), 2500);
+}
+
+async function post(path, body) {
+  try {
+    const res = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    toast(data.message || (data.ok ? "saved" : "failed"));
+    if (data.ok) load();
+  } catch (err) {
+    toast("Network error");
+  }
+}
+
+function money(ks, usdt) {
+  const parts = [];
+  if (ks) parts.push(Number(ks).toLocaleString() + " Ks");
+  if (usdt) parts.push(Number(usdt) + " USDT");
+  return parts.length ? parts.join(" + ") : "0 Ks";
+}
+
+function fmtTime(text) {
+  return String(text || "").replace("T", " ").slice(0, 16);
+}
+
+function renderOverview(d) {
+  const s = d.stats || { downloads: 0, users: 0, failed_links: 0 };
+  const mem = d.memory
+    ? Math.round(d.memory[0]) + " / " + Math.round(d.memory[1]) + " MB"
+    : "-";
+  const sum = (d.payments && d.payments.summary) || null;
+  const month = sum ? money(sum.month.Ks, sum.month.USDT) : "-";
+  const active = (d.subs || []).length;
+  const platforms = d.platforms || [];
+  let html = '<div class="grid">' +
+    '<div class="stat"><b>' + esc(s.downloads) + '</b><span>စုစုပေါင်း ဒေါင်းလုဒ်</span></div>' +
+    '<div class="stat"><b>' + esc(s.users) + '</b><span>သုံးစွဲသူ စုစုပေါင်း</span></div>' +
+    '<div class="stat"><b>' + esc(s.failed_links) + '</b><span>မအောင်မြင်တဲ့ လင့်</span></div>' +
+    '<div class="stat"><b>' + esc(active) + '</b><span>လက်ရှိ Subscriber</span></div>' +
+    '<div class="stat"><b>' + esc(month) + '</b><span>ဒီလ ငွေဝင်မှု</span></div>' +
+    '<div class="stat"><b>' + esc(mem) + '</b><span>Server မှတ်ဉာဏ်</span></div>' +
+    '</div>';
+  html += '<div class="card"><h2>Platform အလိုက် ဒေါင်းလုဒ်</h2>';
+  if (!platforms.length) {
+    html += '<p class="muted">ဒေါင်းလုဒ် မှတ်တမ်း မရှိသေးပါ။</p>';
+  } else {
+    html += '<table><tr><th>Platform</th><th>အရေအတွက်</th></tr>';
+    for (const row of platforms) {
+      html += '<tr><td>' + esc(row.name) + '</td><td>' + esc(row.count) + '</td></tr>';
+    }
+    html += '</table>';
+  }
+  html += '</div>';
+  document.getElementById("overview").innerHTML = html;
+}
+
+function renderGrowth(d) {
+  const rows = d.growth || [];
+  const bars = "▁▂▃▄▅▆▇";
+  const peak = Math.max(0, ...rows.map(r => r.downloads));
+  const total = rows.reduce((acc, r) => acc + r.downloads, 0);
+  const totalUsers = rows.reduce((acc, r) => acc + r.users, 0);
+  const totalKs = rows.reduce((acc, r) => acc + r.Ks, 0);
+  const totalUsdt = rows.reduce((acc, r) => acc + r.USDT, 0);
+  const best = peak ? rows.find(r => r.downloads === peak).date : "-";
+  let html = '<div class="card"><h2>နောက်ဆုံး ၇ ရက်</h2>' +
+    '<p>ဒေါင်းလုဒ် ' + esc(total) + ' ခု · သုံးစွဲသူအသစ် ' + esc(totalUsers) +
+    ' ယောက် · ငွေဝင်မှု ' + esc(money(totalKs, totalUsdt)) + '</p>' +
+    '<p class="muted">အကောင်းဆုံးနေ့ — ' + esc(best) + ' (' + esc(peak) + ' ခု)</p>' +
+    '<table><tr><th>ရက်နေ့</th><th>ဒေါင်းလုဒ်</th><th>အသစ်</th><th>ငွေ</th></tr>';
+  for (const r of rows) {
+    const idx = peak ? Math.round(r.downloads / peak * (bars.length - 1)) : 0;
+    html += '<tr><td>' + esc(r.date.slice(5)) + '</td><td><span class="bar">' +
+      bars[idx] + '</span> ' + esc(r.downloads) + '</td><td>' +
+      esc(r.users) + '</td><td>' + esc(money(r.Ks, r.USDT)) + '</td></tr>';
+  }
+  html += '</table></div>';
+  document.getElementById("growth").innerHTML = html;
+}
+
+function renderPayments(d) {
+  const pay = d.payments || { summary: null, recent: [], pending: [] };
+  const sum = pay.summary;
+  let html = "";
+  if (sum) {
+    html += '<div class="grid">' +
+      '<div class="stat"><b>' + esc(sum.total.count) + '</b><span>စုစုပေါင်း ငွေပေးချေမှု</span></div>' +
+      '<div class="stat"><b>' + esc(money(sum.total.Ks, sum.total.USDT)) + '</b><span>စုစုပေါင်း ဝင်ငွေ</span></div>' +
+      '<div class="stat"><b>' + esc(money(sum.today.Ks, sum.today.USDT)) + '</b><span>ဒီနေ့</span></div>' +
+      '<div class="stat"><b>' + esc(money(sum.month.Ks, sum.month.USDT)) + '</b><span>ဒီလ</span></div>' +
+      '</div>';
+  }
+  html += '<div class="card"><h2>စောင့်နေတဲ့ ငွေပေးချေမှု</h2>';
+  if (!pay.pending.length) {
+    html += '<p class="muted">စောင့်နေတာ မရှိပါ။</p>';
+  } else {
+    for (const p of pay.pending) {
+      html += '<div class="card" style="margin:8px 0">' +
+        '<div><b>' + esc(p.plan) + '</b> · ' + esc(p.price) + ' · ' + esc(p.method) +
+        '</div><div class="muted">user ' + esc(p.user_id) +
+        (p.promo ? ' · promo ' + esc(p.promo) + ' ' + esc(p.percent) + '%' : '') + '</div>' +
+        '<div class="row" style="margin-top:8px">' +
+        '<button class="btn ok" data-decide="' + esc(p.token) + '" data-action="ok">✅ အတည်ပြု</button>' +
+        '<button class="btn danger" data-decide="' + esc(p.token) + '" data-action="no">❌ ပယ်</button>' +
+        '</div></div>';
+    }
+  }
+  html += '</div>';
+  html += '<div class="card"><h2>နောက်ဆုံး ငွေပေးချေမှုများ</h2>';
+  if (!pay.recent.length) {
+    html += '<p class="muted">မှတ်တမ်း မရှိသေးပါ။</p>';
+  } else {
+    html += '<table><tr><th>အချိန်</th><th>User</th><th>အစီအစဉ်</th><th>ငွေ</th></tr>';
+    for (const r of pay.recent) {
+      html += '<tr><td>' + esc(fmtTime(r.at)) + '</td><td>' + esc(r.user_id) +
+        '</td><td>' + esc(r.plan) + ' · ' + esc(r.method) +
+        (r.promo ? ' · ' + esc(r.promo) : '') + '</td><td>' +
+        esc(r.amount + " " + r.currency) + '</td></tr>';
+    }
+    html += '</table>';
+  }
+  html += '</div>';
+  document.getElementById("payments").innerHTML = html;
+  document.querySelectorAll("[data-decide]").forEach(btn => {
+    btn.onclick = () => post("api/payments/decide", {
+      token: btn.dataset.decide, action: btn.dataset.action,
+    });
+  });
+}
+
+function renderSubs(d) {
+  const rows = d.subs || [];
+  let html = '<div class="card"><h2>လက်ရှိ Subscriber (' + rows.length + ')</h2>';
+  if (!rows.length) {
+    html += '<p class="muted">မရှိသေးပါ။</p>';
+  } else {
+    html += '<table><tr><th>User ID</th><th>အစီအစဉ်</th><th>ကုန်မည့်ရက်</th></tr>';
+    for (const r of rows) {
+      html += '<tr><td>' + esc(r.user_id) + '</td><td>' + esc(r.plan_name) +
+        '</td><td>' + esc(fmtTime(r.until)) + '</td></tr>';
+    }
+    html += '</table>';
+  }
+  html += '</div>';
+  document.getElementById("subs").innerHTML = html;
+}
+
+function renderPromos(d) {
+  const codes = d.promos || [];
+  const usage = d.promo_usage || [];
+  let html = '<div class="card"><h2>ပရိုမိုကုဒ် အသစ်</h2><div class="row">' +
+    '<div class="field"><label>ကုဒ်</label><input id="promo-code" type="text" placeholder="SAVE10"></div>' +
+    '<div class="field"><label>လျှော့ %</label><input id="promo-percent" type="number" min="1" max="99" value="10"></div>' +
+    '<button class="btn primary" id="promo-add">ထည့်</button></div></div>';
+  html += '<div class="card"><h2>ကုဒ်များ (' + codes.length + ')</h2>';
+  if (!codes.length) {
+    html += '<p class="muted">မရှိသေးပါ။</p>';
+  } else {
+    html += '<table><tr><th>ကုဒ်</th><th>%</th><th></th></tr>';
+    for (const c of codes) {
+      html += '<tr><td>' + esc(c.code) + '</td><td>' + esc(c.percent) +
+        '</td><td><button class="btn danger" data-del="' + esc(c.code) + '">ဖျက်</button></td></tr>';
+    }
+    html += '</table>';
+  }
+  html += '</div>';
+  html += '<div class="card"><h2>အသုံးပြုမှု</h2>';
+  if (!usage.length) {
+    html += '<p class="muted">မသုံးရသေးပါ။</p>';
+  } else {
+    html += '<table><tr><th>ကုဒ်</th><th>အသုံးပြု</th><th>လျှော့ပေးထား</th></tr>';
+    for (const u of usage) {
+      html += '<tr><td>' + esc(u.code) + '</td><td>' + esc(u.count) +
+        '</td><td>' + esc(money(u.Ks, u.USDT)) + '</td></tr>';
+    }
+    html += '</table>';
+  }
+  html += '</div>';
+  document.getElementById("promos").innerHTML = html;
+  const addBtn = document.getElementById("promo-add");
+  if (addBtn) {
+    addBtn.onclick = () => post("api/promos/add", {
+      code: document.getElementById("promo-code").value,
+      percent: document.getElementById("promo-percent").value,
+    });
+  }
+  document.querySelectorAll("[data-del]").forEach(btn => {
+    btn.onclick = () => post("api/promos/del", { code: btn.dataset.del });
+  });
+}
+
+function renderSettings(d) {
+  const plans = d.plans || [];
+  let html = '<div class="card"><h2>Free plan</h2><div class="row">' +
+    '<div class="field"><label>တစ်လ ဒေါင်းလုဒ် အရေအတွက် (0 = ကန့်သတ်မချက်)</label>' +
+    '<input id="free-limit" type="number" min="0" value="' +
+    esc(d.free_limit == null ? 0 : d.free_limit) + '"></div>' +
+    '<button class="btn primary" id="free-save">သိမ်း</button></div></div>';
+  for (const p of plans) {
+    html += '<div class="card"><h2>' + esc(p.name) + '</h2><div class="row">' +
+      '<div class="field"><label>ဈေးနှုန်း (Ks)</label><input data-plan="' + esc(p.key) +
+      '" data-field="price_ks" type="number" min="1" value="' + esc(p.price_ks) + '"></div>' +
+      '<div class="field"><label>ဈေးနှုန်း (USDT)</label><input data-plan="' + esc(p.key) +
+      '" data-field="price_usdt" type="text" value="' + esc(p.price_usdt) + '"></div>' +
+      '<div class="field"><label>ရက်</label><input data-plan="' + esc(p.key) +
+      '" data-field="days" type="number" min="1" value="' + esc(p.days) + '"></div>' +
+      '<div class="field"><label>တစ်လ ဒေါင်းလုဒ် (0 = ကန့်သတ်မချက်)</label><input data-plan="' +
+      esc(p.key) + '" data-field="month_limit" type="number" min="0" value="' +
+      esc(p.month_limit == null ? 0 : p.month_limit) + '"></div>' +
+      '<button class="btn primary" data-save-plan="' + esc(p.key) + '">သိမ်း</button></div></div>';
+  }
+  document.getElementById("settings").innerHTML = html;
+  const freeBtn = document.getElementById("free-save");
+  if (freeBtn) {
+    freeBtn.onclick = () => post("api/free", {
+      limit: document.getElementById("free-limit").value,
+    });
+  }
+  document.querySelectorAll("[data-save-plan]").forEach(btn => {
+    btn.onclick = () => {
+      const key = btn.dataset.savePlan;
+      const body = { key };
+      document.querySelectorAll('[data-plan="' + key + '"]').forEach(inp => {
+        body[inp.dataset.field] = inp.value;
+      });
+      post("api/plan", body);
+    };
+  });
+}
+
+function render() {
+  const d = app.data;
+  if (!d) return;
+  renderOverview(d);
+  renderGrowth(d);
+  renderPayments(d);
+  renderSubs(d);
+  renderPromos(d);
+  renderSettings(d);
+}
+
+async function load() {
+  try {
+    const res = await fetch("api/state", { cache: "no-store" });
+    const json = await res.json();
+    app.data = json.data;
+    render();
+  } catch (err) {
+    toast("ချိတ်ဆက်မှု မအောင်မြင်ပါ");
+  }
+}
+
+document.getElementById("tabs").addEventListener("click", ev => {
+  const btn = ev.target.closest("button[data-tab]");
+  if (!btn) return;
+  document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  document.querySelectorAll("main section").forEach(s => s.classList.remove("active"));
+  document.getElementById(btn.dataset.tab).classList.add("active");
+});
+
+document.getElementById("refresh").onclick = load;
+load();
+</script>
+</body>
+</html>

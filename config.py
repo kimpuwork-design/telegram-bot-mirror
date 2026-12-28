@@ -23,6 +23,8 @@ class Config:
     owner_id: int | None
     tg_api_id: int | None
     tg_api_hash: str | None
+    admin_password: str | None
+    web_port: int
 
 
 def _int_env(name: str, default: int) -> int:
@@ -90,6 +92,11 @@ def load() -> Config:
     if tg_api_id is None:
         tg_api_hash = None
 
+    admin_password = os.getenv("ADMIN_PASSWORD", "").strip() or None
+    web_port = _int_env("PORT", 8080)
+    if not 1 <= web_port <= 65535:
+        raise ConfigError("PORT must be between 1 and 65535")
+
     return Config(
         bot_token=token,
         api_base_url=api_base_url,
@@ -102,4 +109,6 @@ def load() -> Config:
         owner_id=owner_id,
         tg_api_id=tg_api_id,
         tg_api_hash=tg_api_hash,
+        admin_password=admin_password,
+        web_port=web_port,
     )
