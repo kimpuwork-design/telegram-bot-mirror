@@ -1565,7 +1565,10 @@ class Downloader:
                     response.headers.get("content-disposition"),
                     response.headers.get("content-type"),
                 )
-                declared = int(response.headers.get("content-length") or 0)
+                try:
+                    declared = int(response.headers.get("content-length") or 0)
+                except ValueError:
+                    declared = 0
                 if declared > limit:
                     raise TooLarge(declared, limit, direct=True)
                 progress.total = declared or None

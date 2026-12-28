@@ -92,8 +92,8 @@ from downloader import (
     AUDIO_EXT,
     FOLLOW_ENTRIES,
     PLAYLIST_PREVIEW,
-    SEARCH_RESULTS,
     SUBTITLE_LANGS,
+    USER_AGENT,
     Downloader,
     MediaInfo,
     PlaylistEntry,
@@ -7460,7 +7460,7 @@ async def _split_direct_flow(
         async with httpx.AsyncClient(
             follow_redirects=True,
             timeout=timeout,
-            headers={"User-Agent": downloader.USER_AGENT},
+            headers={"User-Agent": USER_AGENT},
         ) as client:
             async with client.stream("GET", url) as response:
                 response.raise_for_status()
@@ -9602,6 +9602,11 @@ async def main() -> None:
     state_dir = Path(cfg.state_dir)
     with contextlib.suppress(OSError):
         state_dir.mkdir(parents=True, exist_ok=True)
+    if not state_dir.is_mount():
+        log.warning(
+            "state dir %s is not on a mounted volume; saved data will reset on redeploy",
+            state_dir,
+        )
     _slots = DownloadSlots(cfg.max_concurrent)
     _downloader = Downloader(cfg)
     _quota = MonthlyQuota(Path(cfg.quota_file), cfg.daily_max_downloads)

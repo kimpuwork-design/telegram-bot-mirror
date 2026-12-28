@@ -151,6 +151,8 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
                 status=302,
                 headers={
                     "Location": "/",
+                    "Referrer-Policy": "no-referrer",
+                    "X-Content-Type-Options": "nosniff",
                     "Set-Cookie": (
                         f"{COOKIE_NAME}={login_token(password)}; Path=/; "
                         f"Max-Age={COOKIE_MAX_AGE}; HttpOnly; Secure; SameSite=Lax"
@@ -161,7 +163,14 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
             html = PAGE_PATH.read_text(encoding="utf-8")
         except OSError:
             return web.Response(status=500, text="admin.html is missing")
-        return web.Response(text=html, content_type="text/html")
+        return web.Response(
+            text=html,
+            content_type="text/html",
+            headers={
+                "Referrer-Policy": "no-referrer",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     async def state(request: web.Request) -> web.StreamResponse:
         return web.json_response({"ok": True, "data": provider.state()})

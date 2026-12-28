@@ -68,8 +68,13 @@ def load() -> Config:
         raise ConfigError("DAILY_MAX_DOWNLOADS must be at least 1")
     # Where the small state files (quota, stats, bans, sessions, cookies) live.
     # A container sets STATE_DIR=/data with a volume mounted there so a restart
-    # keeps them; the default keeps them beside the code as before.
-    state_dir = os.getenv("STATE_DIR", "").strip() or "."
+    # keeps them; an existing /data directory is preferred over the code folder.
+    state_dir = os.getenv("STATE_DIR", "").strip()
+    if not state_dir:
+        if os.path.isdir("/data") and os.access("/data", os.W_OK):
+            state_dir = "/data"
+        else:
+            state_dir = "."
     quota_file = (
         os.getenv("QUOTA_FILE", "").strip() or os.path.join(state_dir, "quota.json")
     )

@@ -350,7 +350,14 @@ function money(ks, usdt) {
 }
 
 function fmtTime(text) {
-  return String(text || "").replace("T", " ").slice(0, 16);
+  const raw = String(text || "");
+  if (!raw) return "";
+  const d = new Date(raw);
+  if (isNaN(d.getTime())) return raw.replace("T", " ").slice(0, 16);
+  const mm = new Date(d.getTime() + 6.5 * 3600 * 1000);
+  const pad = n => String(n).padStart(2, "0");
+  return mm.getUTCFullYear() + "-" + pad(mm.getUTCMonth() + 1) + "-" +
+    pad(mm.getUTCDate()) + " " + pad(mm.getUTCHours()) + ":" + pad(mm.getUTCMinutes());
 }
 
 function uptime(sec) {
@@ -602,7 +609,7 @@ function renderPayments(d) {
   }
   html += '</div>';
 
-  if (sum) {
+  if (sum && ((sum.by_plan || []).length || (sum.by_method || []).length)) {
     html += '<div class="card"><h2>အစီအစဉ် / နည်းလမ်းအလိုက်</h2>';
     for (const row of (sum.by_plan || [])) {
       html += '<div class="bar-row"><span>' + esc(row.name) + '</span><span class="muted">' +
