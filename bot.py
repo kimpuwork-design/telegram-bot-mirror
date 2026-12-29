@@ -7431,6 +7431,14 @@ async def on_playlist(callback: CallbackQuery, bot: Bot) -> None:
         if not selected_items:
             await callback.answer(i18n.t(lang, "nothing_selected"), show_alert=True)
             return
+        blocked = urls_blocked_message(
+            callback.from_user.id, lang, [url for _, url in selected_items]
+        )
+        if blocked:
+            await callback.answer()
+            with contextlib.suppress(TelegramAPIError):
+                await status.edit_text(blocked, reply_markup=None)
+            return
         blocked = quota_exhausted(callback.from_user.id, lang)
         if blocked:
             await callback.answer()
@@ -7513,6 +7521,12 @@ async def on_playlist(callback: CallbackQuery, bot: Bot) -> None:
             await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
             return
         title, url = items[index]
+        blocked = url_blocked_message(callback.from_user.id, lang, url)
+        if blocked:
+            await callback.answer()
+            with contextlib.suppress(TelegramAPIError):
+                await status.edit_text(blocked, reply_markup=None)
+            return
         await callback.answer(i18n.t(lang, "started"))
         with contextlib.suppress(TelegramAPIError):
             await status.edit_text(progress_text(Progress(), lang), reply_markup=None)
@@ -7554,6 +7568,14 @@ async def on_playlist(callback: CallbackQuery, bot: Bot) -> None:
             except ValueError:
                 page = 0
         page_items = playlist_page(items, page) or list(items)
+        blocked = urls_blocked_message(
+            callback.from_user.id, lang, [url for _, url in page_items]
+        )
+        if blocked:
+            await callback.answer()
+            with contextlib.suppress(TelegramAPIError):
+                await status.edit_text(blocked, reply_markup=None)
+            return
         await callback.answer(i18n.t(lang, "started"))
         with contextlib.suppress(TelegramAPIError):
             await status.edit_text(
@@ -7608,6 +7630,14 @@ async def on_playlist_selected_mp3(callback: CallbackQuery, bot: Bot) -> None:
         return
 
     status = callback.message
+    blocked = urls_blocked_message(
+        callback.from_user.id, lang, [url for _, url in selected_items]
+    )
+    if blocked:
+        await callback.answer()
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(blocked, reply_markup=None)
+        return
     blocked = quota_exhausted(callback.from_user.id, lang)
     if blocked:
         await callback.answer()
@@ -7669,6 +7699,14 @@ async def on_playlist_mp3(callback: CallbackQuery, bot: Bot) -> None:
     page_items = playlist_page(items, page) or list(items)
 
     status = callback.message
+    blocked = urls_blocked_message(
+        callback.from_user.id, lang, [url for _, url in page_items]
+    )
+    if blocked:
+        await callback.answer()
+        with contextlib.suppress(TelegramAPIError):
+            await status.edit_text(blocked, reply_markup=None)
+        return
     blocked = quota_exhausted(callback.from_user.id, lang)
     if blocked:
         await callback.answer()
