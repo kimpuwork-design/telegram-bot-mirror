@@ -2861,33 +2861,45 @@ async def show_queue(message: Message, lang: str, user_id: int) -> None:
         return
     lines = [i18n.t(lang, "queue_title")]
     rows: list[list[InlineKeyboardButton]] = []
+    used = len(lines[0])
     if running:
-        lines += ["", i18n.t(lang, "queue_running_header", count=len(running))]
+        header = i18n.t(lang, "queue_running_header", count=len(running))
+        lines += ["", header]
+        used += len(header) + 1
         for entry in running:
             name = queue_item_title(entry.progress, entry.title)
             shown = name
             if is_owner:
                 shown += i18n.t(lang, "queue_owner", user_id=entry.owner)
-            lines.append(
-                i18n.t(
-                    lang,
-                    "queue_running_line",
-                    title=shown,
-                    detail=queue_detail(entry.progress, lang),
-                )
+            line = i18n.t(
+                lang,
+                "queue_running_line",
+                title=shown,
+                detail=queue_detail(entry.progress, lang),
             )
+            if used + len(line) + 1 > 3500:
+                break
+            lines.append(line)
             rows.append([queue_stop_button(entry, lang)])
+            used += len(line) + 1
     if waiting:
-        lines += ["", i18n.t(lang, "queue_waiting_header", count=len(waiting))]
-        for position, entry in enumerate(waiting, 1):
-            name = queue_item_title(entry.progress, entry.title)
-            shown = name
-            if is_owner:
-                shown += i18n.t(lang, "queue_owner", user_id=entry.owner)
-            lines.append(
-                i18n.t(lang, "queue_waiting_line", position=position, title=shown)
-            )
-            rows.append([queue_stop_button(entry, lang)])
+        header = i18n.t(lang, "queue_waiting_header", count=len(waiting))
+        if used + len(header) + 1 <= 3500:
+            lines += ["", header]
+            used += len(header) + 1
+            for position, entry in enumerate(waiting, 1):
+                name = queue_item_title(entry.progress, entry.title)
+                shown = name
+                if is_owner:
+                    shown += i18n.t(lang, "queue_owner", user_id=entry.owner)
+                line = i18n.t(
+                    lang, "queue_waiting_line", position=position, title=shown
+                )
+                if used + len(line) + 1 > 3500:
+                    break
+                lines.append(line)
+                rows.append([queue_stop_button(entry, lang)])
+                used += len(line) + 1
     await message.reply(
         "\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
     )
