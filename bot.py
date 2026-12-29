@@ -207,7 +207,6 @@ _promo_codes: dict[int, str] = {}
 _premium_pending: dict[int, dict[str, str]] = {}
 _premium_requests: dict[str, dict] = {}
 _payment_slips: dict[str, str] = {}
-_fav_tokens: dict[str, tuple[str, str]] = {}
 _failed_links: dict[int, list[str]] = {}
 _stats: StatsStore | None = None
 _platform_stats: PlatformStats | None = None
@@ -357,14 +356,6 @@ def main_keyboard(lang: str) -> InlineKeyboardMarkup | None:
     if menu_enabled("history"):
         second.append(
             button(f"🕘 {i18n.t(lang, 'menu_history')}", "mn:history", "primary")
-        )
-    if menu_enabled("favorites"):
-        second.append(
-            button(
-                f"⭐ {i18n.t(lang, 'menu_favorites')}",
-                "mn:favorites",
-                "primary",
-            )
         )
     if second:
         rows.append(second)
@@ -1219,21 +1210,17 @@ async def finish_forward(
     await message.reply(i18n.t(lang, "forward_sent"))
 
 
-def favourite_keyboard(
+def delivery_keyboard(
     url: str,
-    title: str,
     lang: str,
     options: bool = True,
     forward_key: str | None = None,
 ) -> InlineKeyboardMarkup:
-    row = [
-        button(
-            i18n.t(lang, "fav_button"), f"fv:{remember_favourite(url, title)}", "primary"
-        )
-    ]
+    rows: list[list[InlineKeyboardButton]] = []
     if options:
-        row.append(button(i18n.t(lang, "again_button"), f"op:{remember(url)}", "primary"))
-    rows = [row]
+        rows.append(
+            [button(i18n.t(lang, "again_button"), f"op:{remember(url)}", "primary")]
+        )
     if forward_key:
         rows.append([forward_button(forward_key, lang)])
     rows.append([button(i18n.t(lang, "premium_button"), "pr:open", "primary")])
@@ -1245,33 +1232,6 @@ def retry_keyboard(url: str, lang: str) -> InlineKeyboardMarkup:
         inline_keyboard=[
             [button(i18n.t(lang, "retry_button"), f"rf:{remember(url)}", "primary")]
         ]
-    )
-
-
-async def show_favorites(
-    message: Message, lang: str, user_id: int | None = None
-) -> None:
-    if user_id is None:
-        user_id = message.from_user.id
-    items = _notes.favourites(user_id) if _notes is not None else []
-    if not items:
-        await message.answer(i18n.t(lang, "favorites_empty"))
-        return
-    lines = [i18n.t(lang, "favorites_header")]
-    used = len(lines[0])
-    entries: list[Entry] = []
-    for index, (title, url) in enumerate(items, 1):
-        clean = re.sub(r"\s+", " ", title).strip() or url
-        line = f"{index}. {html.escape(clean[:70])}"
-        if used + len(line) + 1 > 3500:
-            break
-        lines.append(line)
-        entries.append(Entry(url=url, title=title))
-        used += len(line) + 1
-    await message.answer(
-        "\n".join(lines),
-        reply_markup=history_keyboard(remember_playlist(items), entries, lang),
-        disable_web_page_preview=True,
     )
 
 
@@ -2734,7 +2694,7 @@ async def on_payment_slip(callback: CallbackQuery, bot: Bot) -> None:
     await callback.message.answer(i18n.t(lang, "payment_slip_failed"))
 
 
-CLEAR_TARGETS = ("history", "favorites", "follows", "all")
+CLEAR_TARGETS = ("history", "follows", "all")
 
 
 async def clear_saved(message: Message, lang: str, text: str) -> None:
@@ -2755,7 +2715,6 @@ async def clear_saved(message: Message, lang: str, text: str) -> None:
                 lang,
                 "clear_all",
                 history=removed.get("history", 0),
-                favorites=removed.get("favorites", 0),
                 follows=removed.get("follows", 0),
             )
         )
@@ -2926,14 +2885,6 @@ async def show_queue(message: Message, lang: str, user_id: int) -> None:
     await message.reply(
         "\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
     )
-
-
-def remember_favourite(url: str, title: str) -> str:
-    token = secrets.token_hex(6)
-    _fav_tokens[token] = (url, title)
-    while len(_fav_tokens) > 3000:
-        _fav_tokens.pop(next(iter(_fav_tokens)), None)
-    return token
 
 
 def remember_failed(user_id: int, url: str) -> None:
@@ -3784,8 +3735,8 @@ async def _send_account_post(
     safe_title = html.escape(title[:120])
     caption = f"<b>{safe_title}</b>"
     forward_key = new_forward_token()
-    fav_markup = favourite_keyboard(
-        url, title, lang, options=False, forward_key=forward_key
+    file_markup = delivery_keyboard(
+        url, lang, options=False, forward_key=forward_key
     )
 
     if post.size > _upload_limit:
@@ -3838,7 +3789,7 @@ async def _send_account_post(
             caption=caption,
             supports_streaming=True,
             request_timeout=timeout,
-            reply_markup=fav_markup,
+            reply_markup=file_markup,
         )
     elif post.kind == "photo":
         sent = await bot.send_photo(
@@ -3846,7 +3797,7 @@ async def _send_account_post(
             file,
             caption=caption,
             request_timeout=timeout,
-            reply_markup=fav_markup,
+            reply_markup=file_markup,
         )
     elif post.kind in ("audio", "voice"):
         sent = await bot.send_audio(
@@ -3855,7 +3806,7 @@ async def _send_account_post(
             caption=caption,
             title=post.path.stem[:64],
             request_timeout=timeout,
-            reply_markup=fav_markup,
+            reply_markup=file_markup,
         )
     else:
         sent = await bot.send_document(
@@ -3863,7 +3814,7 @@ async def _send_account_post(
             file,
             caption=caption,
             request_timeout=timeout,
-            reply_markup=fav_markup,
+            reply_markup=file_markup,
         )
     register_forward(forward_key, sent, caption)
     schedule_auto_delete(bot, chat_id, sent.message_id, lang)
@@ -4497,7 +4448,7 @@ def remember_tgchat_media(
 
 
 def tg_post_url(source: str, message_id: int) -> str:
-    """A t.me link the bot can parse again for history and favourites."""
+    """A t.me link the bot can parse again for history."""
     if source.startswith("-100") and source[4:].isdigit():
         return f"https://t.me/c/{source[4:]}/{message_id}"
     name = source.lstrip("@")
@@ -5693,14 +5644,6 @@ async def on_message(message: Message, bot: Bot) -> None:
         await show_queue(message, lang, message.from_user.id)
         return
 
-    if command == "/favorites":
-        lang = user_lang(message.from_user.id)
-        if not menu_enabled("favorites"):
-            await message.answer(i18n.t(lang, "feature_off"))
-            return
-        await show_favorites(message, lang)
-        return
-
     if command == "/retry":
         lang = user_lang(message.from_user.id)
         if _maintenance:
@@ -6590,8 +6533,6 @@ async def on_menu(callback: CallbackQuery) -> None:
         await show_usage(message, lang, user_id)
     elif action == "history":
         await show_history(message, lang, user_id)
-    elif action == "favorites":
-        await show_favorites(message, lang, user_id)
     elif action == "queue":
         await show_queue(message, lang, user_id)
     elif action == "language":
@@ -6971,33 +6912,6 @@ async def on_choice(callback: CallbackQuery, bot: Bot) -> None:
             title=title or filename_from_url(url),
         )
     )
-
-
-@router.callback_query(F.data.startswith("fv:"))
-async def on_favourite(callback: CallbackQuery) -> None:
-    assert callback.data is not None and callback.message is not None
-    lang = user_lang(callback.from_user.id)
-    token = callback.data.split(":", 1)[1]
-    item = _fav_tokens.get(token)
-    if item is None or _notes is None:
-        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
-        return
-    url, title = item
-    _notes.add_favourite(callback.from_user.id, url, title)
-    await callback.answer(i18n.t(lang, "fav_saved"))
-    markup = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                button(
-                    i18n.t(lang, "fav_saved_button"),
-                    f"fv:{token}",
-                    "success",
-                )
-            ]
-        ]
-    )
-    with contextlib.suppress(TelegramAPIError):
-        await callback.message.edit_reply_markup(reply_markup=markup)
 
 
 @router.callback_query(F.data.startswith("cp:"))
@@ -7731,7 +7645,7 @@ async def _send_one(
     file = FSInputFile(path, filename=path.name)
     timeout = upload_timeout(size)
     forward_key = new_forward_token()
-    fav_markup = favourite_keyboard(url, title, lang, forward_key=forward_key)
+    file_markup = delivery_keyboard(url, lang, forward_key=forward_key)
 
     if suffix in AUDIO_EXT and suffix != ".flac":
         sent = await send_with_flood_wait(
@@ -7741,7 +7655,7 @@ async def _send_one(
             caption=caption,
             title=path.stem[:64],
             request_timeout=timeout,
-            reply_markup=fav_markup,
+            reply_markup=file_markup,
         )
     elif suffix == ".mp4":
         sent = await send_with_flood_wait(
@@ -7751,7 +7665,7 @@ async def _send_one(
             caption=caption,
             supports_streaming=True,
             request_timeout=timeout,
-            reply_markup=fav_markup,
+            reply_markup=file_markup,
         )
     else:
         sent = await send_with_flood_wait(
@@ -7760,7 +7674,7 @@ async def _send_one(
             file,
             caption=caption,
             request_timeout=timeout,
-            reply_markup=fav_markup,
+            reply_markup=file_markup,
         )
     register_forward(forward_key, sent, caption)
     schedule_auto_delete(bot, chat_id, sent.message_id, lang)
@@ -9302,7 +9216,6 @@ BOT_COMMANDS = (
     "platforms",
     "mypayments",
     "history",
-    "favorites",
     "invite",
     "follow",
     "following",
@@ -9758,7 +9671,6 @@ async def web_user_info(user_id: int) -> dict | None:
     if not saved and _notes is not None:
         saved = bool(
             _notes.recent(user_id)
-            or _notes.favourites(user_id)
             or _notes.follows(user_id)
         )
     if (
@@ -9903,7 +9815,7 @@ async def web_reset_trial(user_id: int) -> tuple[bool, str]:
 
 
 async def web_clear_user(user_id: int) -> tuple[bool, str]:
-    """Erase one user's saved history, favourites and follows."""
+    """Erase one user's saved history and follows."""
     if _notes is None:
         return False, "User notes are not loaded"
     if user_id <= 0:
@@ -9915,7 +9827,6 @@ async def web_clear_user(user_id: int) -> tuple[bool, str]:
         return True, "Nothing saved to clear"
     return True, (
         f"Cleared {total} saved item(s): history {removed.get('history', 0)}, "
-        f"favourites {removed.get('favorites', 0)}, "
         f"follows {removed.get('follows', 0)}"
     )
 

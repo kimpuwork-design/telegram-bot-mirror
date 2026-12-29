@@ -6,11 +6,11 @@ import json
 import threading
 from pathlib import Path
 
-MENU_ITEMS = ("settings", "usage", "history", "favorites", "queue", "language")
+MENU_ITEMS = ("settings", "usage", "history", "queue", "language")
 
 
 class MenuStore:
-    """On/off switches for the six user menu buttons; all on by default."""
+    """On/off switches for the five user menu buttons; all on by default."""
 
     def __init__(self, path: Path) -> None:
         self.path = path

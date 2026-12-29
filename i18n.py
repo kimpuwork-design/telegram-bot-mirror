@@ -250,10 +250,6 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "✅ <b>ပြီးပါပြီ</b> — မူလ {original} → ဆိုဒ်လျှော့ပြီး {size}",
         "en": "✅ <b>Done</b> — was {original} → compressed to {size}",
     },
-    "fav_button": {
-        "my": "⭐ သိမ်းထား",
-        "en": "⭐ Save",
-    },
     "forward_button": {
         "my": "📤 ပို့မယ်",
         "en": "📤 Send to…",
@@ -293,28 +289,6 @@ _STRINGS: dict[str, dict[str, str]] = {
     "forward_cancelled": {
         "my": "📤 ပယ်ဖျက်ပါပြီ",
         "en": "📤 Cancelled",
-    },
-    "fav_saved_button": {
-        "my": "✅ ⭐ သိမ်းပြီး",
-        "en": "✅ ⭐ Saved",
-    },
-    "fav_saved": {
-        "my": "⭐ သိမ်းထားပြီးပါပြီ",
-        "en": "⭐ Saved to favourites",
-    },
-    "favorites_header": {
-        "my": "⭐ <b>သိမ်းထားတဲ့ လင့်များ</b>\n\nပြန်ဒေါင်းလုဒ်လုပ်ချင်တာကို ရွေးပါ။",
-        "en": "⭐ <b>Your saved links</b>\n\nPick one to download again.",
-    },
-    "favorites_empty": {
-        "my": (
-            "⭐ သိမ်းထားတာ မရှိသေးပါဘူး။\n"
-            "ဖိုင်တစ်ခု ဒေါင်းလုဒ်ပြီးရင် ⭐ ခလုတ်နဲ့ သိမ်းနိုင်တယ်။"
-        ),
-        "en": (
-            "⭐ Nothing saved yet.\n"
-            "After a download finishes, tap the ⭐ button under the file to save it."
-        ),
     },
     "retry_empty": {
         "my": "🔁 မအောင်မြင်ခဲ့တဲ့ လင့် မရှိသေးပါဘူး။",
@@ -1177,15 +1151,15 @@ _STRINGS: dict[str, dict[str, str]] = {
     },
     "chat_note": {
         "my": (
-            "📌 <b>သင့်အချက်အလက် (history / favorites / settings)</b>\n"
+            "📌 <b>သင့်အချက်အလက် (history / settings)</b>\n"
             "ဒီမက်ဆေ့ချ်ကို ဖျက်လိုက်ရင် အဲဒီအချက်အလက်တွေ ပြန်စပါမယ်။\n"
-            "🎬 {quality} • 🎵 {bitrate} kbps • 🕘 history {history} • ⭐ favorites {favourites} • 🔔 follow {follows}\n\n"
+            "🎬 {quality} • 🎵 {bitrate} kbps • 🕘 history {history} • 🔔 follow {follows}\n\n"
             "{marker}{payload}"
         ),
         "en": (
-            "📌 <b>Your data (history / favorites / settings)</b>\n"
+            "📌 <b>Your data (history / settings)</b>\n"
             "Delete this message and these records start over.\n"
-            "🎬 {quality} • 🎵 {bitrate} kbps • 🕘 history {history} • ⭐ favorites {favourites} • 🔔 follow {follows}\n\n"
+            "🎬 {quality} • 🎵 {bitrate} kbps • 🕘 history {history} • 🔔 follow {follows}\n\n"
             "{marker}{payload}"
         ),
     },
@@ -1933,11 +1907,11 @@ _STRINGS: dict[str, dict[str, str]] = {
     },
     "clear_usage": {
         "my": (
-            "🧹 /clear history • /clear favorites • /clear follows • /clear all "
+            "🧹 /clear history • /clear follows • /clear all "
             "ထဲက တစ်ခုကို ပို့ပါ။"
         ),
         "en": (
-            "🧹 Send one of /clear history, /clear favorites, /clear follows "
+            "🧹 Send one of /clear history, /clear follows "
             "or /clear all."
         ),
     },
@@ -1949,10 +1923,6 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "🧹 မှတ်တမ်း {count} ခုကို ဖျက်လိုက်ပါပြီ။",
         "en": "🧹 Cleared {count} history item(s).",
     },
-    "clear_favorites": {
-        "my": "🧹 ⭐ favourite {count} ခုကို ဖျက်လိုက်ပါပြီ။",
-        "en": "🧹 Cleared {count} favourite(s).",
-    },
     "clear_follows": {
         "my": "🧹 🔔 follow {count} ခုကို ဖျက်လိုက်ပါပြီ။",
         "en": "🧹 Cleared {count} followed link(s).",
@@ -1960,11 +1930,11 @@ _STRINGS: dict[str, dict[str, str]] = {
     "clear_all": {
         "my": (
             "🧹 အားလုံး ဖျက်လိုက်ပါပြီ — မှတ်တမ်း {history} ခု • "
-            "⭐ favourite {favorites} ခု • 🔔 follow {follows} ခု"
+            "🔔 follow {follows} ခု"
         ),
         "en": (
             "🧹 Cleared everything — {history} history item(s) • "
-            "{favorites} favourite(s) • {follows} followed link(s)"
+            "{follows} followed link(s)"
         ),
     },
     "feedback_usage": {
@@ -2105,10 +2075,6 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "မှတ်တမ်း",
         "en": "History",
     },
-    "menu_favorites": {
-        "my": "သိမ်းထားတာ",
-        "en": "Favorites",
-    },
     "menu_queue": {
         "my": "တန်းစီ",
         "en": "Queue",
@@ -2178,7 +2144,6 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "မိတ်ဆက်လင့်နဲ့ အပိုဒေါင်းလုဒ်",
         "en": "Invite friends, earn downloads",
     },
-    "cmd_favorites": {"my": "⭐ သိမ်းထားတာတွေ", "en": "⭐ Saved favourites"},
     "cmd_follow": {
         "my": "ချန်နယ်အသစ် စောင့်ကြည့်ရန်",
         "en": "Follow a channel",

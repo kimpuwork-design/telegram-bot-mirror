@@ -1,4 +1,4 @@
-"""Keeps each user's settings, history and favourites in one note in their chat.
+"""Keeps each user's settings, history and follows in one note in their chat.
 
 Nothing is kept on the server disk: the note message, pinned in the user's
 private chat with the bot, carries the data, and a copy lives in memory while
@@ -26,7 +26,6 @@ log = logging.getLogger(__name__)
 
 NOTE_MARKER = "KLS1:"
 MAX_HISTORY = 20
-MAX_FAVOURITES = 50
 MAX_FOLLOWS = 10
 SAVE_DELAY_SECONDS = 0.8
 
@@ -38,7 +37,6 @@ class _Record:
     bitrate: int | None = None
     platform_quality: dict[str, str] = field(default_factory=dict)
     history: list[dict[str, str]] = field(default_factory=list)
-    favourites: list[dict[str, str]] = field(default_factory=list)
     follows: list[dict[str, str]] = field(default_factory=list)
     report: str | None = None
 
@@ -49,7 +47,6 @@ class _Record:
             "b": self.bitrate,
             "pq": self.platform_quality,
             "h": self.history,
-            "f": self.favourites,
             "w": self.follows,
             "r": self.report,
         }
@@ -107,7 +104,6 @@ class _Record:
             bitrate=bitrate if isinstance(bitrate, int) else None,
             platform_quality=platform_quality,
             history=pairs("h")[:MAX_HISTORY],
-            favourites=pairs("f")[:MAX_FAVOURITES],
             follows=follows[:MAX_FOLLOWS],
             report=report if isinstance(report, str) else None,
         )
@@ -198,11 +194,6 @@ class ChatNotes:
             for item in self._record(user_id).history
         ]
 
-    def favourites(self, user_id: int) -> list[tuple[str, str]]:
-        return [
-            (item["t"], item["u"]) for item in self._record(user_id).favourites
-        ]
-
     def follows(self, user_id: int) -> list[tuple[str, str, str]]:
         return [
             (item["u"], item["t"], item["s"])
@@ -242,32 +233,20 @@ class ChatNotes:
         self._touch(user_id)
 
     def clear(self, user_id: int, what: str) -> dict[str, int]:
-        """Delete saved records; what is history, favorites, follows or all."""
+        """Delete saved records; what is history, follows or all."""
         record = self._record(user_id)
-        names = (
-            ["history", "favorites", "follows"] if what == "all" else [what]
-        )
+        names = ["history", "follows"] if what == "all" else [what]
         removed: dict[str, int] = {}
         for name in names:
             if name == "history":
                 removed[name] = len(record.history)
                 record.history = []
-            elif name == "favorites":
-                removed[name] = len(record.favourites)
-                record.favourites = []
             elif name == "follows":
                 removed[name] = len(record.follows)
                 record.follows = []
         if any(removed.values()):
             self._touch(user_id)
         return removed
-
-    def add_favourite(self, user_id: int, url: str, title: str) -> None:
-        record = self._record(user_id)
-        items = [item for item in record.favourites if item["u"] != url]
-        items.insert(0, {"u": url, "t": title})
-        record.favourites = items[:MAX_FAVOURITES]
-        self._touch(user_id)
 
     def add_follow(self, user_id: int, url: str, title: str, seen: str) -> bool:
         record = self._record(user_id)
@@ -351,7 +330,6 @@ class ChatNotes:
                 quality=record.quality or "best",
                 bitrate=record.bitrate or 192,
                 history=len(record.history),
-                favourites=len(record.favourites),
                 follows=len(record.follows),
                 marker=NOTE_MARKER,
                 payload=_encode(record),
