@@ -9044,7 +9044,7 @@ async def _announce_flow(
 
     for index, user_id in enumerate(user_ids, 1):
         try:
-            await bot.send_message(user_id, text)
+            await bot.send_message(user_id, text, parse_mode=None)
             sent += 1
         except TelegramAPIError:
             failed += 1
@@ -10147,7 +10147,7 @@ async def _web_announce_flow(
                         parse_mode=None,
                     )
                 else:
-                    await _bot.send_message(user_id, text)
+                    await _bot.send_message(user_id, text, parse_mode=None)
                 sent += 1
                 _announce_state["sent"] = sent
             except TelegramAPIError:
@@ -10170,6 +10170,10 @@ async def _start_broadcast(
     media_kind = kind if file_id and kind in ("photo", "video") else ""
     if not media_kind and not caption:
         return False, "Message is empty"
+    if media_kind and len(caption) > 1024:
+        return False, "Caption is too long (1024 characters max)"
+    if not media_kind and len(caption) > 4096:
+        return False, "Message is too long (4096 characters max)"
     if _announce_state.get("running"):
         return False, "A broadcast is already running"
     user_ids = _stats.user_ids() if _stats is not None else []
@@ -10215,6 +10219,10 @@ async def web_schedule(
     has_media = bool(str(data_url or "").strip())
     if not has_media and not message:
         return False, "Message is empty"
+    if has_media and len(message) > 1024:
+        return False, "Caption is too long (1024 characters max)"
+    if not has_media and len(message) > 4096:
+        return False, "Message is too long (4096 characters max)"
     try:
         moment = datetime.fromisoformat(str(due).strip())
     except ValueError:
