@@ -9236,7 +9236,7 @@ async def web_plan_add(
     if cleaned_key in PLANS:
         return False, "A plan with this key already exists"
     if not clean_plan_name(name):
-        return False, "Name must be 1-32 characters"
+        return False, "Name must be 1-32 plain characters"
     if days <= 0:
         return False, "Days must be 1 or more"
     if month_limit is not None and month_limit < 0:

@@ -140,8 +140,10 @@ def clean_plan_key(text: object) -> str:
 
 
 def clean_plan_name(text: object) -> str:
-    """A plan's shown name, or "" when it is empty or too long."""
+    """A plain plan name for messages, or "" when empty, too long or unsafe."""
     cleaned = str(text or "").strip()
+    cleaned = "".join(char for char in cleaned if char not in "<>&")
+    cleaned = " ".join(cleaned.split())
     if not cleaned or len(cleaned) > 32:
         return ""
     return cleaned

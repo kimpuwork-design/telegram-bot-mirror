@@ -1693,6 +1693,9 @@ document.getElementById("tabs").addEventListener("click", ev => {
   haptic("light");
   document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
   btn.classList.add("active");
+  if (btn.scrollIntoView) {
+    btn.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  }
   document.querySelectorAll("main section").forEach(s => s.classList.remove("active"));
   document.getElementById(btn.dataset.tab).classList.add("active");
   window.scrollTo({ top: 0, behavior: "smooth" });
