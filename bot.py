@@ -1032,7 +1032,7 @@ async def handle_trim(
             lang=lang,
             url=url,
             mode="video",
-            quality="best",
+            quality=user_quality(user_id, url_platform(url)),
             subtitle=None,
             title=title or filename_from_url(url),
             clip=(start, end),
@@ -6953,7 +6953,7 @@ async def on_subtitle_mode(callback: CallbackQuery, bot: Bot) -> None:
             lang=lang,
             url=url,
             mode="video",
-            quality="best",
+            quality=user_quality(callback.from_user.id, url_platform(url)),
             subtitle=subcode,
             title=title or filename_from_url(url),
             burn=choice == "burn",
@@ -7263,7 +7263,7 @@ async def on_playlist(callback: CallbackQuery, bot: Bot) -> None:
                 lang=lang,
                 url=url,
                 mode="video",
-                quality="best",
+                quality=user_quality(callback.from_user.id, url_platform(url)),
                 subtitle=None,
                 title=title,
             )
@@ -8233,6 +8233,9 @@ async def _playlist_flow(
             progress.label = i18n.t(
                 lang, "progress_label", index=index, total=total, title=short
             )
+            quality = (
+                user_quality(user_id, url_platform(url)) if mode != "audio" else "best"
+            )
 
             workdir = Path(tempfile.mkdtemp(prefix="tgpl-"))
             try:
@@ -8245,7 +8248,7 @@ async def _playlist_flow(
                         mode,
                         workdir,
                         progress,
-                        "best",
+                        quality,
                         None,
                         title,
                         bitrate=bitrate,
@@ -8586,7 +8589,7 @@ async def _queue_flow(
                         "video",
                         workdir,
                         progress,
-                        "best",
+                        user_quality(user_id, url_platform(url)),
                         None,
                         info.title,
                         stop=cancel,

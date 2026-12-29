@@ -273,6 +273,10 @@ _PERMANENT_MARKERS = (
     "404: not found",
     "not available in your country",
     "copyright",
+    "no video in this post",
+    "no video could be found",
+    "no video found",
+    "no media found",
 )
 
 
@@ -306,6 +310,36 @@ def _is_youtube_url(url: str) -> bool:
         _host_matches(host, domain)
         for domain in ("youtu.be", "youtube.com", "youtube-nocookie.com")
     )
+
+
+# Media sites the bot reads with yt-dlp/gallery-dl rather than as direct files.
+_PAGE_HOSTS = (
+    "youtube.com",
+    "youtu.be",
+    "youtube-nocookie.com",
+    "tiktok.com",
+    "facebook.com",
+    "fb.watch",
+    "fb.me",
+    "instagram.com",
+    "instagr.am",
+    "twitter.com",
+    "x.com",
+    "t.co",
+    "pinterest.com",
+    "pin.it",
+    "threads.net",
+    "threads.com",
+    "reddit.com",
+    "redd.it",
+    "t.me",
+    "telegram.me",
+)
+
+
+def _is_known_page(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return any(_host_matches(host, domain) for domain in _PAGE_HOSTS)
 
 
 def _site_args(url: str) -> dict | None:
@@ -1092,10 +1126,11 @@ class Downloader:
                 webpage_url=url,
                 is_direct_file=True,
             )
-        direct = await self.probe_direct_headers(url)
-        if direct is not None:
-            self._remember_direct(url)
-            return direct
+        if not _is_known_page(url):
+            direct = await self.probe_direct_headers(url)
+            if direct is not None:
+                self._remember_direct(url)
+                return direct
         first_error: Exception | None = None
         for way in self._attempts(url):
             try:
