@@ -5439,6 +5439,7 @@ async def on_message(message: Message, bot: Bot) -> None:
     )
     if command and message.from_user is not None:
         _reject_waiting.pop(message.from_user.id, None)
+        _trim_waiting.pop((message.chat.id, message.from_user.id), None)
     if message.from_user is not None and message.from_user.id in _announce_pending:
         lang = user_lang(message.from_user.id)
         if not text.startswith("/"):
@@ -6297,15 +6298,16 @@ async def on_message(message: Message, bot: Bot) -> None:
         trim_url, trim_title = _trim_waiting.pop(
             (message.chat.id, message.from_user.id)
         )
-        await handle_trim(
-            bot,
-            message,
-            trim_url,
-            trim_title,
-            text,
-            user_lang(message.from_user.id),
-        )
-        return
+        if not extract_urls(text):
+            await handle_trim(
+                bot,
+                message,
+                trim_url,
+                trim_title,
+                text,
+                user_lang(message.from_user.id),
+            )
+            return
 
     if command == "/save":
         lang = user_lang(message.from_user.id)
