@@ -123,6 +123,22 @@ logging.basicConfig(
 log = logging.getLogger("bot")
 
 URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+BARE_URL_RE = re.compile(
+    r"(?<![\w/@.-])(?:[a-z0-9-]+\.)*"
+    r"(?:youtube\.com|youtu\.be|youtube-nocookie\.com|tiktok\.com|douyin\.com|"
+    r"facebook\.com|fb\.com|fb\.watch|fb\.me|instagram\.com|instagr\.am|"
+    r"x\.com|twitter\.com|t\.co|pinterest\.com|pin\.it|threads\.net|"
+    r"threads\.com|reddit\.com|redd\.it|t\.me|telegram\.me|telegram\.dog|"
+    r"drive\.google\.com|dropbox\.com)/[^\s<>\"']*",
+    re.IGNORECASE,
+)
+BARE_FILE_RE = re.compile(
+    r"(?<![\w/@.-])(?:[a-z0-9-]+\.)+[a-z]{2,}/[^\s<>\"']*\."
+    r"(?:mp4|mkv|webm|mov|mp3|m4a|flac|wav|pdf|zip|rar|7z|tar|gz|apk|exe|"
+    r"docx?|xlsx?|pptx?|epub|jpg|jpeg|png|gif|webp)(?:\?[^\s<>\"']*)?",
+    re.IGNORECASE,
+)
+URL_TRAILING = ".,;:!?)]}>\"'။၊"
 TG_POST_RE = re.compile(
     r"^https?://(?:www\.)?t(?:elegram)?\.me/"
     r"(?:c/(?P<private>\d+)|(?P<public>[A-Za-z][A-Za-z0-9_]{3,}))/"
@@ -1560,7 +1576,7 @@ def free_limit_text(lang: str) -> str:
 PLATFORM_DOMAINS: dict[str, tuple[str, ...]] = {
     "youtube": ("youtube.com", "youtu.be", "youtube-nocookie.com"),
     "tiktok": ("tiktok.com", "douyin.com"),
-    "facebook": ("facebook.com", "fb.com", "fb.watch"),
+    "facebook": ("facebook.com", "fb.com", "fb.watch", "fb.me"),
     "instagram": ("instagram.com", "instagr.am"),
     "x": ("x.com", "twitter.com", "t.co"),
     "pinterest": ("pinterest.com", "pin.it"),
@@ -2883,9 +2899,18 @@ def probe_error_text(lang: str, exc: Exception) -> str:
 
 def extract_urls(text: str) -> list[str]:
     """Every link in the message, in order and without duplicates."""
+    source = text or ""
+    found: list[tuple[int, str]] = [
+        (match.start(), match.group(0)) for match in URL_RE.finditer(source)
+    ]
+    for pattern in (BARE_URL_RE, BARE_FILE_RE):
+        found += [
+            (match.start(), "https://" + match.group(0))
+            for match in pattern.finditer(source)
+        ]
     urls: list[str] = []
-    for match in URL_RE.findall(text or ""):
-        url = rewrite_link(match.rstrip(".,;:!?)]}>\"'"))
+    for _pos, raw in sorted(found, key=lambda item: item[0]):
+        url = rewrite_link(raw.rstrip(URL_TRAILING))
         if len(url) <= MAX_URL_LEN and url not in urls:
             urls.append(url)
     return urls
@@ -9233,6 +9258,16 @@ async def web_plan_del(key: str) -> tuple[bool, str]:
         return False, "Premium settings are not loaded"
     if key not in PLANS:
         return False, "Unknown plan"
+    pending = sum(
+        1
+        for request in _premium_requests.values()
+        if str(request.get("plan", "")) == key
+    )
+    if pending:
+        return (
+            False,
+            f"{pending} pending payment request(s) use this plan — approve or reject them first",
+        )
     if _subs is not None:
         active = sum(1 for _uid, plan, _until in _subs.active_list() if plan.key == key)
         if active:

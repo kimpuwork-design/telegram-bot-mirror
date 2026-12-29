@@ -14,7 +14,9 @@ _STRINGS: dict[str, dict[str, str]] = {
             "• Playlist — ပထမ ၁၀ ပုဒ်၊ တစ်ပုဒ်ချင်း သို့ အားလုံး\n"
             "• Telegram မှ ဗီဒီယို/ဖိုင် — ပို့ရုံနဲ့ ပြန်ပို့မယ် (အဖွဲ့မှာ /save)\n"
             "• Private ချန်နယ် — /tglogin နဲ့ ချိတ်ပါ\n\n"
-            "🎬 360p / 720p / 1080p / Best · 🎵 MP3 · 🎧 M4A · 📝 စာတန်းထိုး\n"
+            "🎬 360p / 720p / 1080p / Best · 🎵 MP3 · 🎧 M4A · 🎼 FLAC · 📝 စာတန်းထိုး\n"
+            "⚙️ /settings — platform အလိုက် မူလအရည်အသွေး\n"
+            "👑 /premium — Premium/VIP · 🤝 /invite — မိတ်ဆက်လင့်\n"
             "⚠️ ဖိုင်အများဆုံး {upload_limit} "
             "(ကြီးရင် အရည်အသွေး အလိုအလျောက် လျှော့မယ်)"
         ),
@@ -25,7 +27,9 @@ _STRINGS: dict[str, dict[str, str]] = {
             "• Playlist — first 10 items, one or all\n"
             "• Telegram videos/files — forward here (in groups: /save)\n"
             "• Private channels — link your account with /tglogin\n\n"
-            "🎬 360p / 720p / 1080p / Best · 🎵 MP3 · 🎧 M4A · 📝 Subtitles\n"
+            "🎬 360p / 720p / 1080p / Best · 🎵 MP3 · 🎧 M4A · 🎼 FLAC · 📝 Subtitles\n"
+            "⚙️ /settings — default quality per platform\n"
+            "👑 /premium — Premium/VIP · 🤝 /invite — invite link\n"
             "⚠️ Up to {upload_limit} per file "
             "(bigger files retry at a lower quality automatically)"
         ),
@@ -50,12 +54,12 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": (
             "❌ <b>ဒီလင့်ကို ဖတ်လို့ မရပါဘူး</b>\n\n"
             "ဗီဒီယိုလင့် ဒါမှမဟုတ် တိုက်ရိုက် ဖိုင်လင့် ဖြစ်ရပါမယ်။\n"
-            "ပုဂ္ဂလိက / လော့ဂ်အင် လိုတဲ့ လင့်တွေကို မထောက်ပံ့ပါ။"
+            "ပုဂ္ဂလိက ချန်နယ်ဆိုရင် /tglogin နဲ့ account ချိတ်ထားပါ။"
         ),
         "en": (
             "❌ <b>Could not read this link</b>\n\n"
             "It must be a video link or a direct file link.\n"
-            "Private or login-only links are not supported."
+            "For private channels, link your account with /tglogin."
         ),
     },
     "probe_youtube_signin": {

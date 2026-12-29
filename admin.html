@@ -7,6 +7,7 @@
 <title>KLS Admin</title>
 <style>
   :root {
+    color-scheme: light;
     --bg: #eef1f6;
     --bg-soft: #f7f9fc;
     --card: #ffffff;
@@ -23,6 +24,7 @@
   }
   @media (prefers-color-scheme: dark) {
     :root {
+      color-scheme: dark;
       --bg: #0b0f16;
       --bg-soft: #111725;
       --card: #141b28;
@@ -111,11 +113,11 @@
   tr:last-child td { border-bottom: 0; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
   .field { flex: 1 1 120px; min-width: 105px; }
-  .field label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
-  input[type=text], input[type=number], input[type=datetime-local], select, textarea {
+  .field label { display: block; color: var(--muted); font-size: 12px; line-height: 1.35; margin-bottom: 4px; }
+  input[type=text], input[type=number], input[type=date], input[type=datetime-local], select, textarea {
     width: 100%; min-width: 0; padding: 9px 11px; border-radius: 10px;
     border: 1px solid var(--line); background: var(--bg-soft); color: var(--text);
-    font: inherit; font-size: 14px;
+    font: inherit; font-size: 16px;
   }
   textarea { resize: vertical; min-height: 96px; }
   input:focus, select:focus, textarea:focus { outline: 2px solid rgba(59, 130, 246, .35); outline-offset: 1px; }
