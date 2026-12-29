@@ -2469,6 +2469,7 @@ async def apply_payment_decision(
     _premium_requests.pop(token, None)
     if action == "ok":
         until = _subs.activate(int(request["user_id"]), plan.key)
+        _promo_codes.pop(int(request["user_id"]), None)
         if _payments is not None:
             method_key = str(request.get("method", ""))
             method = PAYMENT_METHODS.get(method_key)
@@ -5252,7 +5253,9 @@ async def on_message(message: Message, bot: Bot) -> None:
         if new_user and _growth is not None:
             _growth.add_user()
 
-    command = (text.split()[0].split("@")[0].lower() if text else "")
+    command = (
+        text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
+    )
     if command and message.from_user is not None:
         _reject_waiting.pop(message.from_user.id, None)
     if message.from_user is not None and message.from_user.id in _announce_pending:
