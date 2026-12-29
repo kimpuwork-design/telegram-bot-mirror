@@ -14,6 +14,7 @@ import logging
 import re
 import secrets
 import shutil
+import string
 import subprocess
 import tempfile
 import threading
@@ -10030,12 +10031,40 @@ def web_texts() -> dict:
     return {"texts": items}
 
 
+def text_fields(text: str) -> set[str] | None:
+    """The {placeholder} names a text uses, or None when its braces are broken."""
+    fields: set[str] = set()
+    try:
+        for _literal, field, _spec, _conv in string.Formatter().parse(text):
+            if field is None:
+                continue
+            name = field.split(".", 1)[0].split("[", 1)[0]
+            if not name.isidentifier():
+                return None
+            fields.add(name)
+    except ValueError:
+        return None
+    return fields
+
+
 async def web_save_text(key: str, my: str, en: str) -> tuple[bool, str]:
     """Save the panel's Myanmar and English wording for one text key."""
     if _texts is None:
         return False, "Texts are not loaded"
     if key not in set(i18n.keys()):
         return False, "Unknown text"
+    allowed = (text_fields(i18n.default_text("my", key)) or set()) | (
+        text_fields(i18n.default_text("en", key)) or set()
+    )
+    for lang, value in (("my", my), ("en", en)):
+        if not str(value).strip():
+            continue
+        fields = text_fields(str(value))
+        if fields is None:
+            return False, f"{lang} has a broken {{placeholder}}"
+        unknown = sorted(fields - allowed)
+        if unknown:
+            return False, f"{lang} uses unknown placeholder {{{unknown[0]}}}"
     _texts.save(key, my, en)
     return True, f"Text {key} saved"
 
