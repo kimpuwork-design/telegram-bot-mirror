@@ -5374,7 +5374,7 @@ async def on_message(message: Message, bot: Bot) -> None:
             await message.reply(i18n.t(lang, "premium_cancelled"))
         return
 
-    if command == "/keimah":
+    if command in ("/keimah", "/stats"):
         lang = user_lang(message.from_user.id)
         if _owner_id is None or message.from_user.id != _owner_id:
             await message.answer(i18n.t(lang, "admin_denied"))
