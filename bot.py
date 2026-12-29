@@ -3427,6 +3427,12 @@ async def start_media_save(
     if found is None:
         await request.reply(i18n.t(lang, "media_usage"))
         return
+    if _maintenance:
+        await request.reply(i18n.t(lang, "maintenance_text"))
+        return
+    if _bans is not None and _bans.is_banned(user_id):
+        await request.reply(i18n.t(lang, "banned_text"))
+        return
     blocked = platform_block_message(user_id, lang, "telegram")
     if blocked:
         await request.reply(blocked)
@@ -5589,6 +5595,12 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if command == "/retry":
         lang = user_lang(message.from_user.id)
+        if _maintenance:
+            await message.reply(i18n.t(lang, "maintenance_text"))
+            return
+        if _bans is not None and _bans.is_banned(message.from_user.id):
+            await message.reply(i18n.t(lang, "banned_text"))
+            return
         urls = list(_failed_links.get(message.from_user.id) or [])
         if not urls:
             await message.reply(i18n.t(lang, "retry_empty"))
