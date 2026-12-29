@@ -774,6 +774,57 @@ def convert_m4a(
     return final
 
 
+def convert_audio(
+    source: Path,
+    workdir: Path,
+    audio_format: str,
+    bitrate: int = 192,
+    progress: Progress | None = None,
+    stop=None,
+) -> Path:
+    """Turn a downloaded audio file into mp3, m4a or flac with ffmpeg."""
+    suffix = source.suffix.lower()
+    fmt = audio_format if audio_format in ("mp3", "m4a", "flac") else "mp3"
+    if suffix == "." + fmt:
+        return source
+    if fmt == "m4a":
+        try:
+            return convert_m4a(
+                source, workdir, bitrate, source.stem, "", progress, stop
+            )
+        except Unsupported:
+            log.info("m4a conversion failed for %s; keeping the original", source.name)
+            return source
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return source
+    output = workdir / f"{source.stem}.{fmt}"
+    output.unlink(missing_ok=True)
+    if progress is not None:
+        progress.stage = "converting"
+    cmd = [ffmpeg, "-y", "-i", source.name, "-vn"]
+    if fmt == "mp3":
+        cmd += ["-c:a", "libmp3lame", "-b:a", f"{bitrate}k"]
+    else:
+        cmd += ["-c:a", "flac"]
+    cmd += ["-metadata", f"title={source.stem}", output.name]
+    log_path = workdir / f"ffmpeg-{fmt}.log"
+    try:
+        returncode = _run_tool(cmd, workdir, stop, log_path.name)
+    except Stopped:
+        with contextlib.suppress(OSError):
+            output.unlink(missing_ok=True)
+        raise
+    if returncode != 0 or not output.is_file() or output.stat().st_size == 0:
+        log.info("audio conversion to %s failed for %s", fmt, source.name)
+        with contextlib.suppress(OSError):
+            output.unlink(missing_ok=True)
+        return source
+    with contextlib.suppress(OSError):
+        source.unlink(missing_ok=True)
+    return output
+
+
 def compress_video(video: Path, workdir: Path, stop=None) -> Path:
     """Re-encode a video at 480p to make the file smaller; returns the new file."""
     ffmpeg = shutil.which("ffmpeg")
@@ -1358,9 +1409,18 @@ class Downloader:
         audio_format: str = "mp3",
     ) -> DownloadResult:
         if self.is_direct_url(url) or mode == "direct":
-            return DownloadResult(
-                await self._fetch_direct(url, workdir, progress, stop)
-            )
+            path = await self._fetch_direct(url, workdir, progress, stop)
+            if mode == "audio":
+                path = await asyncio.to_thread(
+                    convert_audio,
+                    path,
+                    workdir,
+                    audio_format,
+                    bitrate,
+                    progress,
+                    stop,
+                )
+            return DownloadResult(path)
         try:
             return await asyncio.to_thread(
                 self._fetch_with_network_fallback,
