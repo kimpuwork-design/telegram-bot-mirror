@@ -690,14 +690,23 @@ function renderPayments(d) {
   } else {
     html += '<table id="pay-table"><tr><th>အချိန်</th><th>User</th><th>အစီအစဉ်</th><th>ငွေ</th><th>ပြေစာ</th></tr>';
     for (const r of rows) {
+      const rejected = r.status === "rejected";
       const slipCell = r.slip
         ? '<a href="' + esc("api/slip?file=" + encodeURIComponent(r.slip)) +
           '" target="_blank" rel="noopener">🧾 ကြည့်</a>'
         : '<span class="muted">—</span>';
+      const reasonLine = rejected && r.reason
+        ? '<div class="tiny muted">↳ ' + esc(String(r.reason).slice(0, 120)) + '</div>'
+        : "";
       html += '<tr data-uid="' + esc(r.user_id) + '"><td>' + esc(fmtTime(r.at)) + '</td><td>' + esc(r.user_id) +
         '</td><td>' + esc(r.plan) + ' · ' + esc(r.method) +
+        (rejected ? ' · <span class="badge danger">ပယ်ထားသည်</span>' : '') +
         (r.promo ? ' · <span class="badge">' + esc(r.promo) + '</span>' : '') +
-        '</td><td>' + esc(r.amount + " " + r.currency) + '</td><td>' + slipCell + '</td></tr>';
+        reasonLine +
+        '</td><td>' + (rejected
+          ? '<span class="muted">' + esc(r.amount + " " + r.currency) + '</span>'
+          : esc(r.amount + " " + r.currency)) +
+        '</td><td>' + slipCell + '</td></tr>';
     }
     html += '</table>';
   }
