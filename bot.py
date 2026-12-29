@@ -5499,6 +5499,7 @@ def clear_pending_prompts(command: str, chat_id: int, user_id: int) -> None:
     if command != "/cancel":
         _promo_waiting.discard(user_id)
         _premium_pending.pop(user_id, None)
+        _forward_pending.pop(user_id, None)
 
 
 @router.message(F.text)
