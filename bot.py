@@ -1562,7 +1562,8 @@ async def handle_referral(
     user = message.from_user
     name = f"@{user.username}" if user.username else (user.full_name or str(user.id))
     with contextlib.suppress(TelegramAPIError):
-        await bot.send_message(
+        await send_with_flood_wait(
+            bot.send_message,
             inviter_id,
             i18n.t(
                 user_lang(inviter_id),
@@ -2345,32 +2346,44 @@ async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
     sent = None
     try:
         if message.photo:
-            sent = await bot.send_photo(
+            sent = await send_with_flood_wait(
+                bot.send_photo,
                 _owner_id,
                 message.photo[-1].file_id,
                 caption=caption,
                 reply_markup=markup,
             )
         elif message.video:
-            sent = await bot.send_video(
-                _owner_id, message.video.file_id, caption=caption, reply_markup=markup
+            sent = await send_with_flood_wait(
+                bot.send_video,
+                _owner_id,
+                message.video.file_id,
+                caption=caption,
+                reply_markup=markup,
             )
         elif message.animation:
-            sent = await bot.send_animation(
+            sent = await send_with_flood_wait(
+                bot.send_animation,
                 _owner_id,
                 message.animation.file_id,
                 caption=caption,
                 reply_markup=markup,
             )
         elif message.document:
-            sent = await bot.send_document(
-                _owner_id, message.document.file_id, caption=caption, reply_markup=markup
+            sent = await send_with_flood_wait(
+                bot.send_document,
+                _owner_id,
+                message.document.file_id,
+                caption=caption,
+                reply_markup=markup,
             )
         else:
             text = caption
             if message.text:
                 text += "\n\n<code>" + html.escape(message.text[:300]) + "</code>"
-            sent = await bot.send_message(_owner_id, text, reply_markup=markup)
+            sent = await send_with_flood_wait(
+                bot.send_message, _owner_id, text, reply_markup=markup
+            )
     except TelegramAPIError:
         log.exception("premium receipt to owner failed")
     if sent is not None:
@@ -2592,7 +2605,8 @@ async def apply_payment_decision(
             if _growth is not None:
                 _growth.add_money(amount, currency)
         with contextlib.suppress(TelegramAPIError):
-            await bot.send_message(
+            await send_with_flood_wait(
+                bot.send_message,
                 int(request["user_id"]),
                 i18n.t(
                     request["lang"],
@@ -2635,7 +2649,9 @@ async def apply_payment_decision(
             reason=html.escape(reason),
         )
     with contextlib.suppress(TelegramAPIError):
-        await bot.send_message(int(request["user_id"]), text)
+        await send_with_flood_wait(
+            bot.send_message, int(request["user_id"]), text
+        )
     await clear_request_markup(bot, request)
     return "no", ""
 
@@ -2782,7 +2798,8 @@ async def handle_feedback(
     )
     owner_lang = user_lang(_owner_id)
     try:
-        await bot.send_message(
+        await send_with_flood_wait(
+            bot.send_message,
             _owner_id,
             i18n.t(
                 owner_lang,
@@ -2817,7 +2834,8 @@ async def handle_reply(
         await message.reply(i18n.t(lang, "reply_usage"))
         return
     try:
-        await bot.send_message(
+        await send_with_flood_wait(
+            bot.send_message,
             target,
             i18n.t(
                 user_lang(target),
