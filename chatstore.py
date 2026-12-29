@@ -116,6 +116,59 @@ def _encode(record: _Record) -> str:
     return base64.urlsafe_b64encode(zlib.compress(raw, 9)).decode("ascii")
 
 
+NOTE_LIMIT = 4000
+TITLE_LIMIT = 80
+
+
+def _note_text(record: _Record, lang: str) -> str:
+    return i18n.t(
+        lang,
+        "chat_note",
+        quality=record.quality or "best",
+        bitrate=record.bitrate or 192,
+        history=len(record.history),
+        follows=len(record.follows),
+        marker=NOTE_MARKER,
+        payload=_encode(record),
+    )
+
+
+def _fitted_note(record: _Record, lang: str) -> str:
+    """The note text, trimmed only as much as needed to fit one message."""
+    history = [dict(item) for item in record.history]
+    follows = [dict(item) for item in record.follows]
+
+    def render() -> str:
+        candidate = _Record(
+            lang=record.lang,
+            quality=record.quality,
+            bitrate=record.bitrate,
+            platform_quality=dict(record.platform_quality),
+            history=history,
+            follows=follows,
+            report=record.report,
+        )
+        return _note_text(candidate, lang)
+
+    text = render()
+    if len(text) <= NOTE_LIMIT:
+        return text
+    for item in history:
+        item["t"] = item["t"][:TITLE_LIMIT]
+    for item in follows:
+        item["t"] = item["t"][:TITLE_LIMIT]
+    text = render()
+    while len(text) > NOTE_LIMIT:
+        if history:
+            history.pop()
+        elif len(follows) > 1:
+            follows.pop()
+        else:
+            return text
+        text = render()
+    return text
+
+
 def _decode(payload: str) -> _Record:
     try:
         packed = base64.urlsafe_b64decode(payload.encode("ascii"))
@@ -324,16 +377,7 @@ class ChatNotes:
         async with lock:
             record = self._record(user_id)
             lang = record.lang if record.lang in i18n.LANGS else i18n.DEFAULT
-            text = i18n.t(
-                lang,
-                "chat_note",
-                quality=record.quality or "best",
-                bitrate=record.bitrate or 192,
-                history=len(record.history),
-                follows=len(record.follows),
-                marker=NOTE_MARKER,
-                payload=_encode(record),
-            )
+            text = _fitted_note(record, lang)
             note_id = self._note_ids.get(user_id)
             if note_id is not None:
                 try:
