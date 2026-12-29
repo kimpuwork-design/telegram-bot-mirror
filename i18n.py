@@ -874,12 +874,14 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": (
             "⚙️ <b>မူလ သတ်မှတ်ချက်များ</b>\n\n"
             "🎬 ဗီဒီယို အရည်အသွေး — {quality}\n"
+            "🌐 Platform အလိုက် — {platforms}\n"
             "🎵 MP3 bitrate — {bitrate} kbps\n\n"
             "ရွေးချယ်စရာ မက်ဆေ့ခ်ျက ⚡ ခလုတ်နဲ့ တစ်ချက်တည်း ဒေါင်းလုဒ်လုပ်နိုင်မယ်။"
         ),
         "en": (
             "⚙️ <b>Your defaults</b>\n\n"
             "🎬 Video quality — {quality}\n"
+            "🌐 Per-platform — {platforms}\n"
             "🎵 MP3 bitrate — {bitrate} kbps\n\n"
             "The ⚡ button on the choice message downloads with these settings in one tap."
         ),
@@ -887,6 +889,53 @@ _STRINGS: dict[str, dict[str, str]] = {
     "settings_saved": {
         "my": "သတ်မှတ်ချက် သိမ်းပြီးပါပြီ",
         "en": "Settings saved",
+    },
+    "settings_platform_button": {
+        "my": "🌐 Platform အလိုက် မူလအရည်အသွေး",
+        "en": "🌐 Per-platform default quality",
+    },
+    "settings_platform_none": {
+        "my": "မသတ်မှတ်",
+        "en": "Not set",
+    },
+    "settings_platform_clear": {
+        "my": "↩️ မသတ်မှတ်တော့ပါ",
+        "en": "↩️ Clear setting",
+    },
+    "settings_back": {
+        "my": "⬅️ နောက်သို့",
+        "en": "⬅️ Back",
+    },
+    "settings_platforms_header": {
+        "my": "🌐 <b>Platform အလိုက် မူလအရည်အသွေး</b>",
+        "en": "🌐 <b>Default quality by platform</b>",
+    },
+    "settings_platforms_line": {
+        "my": "• {platform} — {quality}",
+        "en": "• {platform} — {quality}",
+    },
+    "settings_platforms_hint": {
+        "my": (
+            "Platform တစ်ခုကို ရွေးပြီး အဲဒီ platform အတွက် မူလအရည်အသွေးကို "
+            "သတ်မှတ်ပါ။ မသတ်မှတ်ထားတဲ့ platform တွေမှာ အပေါ်က မူလ "
+            "အရည်အသွေးကို သုံးပါမယ်။"
+        ),
+        "en": (
+            "Pick a platform to set its default quality. Platforms without "
+            "one use the main default quality above."
+        ),
+    },
+    "settings_platform_prompt": {
+        "my": (
+            "🌐 <b>{platform}</b> — မူလအရည်အသွေး\n\n"
+            "လက်ရှိ — {quality}\n\n"
+            "ခလုတ်တစ်ခုကို နှိပ်ပြီး ရွေးပါ။"
+        ),
+        "en": (
+            "🌐 <b>{platform}</b> — default quality\n\n"
+            "Current — {quality}\n\n"
+            "Tap a button to choose."
+        ),
     },
     "tg_post_sent": {
         "my": "✅ ပို့ပြီးပါပြီ",

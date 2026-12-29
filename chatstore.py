@@ -36,6 +36,7 @@ class _Record:
     lang: str | None = None
     quality: str | None = None
     bitrate: int | None = None
+    platform_quality: dict[str, str] = field(default_factory=dict)
     history: list[dict[str, str]] = field(default_factory=list)
     favourites: list[dict[str, str]] = field(default_factory=list)
     follows: list[dict[str, str]] = field(default_factory=list)
@@ -46,6 +47,7 @@ class _Record:
             "l": self.lang,
             "q": self.quality,
             "b": self.bitrate,
+            "pq": self.platform_quality,
             "h": self.history,
             "f": self.favourites,
             "w": self.follows,
@@ -88,10 +90,22 @@ class _Record:
         quality = raw.get("q")
         bitrate = raw.get("b")
         report = raw.get("r")
+        platform_quality: dict[str, str] = {}
+        raw_platforms = raw.get("pq")
+        if isinstance(raw_platforms, dict):
+            for key, value in raw_platforms.items():
+                if (
+                    isinstance(key, str)
+                    and key
+                    and isinstance(value, str)
+                    and value in ("360", "720", "1080", "best")
+                ):
+                    platform_quality[key] = value
         return cls(
             lang=lang if isinstance(lang, str) else None,
             quality=quality if isinstance(quality, str) else None,
             bitrate=bitrate if isinstance(bitrate, int) else None,
+            platform_quality=platform_quality,
             history=pairs("h")[:MAX_HISTORY],
             favourites=pairs("f")[:MAX_FAVOURITES],
             follows=follows[:MAX_FOLLOWS],
@@ -171,6 +185,13 @@ class ChatNotes:
         value = self._record(user_id).bitrate
         return value if value in (128, 192, 320) else None
 
+    def platform_quality(self, user_id: int) -> dict[str, str]:
+        return dict(self._record(user_id).platform_quality)
+
+    def platform_quality_for(self, user_id: int, platform: str) -> str | None:
+        value = self._record(user_id).platform_quality.get(platform)
+        return value if value in ("360", "720", "1080", "best") else None
+
     def recent(self, user_id: int) -> list[Entry]:
         return [
             Entry(url=item["u"], title=item["t"])
@@ -201,6 +222,17 @@ class ChatNotes:
     def set_bitrate(self, user_id: int, bitrate: int) -> None:
         self._record(user_id).bitrate = bitrate
         self._touch(user_id)
+
+    def set_platform_quality(self, user_id: int, platform: str, quality: str) -> None:
+        if quality not in ("360", "720", "1080", "best"):
+            return
+        self._record(user_id).platform_quality[platform] = quality
+        self._touch(user_id)
+
+    def clear_platform_quality(self, user_id: int, platform: str) -> None:
+        record = self._record(user_id)
+        if record.platform_quality.pop(platform, None) is not None:
+            self._touch(user_id)
 
     def add_history(self, user_id: int, url: str, title: str) -> None:
         record = self._record(user_id)

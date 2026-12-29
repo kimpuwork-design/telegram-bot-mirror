@@ -759,6 +759,17 @@ function renderUsers(d) {
     const lang = u.language === "en" ? "en" : "my";
     const quality = u.quality || "best";
     const bitrate = Number(u.bitrate) || 192;
+    const platformNames = {
+      youtube: "YouTube", tiktok: "TikTok", facebook: "Facebook",
+      instagram: "Instagram", x: "X", pinterest: "Pinterest",
+      threads: "Threads", reddit: "Reddit", telegram: "Telegram",
+      direct: "Direct file", other: "Other",
+    };
+    const pq = u.platform_quality || {};
+    const pqParts = Object.keys(pq).filter(
+      k => ["360", "720", "1080", "best"].includes(pq[k])
+    ).map(k => (platformNames[k] || k) + " " + (pq[k] === "best" ? "⭐ Best" : pq[k] + "p"));
+    const pqText = pqParts.length ? pqParts.join(", ") : "မသတ်မှတ်";
     const hasOverride = u.quota_override != null;
     const qualityOptions = [["best", "⭐ Best"], ["1080", "1080p"], ["720", "720p"], ["360", "360p"]];
     let qualitySelect = "";
@@ -779,6 +790,7 @@ function renderUsers(d) {
       '<div class="kv"><span>ဘာသာစကား</span><b>' + (lang === "en" ? "English" : "မြန်မာ") + '</b></div>' +
       '<div class="kv"><span>မူလအရည်အသွေး</span><b>' +
         (quality === "best" ? "⭐ Best" : esc(quality) + "p") + '</b></div>' +
+      '<div class="kv"><span>Platform အလိုက်</span><b>' + esc(pqText) + '</b></div>' +
       '<div class="kv"><span>MP3 bitrate</span><b>' + esc(bitrate) + ' kbps</b></div>' +
       '<div class="kv"><span>အခမဲ့ trial</span><b>' +
         (u.trial_claimed ? "သုံးပြီး" : "မသုံးရသေး") + '</b></div>' +

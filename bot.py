@@ -396,10 +396,25 @@ def m4a_bitrate_keyboard(url_key: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[buttons])
 
 
-def user_quality(user_id: int) -> str:
+DEFAULT_QUALITIES = ("360", "720", "1080", "best")
+
+
+def platform_quality(user_id: int, platform: str) -> str | None:
+    """The user's default video quality for one platform, when they set it."""
+    if _notes is None or platform not in PLATFORMS:
+        return None
+    stored = _notes.platform_quality_for(user_id, platform)
+    return stored if stored in DEFAULT_QUALITIES else None
+
+
+def user_quality(user_id: int, platform: str | None = None) -> str:
+    if platform:
+        stored_platform = platform_quality(user_id, platform)
+        if stored_platform is not None:
+            return stored_platform
     if _notes is not None:
         stored = _notes.quality(user_id)
-        if stored in ("360", "720", "1080", "best"):
+        if stored in DEFAULT_QUALITIES:
             return stored
     return "best"
 
@@ -418,12 +433,32 @@ def quality_label(lang: str, code: str) -> str:
     return f"{code}p"
 
 
+def platform_quality_label(lang: str, user_id: int, platform: str) -> str:
+    code = platform_quality(user_id, platform)
+    if code is None:
+        return i18n.t(lang, "settings_platform_none")
+    if code == "best":
+        return "⭐ " + i18n.t(lang, "quality_best")
+    return f"{code}p"
+
+
+def platform_defaults_text(user_id: int, lang: str) -> str:
+    """The platforms this user set a default quality for, on one line."""
+    parts = [
+        f"{name} {platform_quality_label(lang, user_id, key)}"
+        for key, name in PLATFORMS.items()
+        if platform_quality(user_id, key) is not None
+    ]
+    return ", ".join(parts) if parts else i18n.t(lang, "settings_platform_none")
+
+
 def settings_text(user_id: int, lang: str) -> str:
     return i18n.t(
         lang,
         "settings_text",
         quality=quality_label(lang, user_quality(user_id)),
         bitrate=user_bitrate(user_id),
+        platforms=platform_defaults_text(user_id, lang),
     )
 
 
@@ -445,6 +480,9 @@ def settings_keyboard(user_id: int, lang: str) -> InlineKeyboardMarkup:
         "st:q:best",
         "success" if best_chosen else "primary",
     )
+    platform_button = button(
+        i18n.t(lang, "settings_platform_button"), "st:p", "primary"
+    )
     bitrate_row = []
     for kbps in BITRATES:
         chosen = int(kbps) == current_bitrate
@@ -455,8 +493,76 @@ def settings_keyboard(user_id: int, lang: str) -> InlineKeyboardMarkup:
             button(text, f"st:b:{kbps}", "success" if chosen else "primary")
         )
     return InlineKeyboardMarkup(
-        inline_keyboard=[quality_row, [best_button], bitrate_row]
+        inline_keyboard=[quality_row, [best_button], [platform_button], bitrate_row]
     )
+
+
+def settings_platforms_text(user_id: int, lang: str) -> str:
+    lines = [i18n.t(lang, "settings_platforms_header"), ""]
+    for key, name in PLATFORMS.items():
+        lines.append(
+            i18n.t(
+                lang,
+                "settings_platforms_line",
+                platform=name,
+                quality=platform_quality_label(lang, user_id, key),
+            )
+        )
+    lines += ["", i18n.t(lang, "settings_platforms_hint")]
+    return "\n".join(lines)
+
+
+def platform_settings_keyboard(user_id: int, lang: str) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for key, name in PLATFORMS.items():
+        code = platform_quality(user_id, key)
+        label = f"{name} — {platform_quality_label(lang, user_id, key)}"
+        rows.append([button(label, f"st:p:{key}", "success" if code else "primary")])
+    rows.append([button(i18n.t(lang, "settings_back"), "st:back", "primary")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def platform_quality_prompt_text(user_id: int, platform: str, lang: str) -> str:
+    return i18n.t(
+        lang,
+        "settings_platform_prompt",
+        platform=PLATFORMS.get(platform, platform),
+        quality=platform_quality_label(lang, user_id, platform),
+    )
+
+
+def platform_quality_keyboard(
+    user_id: int, platform: str, lang: str
+) -> InlineKeyboardMarkup:
+    current = platform_quality(user_id, platform)
+    options = list(QUALITY_CHOICES) + [
+        ("⭐ " + i18n.t(lang, "quality_best"), "best")
+    ]
+    rows: list[list[InlineKeyboardButton]] = []
+    for start in (0, 2):
+        row: list[InlineKeyboardButton] = []
+        for label, code in options[start : start + 2]:
+            chosen = code == current
+            row.append(
+                button(
+                    ("✅ " if chosen else "") + label,
+                    f"st:pq:{platform}:{code}",
+                    "success" if chosen else "primary",
+                )
+            )
+        rows.append(row)
+    if current is not None:
+        rows.append(
+            [
+                button(
+                    i18n.t(lang, "settings_platform_clear"),
+                    f"st:pd:{platform}",
+                    "danger",
+                )
+            ]
+        )
+    rows.append([button(i18n.t(lang, "settings_back"), "st:p", "primary")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def subtitle_mode_keyboard(
@@ -5079,7 +5185,7 @@ async def _send_follow_entries(
             lang=lang,
             url=entry.url,
             mode="video",
-            quality=user_quality(user_id),
+            quality=user_quality(user_id, url_platform(entry.url)),
             subtitle=None,
             title=entry.title,
             bitrate=user_bitrate(user_id),
@@ -6413,22 +6519,71 @@ async def on_settings(callback: CallbackQuery) -> None:
     assert callback.data is not None and callback.message is not None
     lang = user_lang(callback.from_user.id)
     parts = callback.data.split(":")
-    if len(parts) != 3 or _notes is None:
+    user_id = callback.from_user.id
+    if len(parts) < 2 or _notes is None:
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
         return
-    kind, value = parts[1], parts[2]
-    if kind == "q" and value in ("360", "720", "1080", "best"):
-        _notes.set_quality(callback.from_user.id, value)
+    kind = parts[1]
+    if kind == "p" and len(parts) == 2:
+        await callback.answer()
+        with contextlib.suppress(TelegramAPIError):
+            await callback.message.edit_text(
+                settings_platforms_text(user_id, lang),
+                reply_markup=platform_settings_keyboard(user_id, lang),
+            )
+        return
+    if kind == "back" and len(parts) == 2:
+        await callback.answer()
+        with contextlib.suppress(TelegramAPIError):
+            await callback.message.edit_text(
+                settings_text(user_id, lang),
+                reply_markup=settings_keyboard(user_id, lang),
+            )
+        return
+    if kind in ("p", "pd") and len(parts) == 3 and parts[2] in PLATFORMS:
+        platform = parts[2]
+        if kind == "pd":
+            _notes.clear_platform_quality(user_id, platform)
+            await callback.answer(i18n.t(lang, "settings_saved"))
+        else:
+            await callback.answer()
+        with contextlib.suppress(TelegramAPIError):
+            await callback.message.edit_text(
+                platform_quality_prompt_text(user_id, platform, lang),
+                reply_markup=platform_quality_keyboard(user_id, platform, lang),
+            )
+        return
+    if (
+        kind == "pq"
+        and len(parts) == 4
+        and parts[2] in PLATFORMS
+        and parts[3] in DEFAULT_QUALITIES
+    ):
+        platform, value = parts[2], parts[3]
+        _notes.set_platform_quality(user_id, platform, value)
+        await callback.answer(i18n.t(lang, "settings_saved"))
+        with contextlib.suppress(TelegramAPIError):
+            await callback.message.edit_text(
+                platform_quality_prompt_text(user_id, platform, lang),
+                reply_markup=platform_quality_keyboard(user_id, platform, lang),
+            )
+        return
+    if len(parts) != 3:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
+    value = parts[2]
+    if kind == "q" and value in DEFAULT_QUALITIES:
+        _notes.set_quality(user_id, value)
     elif kind == "b" and value in BITRATES:
-        _notes.set_bitrate(callback.from_user.id, int(value))
+        _notes.set_bitrate(user_id, int(value))
     else:
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
         return
     await callback.answer(i18n.t(lang, "settings_saved"))
     with contextlib.suppress(TelegramAPIError):
         await callback.message.edit_text(
-            settings_text(callback.from_user.id, lang),
-            reply_markup=settings_keyboard(callback.from_user.id, lang),
+            settings_text(user_id, lang),
+            reply_markup=settings_keyboard(user_id, lang),
         )
 
 
@@ -6442,9 +6597,13 @@ async def on_choice(callback: CallbackQuery, bot: Bot) -> None:
         return
 
     _, mode, quality, subcode, url_key = parts
+    url = _pending.get(url_key)
+    if not url:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
     if mode == "auto":
         mode = "video"
-        quality = user_quality(callback.from_user.id)
+        quality = user_quality(callback.from_user.id, url_platform(url))
     if mode not in ("video", "audio", "m4a", "flac") or quality not in (
         "best",
         "1080",
@@ -6457,11 +6616,6 @@ async def on_choice(callback: CallbackQuery, bot: Bot) -> None:
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
         return
     subtitle = None if subcode == "none" else subcode
-
-    url = _pending.get(url_key)
-    if not url:
-        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
-        return
 
     blocked = quota_exhausted(callback.from_user.id, lang)
     if blocked:
@@ -9179,7 +9333,15 @@ async def web_user_info(user_id: int) -> dict | None:
     language = _notes.language(user_id) if _notes is not None else None
     quality = _notes.quality(user_id) if _notes is not None else None
     bitrate = _notes.bitrate(user_id) if _notes is not None else None
-    saved = bool(language or quality or bitrate is not None)
+    platform_defaults = _notes.platform_quality(user_id) if _notes is not None else {}
+    platform_defaults = {
+        key: value
+        for key, value in platform_defaults.items()
+        if key in PLATFORMS and value in DEFAULT_QUALITIES
+    }
+    saved = bool(
+        language or quality or bitrate is not None or platform_defaults
+    )
     if not saved and _notes is not None:
         saved = bool(
             _notes.recent(user_id)
@@ -9212,6 +9374,7 @@ async def web_user_info(user_id: int) -> dict | None:
             quality if quality in ("360", "720", "1080", "best") else "best"
         ),
         "bitrate": bitrate if bitrate is not None else 192,
+        "platform_quality": platform_defaults,
         "trial_claimed": trial_claimed,
         "quota_override": override,
     }
