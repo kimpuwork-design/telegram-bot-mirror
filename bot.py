@@ -1153,15 +1153,19 @@ async def send_forward_file(
 ) -> None:
     """Send a delivered file to another chat using its file id."""
     if kind == "video":
-        await bot.send_video(
-            chat_id, file_id, caption=caption, supports_streaming=True
+        await send_with_flood_wait(
+            bot.send_video,
+            chat_id,
+            file_id,
+            caption=caption,
+            supports_streaming=True,
         )
     elif kind == "audio":
-        await bot.send_audio(chat_id, file_id, caption=caption)
+        await send_with_flood_wait(bot.send_audio, chat_id, file_id, caption=caption)
     elif kind == "photo":
-        await bot.send_photo(chat_id, file_id, caption=caption)
+        await send_with_flood_wait(bot.send_photo, chat_id, file_id, caption=caption)
     else:
-        await bot.send_document(chat_id, file_id, caption=caption)
+        await send_with_flood_wait(bot.send_document, chat_id, file_id, caption=caption)
 
 
 def parse_forward_target(text: str) -> int | str:
@@ -3813,7 +3817,8 @@ async def _send_account_post(
                 + i18n.t(lang, "part_caption", index=index, total=total)
             )
             part_key = new_forward_token()
-            sent = await bot.send_video(
+            sent = await send_with_flood_wait(
+                bot.send_video,
                 chat_id,
                 FSInputFile(part, filename=part.name),
                 caption=part_caption,
@@ -3830,7 +3835,8 @@ async def _send_account_post(
     file = FSInputFile(post.path, filename=post.path.name)
     timeout = upload_timeout(post.size)
     if post.kind in ("video", "video_note", "animation"):
-        sent = await bot.send_video(
+        sent = await send_with_flood_wait(
+            bot.send_video,
             chat_id,
             file,
             caption=caption,
@@ -3839,7 +3845,8 @@ async def _send_account_post(
             reply_markup=file_markup,
         )
     elif post.kind == "photo":
-        sent = await bot.send_photo(
+        sent = await send_with_flood_wait(
+            bot.send_photo,
             chat_id,
             file,
             caption=caption,
@@ -3847,7 +3854,8 @@ async def _send_account_post(
             reply_markup=file_markup,
         )
     elif post.kind in ("audio", "voice"):
-        sent = await bot.send_audio(
+        sent = await send_with_flood_wait(
+            bot.send_audio,
             chat_id,
             file,
             caption=caption,
@@ -3856,7 +3864,8 @@ async def _send_account_post(
             reply_markup=file_markup,
         )
     else:
-        sent = await bot.send_document(
+        sent = await send_with_flood_wait(
+            bot.send_document,
             chat_id,
             file,
             caption=caption,
@@ -4000,7 +4009,8 @@ async def _reupload_copy(bot: Bot, chat_id: int, copied: Message) -> Message:
             await bot.download(
                 copied.audio.file_id, destination=str(target), timeout=7200
             )
-            return await bot.send_audio(
+            return await send_with_flood_wait(
+                bot.send_audio,
                 chat_id,
                 FSInputFile(target, filename=name),
                 caption=caption,
@@ -4010,7 +4020,8 @@ async def _reupload_copy(bot: Bot, chat_id: int, copied: Message) -> Message:
             name = media_filename(media.file_name or "video.mp4", "video")
             target = workdir / name
             await bot.download(media.file_id, destination=str(target), timeout=7200)
-            return await bot.send_video(
+            return await send_with_flood_wait(
+                bot.send_video,
                 chat_id,
                 FSInputFile(target, filename=name),
                 caption=caption,
@@ -4025,7 +4036,8 @@ async def _reupload_copy(bot: Bot, chat_id: int, copied: Message) -> Message:
             )
             target = workdir / name
             await bot.download(document.file_id, destination=str(target), timeout=7200)
-            return await bot.send_document(
+            return await send_with_flood_wait(
+                bot.send_document,
                 chat_id,
                 FSInputFile(target, filename=name),
                 caption=caption,
@@ -4035,8 +4047,11 @@ async def _reupload_copy(bot: Bot, chat_id: int, copied: Message) -> Message:
             await bot.download(
                 copied.photo[-1].file_id, destination=str(target), timeout=600
             )
-            return await bot.send_photo(
-                chat_id, FSInputFile(target, filename="photo.jpg"), caption=caption
+            return await send_with_flood_wait(
+                bot.send_photo,
+                chat_id,
+                FSInputFile(target, filename="photo.jpg"),
+                caption=caption,
             )
         return copied
     finally:
@@ -4297,7 +4312,8 @@ async def _send_gallery_file(
                 + i18n.t(lang, "part_caption", index=number, total=total_parts)
             )
             part_key = new_forward_token()
-            sent = await bot.send_video(
+            sent = await send_with_flood_wait(
+                bot.send_video,
                 chat_id,
                 FSInputFile(part, filename=part.name),
                 caption=part_caption,
@@ -7076,13 +7092,15 @@ async def on_thumbnail(callback: CallbackQuery, bot: Bot) -> None:
     caption = i18n.t(lang, "thumbnail_caption", title=html.escape(title[:120]))
     chat_id = callback.message.chat.id
     try:
-        sent = await bot.send_photo(
+        sent = await send_with_flood_wait(
+            bot.send_photo,
             chat_id,
             BufferedInputFile(data, filename="thumbnail.jpg"),
             caption=caption,
         )
     except TelegramAPIError:
-        sent = await bot.send_document(
+        sent = await send_with_flood_wait(
+            bot.send_document,
             chat_id,
             BufferedInputFile(data, filename="thumbnail.jpg"),
             caption=caption,
@@ -7770,7 +7788,8 @@ async def _send_one(
         )
         for sub in result.subtitles:
             sub_key = new_forward_token()
-            sub_sent = await bot.send_document(
+            sub_sent = await send_with_flood_wait(
+                bot.send_document,
                 chat_id,
                 FSInputFile(sub, filename=sub.name),
                 caption=sub_caption,
@@ -7844,7 +7863,8 @@ async def _split_video_flow(
             + i18n.t(lang, "part_caption", index=index, total=total)
         )
         forward_key = new_forward_token()
-        sent = await bot.send_video(
+        sent = await send_with_flood_wait(
+            bot.send_video,
             chat_id,
             FSInputFile(part, filename=part.name),
             caption=caption,
@@ -7897,7 +7917,8 @@ async def _send_split_documents(
         progress.total = size
         caption = _split_caption(lang, name, index, total)
         forward_key = new_forward_token()
-        sent = await bot.send_document(
+        sent = await send_with_flood_wait(
+            bot.send_document,
             chat_id,
             FSInputFile(part, filename=part.name),
             caption=caption,
@@ -7984,7 +8005,8 @@ async def _send_direct_single(
         inline_keyboard=[[forward_button(forward_key, lang)]]
     )
     if suffix in AUDIO_EXT:
-        sent = await bot.send_audio(
+        sent = await send_with_flood_wait(
+            bot.send_audio,
             chat_id,
             file,
             caption=caption,
@@ -7993,7 +8015,8 @@ async def _send_direct_single(
             reply_markup=forward_markup,
         )
     elif suffix == ".mp4":
-        sent = await bot.send_video(
+        sent = await send_with_flood_wait(
+            bot.send_video,
             chat_id,
             file,
             caption=caption,
@@ -8002,7 +8025,8 @@ async def _send_direct_single(
             reply_markup=forward_markup,
         )
     else:
-        sent = await bot.send_document(
+        sent = await send_with_flood_wait(
+            bot.send_document,
             chat_id,
             file,
             caption=caption,
@@ -8054,7 +8078,8 @@ async def _split_direct_flow(
         progress.total = size
         caption = _split_caption(lang, name, number, total)
         forward_key = new_forward_token()
-        sent = await bot.send_document(
+        sent = await send_with_flood_wait(
+            bot.send_document,
             chat_id,
             FSInputFile(path, filename=path.name),
             caption=caption,
@@ -9036,7 +9061,8 @@ async def _media_flow(
                     inline_keyboard=[[forward_button(forward_key, lang)]]
                 )
                 if kind in ("video", "animation"):
-                    sent = await bot.send_video(
+                    sent = await send_with_flood_wait(
+                        bot.send_video,
                         chat_id,
                         file,
                         caption=caption,
@@ -9045,7 +9071,8 @@ async def _media_flow(
                         reply_markup=forward_markup,
                     )
                 elif kind in ("audio", "voice"):
-                    sent = await bot.send_audio(
+                    sent = await send_with_flood_wait(
+                        bot.send_audio,
                         chat_id,
                         file,
                         caption=caption,
@@ -9054,7 +9081,8 @@ async def _media_flow(
                         reply_markup=forward_markup,
                     )
                 else:
-                    sent = await bot.send_document(
+                    sent = await send_with_flood_wait(
+                        bot.send_document,
                         chat_id,
                         file,
                         caption=caption,
