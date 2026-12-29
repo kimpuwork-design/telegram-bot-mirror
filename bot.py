@@ -6518,6 +6518,9 @@ async def on_menu(callback: CallbackQuery) -> None:
     assert callback.data is not None and callback.message is not None
     action = callback.data.split(":", 1)[1]
     lang = user_lang(callback.from_user.id)
+    if action not in MENU_ITEMS:
+        await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
     if not menu_enabled(action):
         await callback.answer(i18n.t(lang, "feature_off"), show_alert=True)
         return
@@ -6912,6 +6915,12 @@ async def on_choice(callback: CallbackQuery, bot: Bot) -> None:
             title=title or filename_from_url(url),
         )
     )
+
+
+@router.callback_query(F.data.startswith("fv:"))
+async def on_retired_favourite(callback: CallbackQuery) -> None:
+    """Answer the old ⭐ buttons on files sent before favourites were removed."""
+    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("cp:"))
