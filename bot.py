@@ -5480,6 +5480,15 @@ async def _send_follow_entries(
         )
 
 
+def clear_pending_prompts(command: str, chat_id: int, user_id: int) -> None:
+    """Drop half-finished prompts so a later message is not taken for an answer."""
+    _reject_waiting.pop(user_id, None)
+    _trim_waiting.pop((chat_id, user_id), None)
+    if command != "/cancel":
+        _promo_waiting.discard(user_id)
+        _premium_pending.pop(user_id, None)
+
+
 @router.message(F.text)
 async def on_message(message: Message, bot: Bot) -> None:
     global _autodelete_minutes, _group_auto, _maintenance
@@ -5494,8 +5503,7 @@ async def on_message(message: Message, bot: Bot) -> None:
         text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
     )
     if command and message.from_user is not None:
-        _reject_waiting.pop(message.from_user.id, None)
-        _trim_waiting.pop((message.chat.id, message.from_user.id), None)
+        clear_pending_prompts(command, message.chat.id, message.from_user.id)
     if message.from_user is not None and message.from_user.id in _announce_pending:
         lang = user_lang(message.from_user.id)
         if not text.startswith("/"):
