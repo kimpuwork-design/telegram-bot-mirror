@@ -1650,6 +1650,18 @@ _STRINGS: dict[str, dict[str, str]] = {
             "   📝 {reason}"
         ),
     },
+    "payment_slip_button": {
+        "my": "🧾 ပြေစာ",
+        "en": "🧾 Receipt",
+    },
+    "payment_slip_missing": {
+        "my": "🧾 ဒီပြေစာကို မတွေ့တော့ပါ — /subhistory ကို ပြန်ခေါ်ပါ။",
+        "en": "🧾 That receipt is no longer available — send /subhistory again.",
+    },
+    "payment_slip_failed": {
+        "my": "❌ ပြေစာကို ပြန်ပို့လို့ မရပါ။",
+        "en": "❌ Could not resend the receipt.",
+    },
     "mypayments_header": {
         "my": "🧾 <b>သင့် ငွေပေးချေမှု မှတ်တမ်း</b>",
         "en": "🧾 <b>Your payments</b>",

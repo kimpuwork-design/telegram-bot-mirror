@@ -187,6 +187,7 @@ _reject_waiting: dict[int, str] = {}
 _promo_codes: dict[int, str] = {}
 _premium_pending: dict[int, dict[str, str]] = {}
 _premium_requests: dict[str, dict] = {}
+_payment_slips: dict[str, str] = {}
 _fav_tokens: dict[str, tuple[str, str]] = {}
 _failed_links: dict[int, list[str]] = {}
 _stats: StatsStore | None = None
@@ -1796,6 +1797,24 @@ def payment_lines_text(lang: str, entries: list[dict], own: bool) -> str:
     return "\n".join(lines)
 
 
+def payment_slip_keyboard(lang: str, entries: list[dict]) -> InlineKeyboardMarkup | None:
+    """A receipt button for each /subhistory record that has a slip."""
+    label = i18n.t(lang, "payment_slip_button")
+    rows: list[list[InlineKeyboardButton]] = []
+    for entry in entries:
+        file_id = str(entry.get("slip", "") or "")
+        if not file_id:
+            continue
+        token = secrets.token_hex(6)
+        _payment_slips[token] = file_id
+        rows.append([button(label, f"slip:{token}")])
+    while len(_payment_slips) > 500:
+        _payment_slips.pop(next(iter(_payment_slips)), None)
+    if not rows:
+        return None
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def money_text(ks: int, usdt: float) -> str:
     """A Ks / USDT total as one line, for the revenue summary."""
     parts: list[str] = []
@@ -2387,6 +2406,70 @@ async def on_premium_decide(callback: CallbackQuery, bot: Bot) -> None:
     await mark_premium_request(
         callback.message, i18n.t(lang, "premium_approved_note", until=until[:10])
     )
+
+
+SLIP_SUFFIXES = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+    "video/mp4": ".mp4",
+    "application/pdf": ".pdf",
+}
+
+
+async def resend_payment_slip(bot: Bot, chat_id: int, file_id: str) -> bool:
+    """Send one payment slip again: photo or video when it is one, else a file."""
+    try:
+        remote = await bot.get_file(file_id)
+    except TelegramAPIError:
+        remote = None
+    if remote is not None and remote.file_path:
+        mime = _slip_mime(remote.file_path)
+        try:
+            if mime.startswith("image/"):
+                await send_with_flood_wait(bot.send_photo, chat_id, file_id)
+            elif mime.startswith("video/"):
+                await send_with_flood_wait(bot.send_video, chat_id, file_id)
+            else:
+                await send_with_flood_wait(bot.send_document, chat_id, file_id)
+            return True
+        except TelegramAPIError:
+            log.info("sending payment slip %s by id failed, downloading it", file_id)
+    slip = await web_payment_slip(file_id)
+    if slip is None:
+        return False
+    data, mime = slip
+    upload = BufferedInputFile(data, filename="slip" + SLIP_SUFFIXES.get(mime, ".bin"))
+    try:
+        if mime.startswith("image/"):
+            await send_with_flood_wait(bot.send_photo, chat_id, upload)
+        elif mime.startswith("video/"):
+            await send_with_flood_wait(bot.send_video, chat_id, upload)
+        else:
+            await send_with_flood_wait(bot.send_document, chat_id, upload)
+    except TelegramAPIError:
+        log.exception("resending payment slip failed")
+        return False
+    return True
+
+
+@router.callback_query(F.data.startswith("slip:"))
+async def on_payment_slip(callback: CallbackQuery, bot: Bot) -> None:
+    assert callback.data is not None and callback.message is not None
+    lang = user_lang(callback.from_user.id)
+    if _owner_id is None or callback.from_user.id != _owner_id:
+        await callback.answer(i18n.t(lang, "admin_denied"), show_alert=True)
+        return
+    token = callback.data.split(":", 1)[1]
+    file_id = _payment_slips.get(token)
+    if not file_id:
+        await callback.answer(i18n.t(lang, "payment_slip_missing"), show_alert=True)
+        return
+    await callback.answer()
+    if await resend_payment_slip(bot, callback.message.chat.id, file_id):
+        return
+    await callback.message.answer(i18n.t(lang, "payment_slip_failed"))
 
 
 CLEAR_TARGETS = ("history", "favorites", "follows", "all")
@@ -5422,14 +5505,20 @@ async def on_message(message: Message, bot: Bot) -> None:
                 )
                 return
             header = i18n.t(lang, "subhistory_user_header", user_id=target_id)
-            await message.reply(header + "\n\n" + payment_lines_text(lang, rows, False))
+            await message.reply(
+                header + "\n\n" + payment_lines_text(lang, rows, False),
+                reply_markup=payment_slip_keyboard(lang, rows),
+            )
             return
         rows = _payments.recent(50) if _payments is not None else []
         if not rows:
             await message.reply(i18n.t(lang, "subhistory_empty"))
             return
         header = i18n.t(lang, "subhistory_header")
-        await message.reply(header + "\n\n" + payment_lines_text(lang, rows, False))
+        await message.reply(
+            header + "\n\n" + payment_lines_text(lang, rows, False),
+            reply_markup=payment_slip_keyboard(lang, rows),
+        )
         return
 
     if command == "/setpremium":
