@@ -982,6 +982,10 @@ async def handle_trim(
     if parsed is None:
         await message.reply(i18n.t(lang, "trim_invalid"))
         return
+    blocked = url_blocked_message(message.from_user.id, lang, url)
+    if blocked:
+        await message.reply(blocked)
+        return
     start, end = parsed
 
     status = await message.reply(i18n.t(lang, "status_checking"))
@@ -6944,6 +6948,12 @@ async def on_choice(callback: CallbackQuery, bot: Bot) -> None:
         return
     subtitle = None if subcode == "none" else subcode
 
+    blocked = url_blocked_message(callback.from_user.id, lang, url)
+    if blocked:
+        await callback.answer()
+        await replace_with_text(bot, callback.message, blocked)
+        return
+
     blocked = quota_exhausted(callback.from_user.id, lang)
     if blocked:
         await callback.answer()
@@ -7058,6 +7068,12 @@ async def on_compress(callback: CallbackQuery, bot: Bot) -> None:
         await callback.answer(i18n.t(lang, "expired"), show_alert=True)
         return
 
+    blocked = url_blocked_message(callback.from_user.id, lang, url)
+    if blocked:
+        await callback.answer()
+        await replace_with_text(bot, callback.message, blocked)
+        return
+
     blocked = quota_exhausted(callback.from_user.id, lang)
     if blocked:
         await callback.answer()
@@ -7097,6 +7113,11 @@ async def on_thumbnail(callback: CallbackQuery, bot: Bot) -> None:
     url = _pending.get(url_key)
     if not url:
         await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+    blocked = url_blocked_message(callback.from_user.id, lang, url)
+    if blocked:
+        await callback.answer()
+        await replace_with_text(bot, callback.message, blocked)
         return
     thumbnail = _thumbnails.get(url_key)
     if not thumbnail:
@@ -7147,7 +7168,7 @@ async def on_thumbnail(callback: CallbackQuery, bot: Bot) -> None:
 
 
 @router.callback_query(F.data.startswith("tr:"))
-async def on_trim(callback: CallbackQuery) -> None:
+async def on_trim(callback: CallbackQuery, bot: Bot) -> None:
     assert callback.data is not None and callback.message is not None
     lang = user_lang(callback.from_user.id)
     blocked = download_blocked_message(callback.from_user.id, lang)
@@ -7158,6 +7179,11 @@ async def on_trim(callback: CallbackQuery) -> None:
     url = _pending.get(url_key)
     if not url:
         await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+    blocked = url_blocked_message(callback.from_user.id, lang, url)
+    if blocked:
+        await callback.answer()
+        await replace_with_text(bot, callback.message, blocked)
         return
 
     await callback.answer()
@@ -7201,6 +7227,12 @@ async def on_subtitle_mode(callback: CallbackQuery, bot: Bot) -> None:
     url = _pending.get(url_key)
     if not url:
         await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+
+    blocked = url_blocked_message(callback.from_user.id, lang, url)
+    if blocked:
+        await callback.answer()
+        await replace_with_text(bot, callback.message, blocked)
         return
 
     blocked = quota_exhausted(callback.from_user.id, lang)
@@ -7280,6 +7312,12 @@ async def on_bitrate(callback: CallbackQuery, bot: Bot) -> None:
         await callback.answer(i18n.t(lang, "expired"), show_alert=True)
         return
 
+    blocked = url_blocked_message(callback.from_user.id, lang, url)
+    if blocked:
+        await callback.answer()
+        await replace_with_text(bot, callback.message, blocked)
+        return
+
     blocked = quota_exhausted(callback.from_user.id, lang)
     if blocked:
         await callback.answer()
@@ -7327,6 +7365,12 @@ async def on_m4a_bitrate(callback: CallbackQuery, bot: Bot) -> None:
     url = _pending.get(url_key)
     if not url:
         await callback.answer(i18n.t(lang, "expired"), show_alert=True)
+        return
+
+    blocked = url_blocked_message(callback.from_user.id, lang, url)
+    if blocked:
+        await callback.answer()
+        await replace_with_text(bot, callback.message, blocked)
         return
 
     blocked = quota_exhausted(callback.from_user.id, lang)
