@@ -1976,19 +1976,22 @@ async def export_payments(bot: Bot, message: Message, lang: str) -> None:
         shutil.rmtree(workdir, ignore_errors=True)
 
 
-def payment_lines_text(lang: str, entries: list[dict], own: bool) -> str:
-    """One line per approved payment, newest first as given."""
+def payment_lines_text(
+    lang: str, entries: list[dict], own: bool
+) -> tuple[str, int]:
+    """One line per payment, newest first, and how many rows fitted."""
     key = "mypayments_line" if own else "payment_line"
     rejected_key = "mypayments_rejected_line" if own else "payment_rejected_line"
     lines: list[str] = []
     used = 0
+    shown = 0
     for index, entry in enumerate(entries, 1):
         at = str(entry.get("at", ""))[:16].replace("T", " ")
         fields: dict[str, object] = {
             "index": index,
-            "plan": entry.get("plan", ""),
+            "plan": html.escape(str(entry.get("plan", ""))),
             "days": entry.get("days", ""),
-            "method": entry.get("method", ""),
+            "method": html.escape(str(entry.get("method", ""))),
             "at": at + " UTC",
         }
         if not own:
@@ -2002,7 +2005,10 @@ def payment_lines_text(lang: str, entries: list[dict], own: bool) -> str:
             break
         lines.append(line)
         used += len(line) + 1
-    return "\n".join(lines)
+        shown = index
+    if shown < len(entries):
+        lines.append(i18n.t(lang, "summary_more", count=len(entries) - shown))
+    return "\n".join(lines), shown
 
 
 def payment_slip_keyboard(lang: str, entries: list[dict]) -> InlineKeyboardMarkup | None:
@@ -5849,7 +5855,8 @@ async def on_message(message: Message, bot: Bot) -> None:
                 await message.reply(i18n.t(lang, "mypayments_empty"))
                 return
             header = i18n.t(lang, "mypayments_header")
-            await message.reply(header + "\n\n" + payment_lines_text(lang, rows, True))
+            body, _shown = payment_lines_text(lang, rows, True)
+            await message.reply(header + "\n\n" + body)
             return
         pieces = text.split()
         if len(pieces) > 2:
@@ -5874,9 +5881,10 @@ async def on_message(message: Message, bot: Bot) -> None:
                 )
                 return
             header = i18n.t(lang, "subhistory_user_header", user_id=target_id)
+            body, shown = payment_lines_text(lang, rows, False)
             await message.reply(
-                header + "\n\n" + payment_lines_text(lang, rows, False),
-                reply_markup=payment_slip_keyboard(lang, rows),
+                header + "\n\n" + body,
+                reply_markup=payment_slip_keyboard(lang, rows[:shown]),
             )
             return
         rows = _payments.recent(50) if _payments is not None else []
@@ -5884,9 +5892,10 @@ async def on_message(message: Message, bot: Bot) -> None:
             await message.reply(i18n.t(lang, "subhistory_empty"))
             return
         header = i18n.t(lang, "subhistory_header")
+        body, shown = payment_lines_text(lang, rows, False)
         await message.reply(
-            header + "\n\n" + payment_lines_text(lang, rows, False),
-            reply_markup=payment_slip_keyboard(lang, rows),
+            header + "\n\n" + body,
+            reply_markup=payment_slip_keyboard(lang, rows[:shown]),
         )
         return
 
