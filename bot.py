@@ -3597,6 +3597,7 @@ async def start_link_file(bot: Bot, message: Message, lang: str) -> None:
 
 # -------------------------------------------------------------------- handlers
 
+LOGIN_STATE_TTL = 30 * 60
 LOGIN_ERROR_KEYS = {
     "phone": "tglogin_error_phone",
     "code": "tglogin_error_code",
@@ -3633,9 +3634,18 @@ async def hide_message(message: Message) -> None:
         await message.delete()
 
 
+def login_state_stale(state: dict[str, str]) -> bool:
+    """Whether an unfinished /tglogin flow has waited too long."""
+    try:
+        started = float(state.get("at", ""))
+    except (TypeError, ValueError):
+        return True
+    return time.time() - started > LOGIN_STATE_TTL
+
+
 async def start_login(message: Message, lang: str) -> None:
     user_id = message.from_user.id
-    state: dict[str, str] = {"step": "api_id"}
+    state: dict[str, str] = {"step": "api_id", "at": str(time.time())}
     if _tg_api_id is not None and _tg_api_hash:
         state["api_id"] = str(_tg_api_id)
         state["api_hash"] = _tg_api_hash
@@ -3706,6 +3716,7 @@ async def continue_login(message: Message, text: str, lang: str) -> None:
         code = re.sub(r"\D", "", value)
         if not code:
             await message.reply(i18n.t(lang, "tglogin_ask_code"))
+            await hide_message(message)
             return
         try:
             account = await telegram_user.submit_code(user_id, code)
@@ -3716,6 +3727,7 @@ async def continue_login(message: Message, text: str, lang: str) -> None:
             return
         except AccountError as exc:
             await message.reply(login_error_text(lang, exc))
+            await hide_message(message)
             return
         _login_state.pop(user_id, None)
         if _accounts is not None:
@@ -3732,6 +3744,7 @@ async def continue_login(message: Message, text: str, lang: str) -> None:
             account = await telegram_user.submit_password(user_id, value)
         except AccountError as exc:
             await message.reply(login_error_text(lang, exc))
+            await hide_message(message)
             return
         _login_state.pop(user_id, None)
         if _accounts is not None:
@@ -5418,11 +5431,21 @@ async def on_message(message: Message, bot: Bot) -> None:
             _announce_pending.discard(message.from_user.id)
 
     if message.from_user is not None and message.from_user.id in _login_state:
-        if not text.startswith("/"):
+        state = _login_state[message.from_user.id]
+        if login_state_stale(state):
+            _login_state.pop(message.from_user.id, None)
+            await telegram_user.cancel(message.from_user.id)
+            if not text.startswith("/") and not extract_urls(text):
+                await message.reply(
+                    i18n.t(user_lang(message.from_user.id), "tglogin_error_expired")
+                )
+                return
+        elif not text.startswith("/"):
             await continue_login(message, text, user_lang(message.from_user.id))
             return
-        _login_state.pop(message.from_user.id, None)
-        await telegram_user.cancel(message.from_user.id)
+        else:
+            _login_state.pop(message.from_user.id, None)
+            await telegram_user.cancel(message.from_user.id)
 
     if (
         message.from_user is not None
