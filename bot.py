@@ -4706,6 +4706,10 @@ async def on_tgchat_media(callback: CallbackQuery, bot: Bot) -> None:
     source, item = entries[index]
     status = callback.message
     user_id = callback.from_user.id
+    blocked = download_blocked_message(user_id, lang)
+    if blocked:
+        await callback.answer(blocked, show_alert=True)
+        return
     blocked = platform_block_message(user_id, lang, "telegram")
     if blocked:
         await callback.answer()
@@ -6560,6 +6564,10 @@ async def on_options(callback: CallbackQuery, bot: Bot) -> None:
     """Re-open the format choices for a link that was already downloaded."""
     assert callback.data is not None and callback.message is not None
     lang = user_lang(callback.from_user.id)
+    blocked = download_blocked_message(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer(blocked, show_alert=True)
+        return
     url = _pending.get(callback.data.split(":", 1)[1])
     if not url:
         await callback.answer(i18n.t(lang, "expired"), show_alert=True)
