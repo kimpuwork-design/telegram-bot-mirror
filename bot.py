@@ -2992,6 +2992,17 @@ def extract_urls(text: str) -> list[str]:
     return urls
 
 
+TELEGRAM_LINK_HOSTS = {"t.me", "telegram.me", "telegram.dog"}
+
+
+def looks_like_download_link(text: str) -> bool:
+    """Whether a typed message is a link to download, not a forward target."""
+    return any(
+        (urlparse(url).hostname or "").lower() not in TELEGRAM_LINK_HOSTS
+        for url in extract_urls(text)
+    )
+
+
 def parse_telegram_post_link(url: str) -> tuple[str, int] | None:
     """A t.me post link as (chat id for the Bot API, message id), or None."""
     match = TG_POST_RE.match((url or "").strip())
@@ -3981,32 +3992,39 @@ async def _reupload_copy(bot: Bot, chat_id: int, copied: Message) -> Message:
     try:
         caption = html.escape((copied.caption or copied.text or "")[:1000])
         if copied.audio is not None:
-            target = workdir / (copied.audio.file_name or "audio.mp3")
+            name = media_filename(copied.audio.file_name or "audio.mp3", "audio")
+            target = workdir / name
             await bot.download(
                 copied.audio.file_id, destination=str(target), timeout=7200
             )
             return await bot.send_audio(
                 chat_id,
-                FSInputFile(target, filename=copied.audio.file_name or target.name),
+                FSInputFile(target, filename=name),
                 caption=caption,
             )
         if copied.video is not None or copied.animation is not None:
             media = copied.video or copied.animation
-            target = workdir / (media.file_name or "video.mp4")
+            name = media_filename(media.file_name or "video.mp4", "video")
+            target = workdir / name
             await bot.download(media.file_id, destination=str(target), timeout=7200)
             return await bot.send_video(
                 chat_id,
-                FSInputFile(target, filename=media.file_name or target.name),
+                FSInputFile(target, filename=name),
                 caption=caption,
                 supports_streaming=True,
             )
         if copied.document is not None:
             document = copied.document
-            target = workdir / (document.file_name or "file")
+            name = (
+                media_filename(document.file_name, "document")
+                if document.file_name
+                else "file"
+            )
+            target = workdir / name
             await bot.download(document.file_id, destination=str(target), timeout=7200)
             return await bot.send_document(
                 chat_id,
-                FSInputFile(target, filename=document.file_name or target.name),
+                FSInputFile(target, filename=name),
                 caption=caption,
             )
         if copied.photo:
@@ -5453,8 +5471,9 @@ async def on_message(message: Message, bot: Bot) -> None:
         and not text.startswith("/")
     ):
         token = _forward_pending.pop(message.from_user.id)
-        await finish_forward(bot, message, message.from_user.id, token, text)
-        return
+        if not looks_like_download_link(text):
+            await finish_forward(bot, message, message.from_user.id, token, text)
+            return
 
     if (
         message.from_user is not None
@@ -5476,35 +5495,39 @@ async def on_message(message: Message, bot: Bot) -> None:
         and not text.startswith("/")
     ):
         _promo_waiting.discard(message.from_user.id)
-        lang = user_lang(message.from_user.id)
-        code = text.strip().upper()
-        percent = _promos.get(code) if _promos is not None else None
-        if percent is None:
-            await message.reply(i18n.t(lang, "promocode_invalid"))
-            return
-        _promo_codes[message.from_user.id] = code
-        await message.reply(
-            i18n.t(
-                lang,
-                "premium_promo_applied",
-                code=html.escape(code),
-                percent=percent,
+        if not extract_urls(text):
+            lang = user_lang(message.from_user.id)
+            code = text.strip().upper()
+            percent = _promos.get(code) if _promos is not None else None
+            if percent is None:
+                await message.reply(i18n.t(lang, "promocode_invalid"))
+                return
+            _promo_codes[message.from_user.id] = code
+            await message.reply(
+                i18n.t(
+                    lang,
+                    "premium_promo_applied",
+                    code=html.escape(code),
+                    percent=percent,
+                )
             )
-        )
-        await message.answer(
-            premium_text(message.from_user.id, lang),
-            reply_markup=premium_keyboard(message.from_user.id, lang),
-            disable_web_page_preview=True,
-        )
-        return
+            await message.answer(
+                premium_text(message.from_user.id, lang),
+                reply_markup=premium_keyboard(message.from_user.id, lang),
+                disable_web_page_preview=True,
+            )
+            return
 
     if (
         message.from_user is not None
         and message.from_user.id in _premium_pending
         and not text.startswith("/")
     ):
-        await handle_premium_receipt(bot, message, user_lang(message.from_user.id))
-        return
+        if extract_urls(text):
+            _premium_pending.pop(message.from_user.id, None)
+        else:
+            await handle_premium_receipt(bot, message, user_lang(message.from_user.id))
+            return
 
     if command == "/cancel":
         lang = user_lang(message.from_user.id)
@@ -6674,6 +6697,7 @@ async def on_forward_quick(callback: CallbackQuery, bot: Bot) -> None:
     ):
         await callback.answer(i18n.t(lang, "forward_expired"), show_alert=True)
         return
+    _forward_pending.pop(callback.from_user.id, None)
     await callback.answer()
     await finish_forward(
         bot, callback.message, callback.from_user.id, token, targets[int(index_text)]
