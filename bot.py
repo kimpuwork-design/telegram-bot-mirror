@@ -1161,7 +1161,7 @@ async def send_forward_file(
             supports_streaming=True,
         )
     elif kind == "audio":
-        await send_with_flood_wait(bot.send_audio, chat_id, file_id, caption=caption)
+        await send_audio_or_file(bot, chat_id, file_id, caption)
     elif kind == "photo":
         await send_with_flood_wait(bot.send_photo, chat_id, file_id, caption=caption)
     else:
@@ -3155,6 +3155,31 @@ async def send_with_flood_wait(call, *args, **kwargs):
     return await call(*args, **kwargs)
 
 
+async def send_audio_or_file(
+    bot: Bot,
+    chat_id: int,
+    file,
+    caption: str,
+    title: str = "",
+    request_timeout: float | None = None,
+    reply_markup: InlineKeyboardMarkup | None = None,
+) -> Message:
+    """Send audio as a music file; send it as a document if Telegram refuses it."""
+    common: dict = {"caption": caption}
+    if request_timeout is not None:
+        common["request_timeout"] = request_timeout
+    if reply_markup is not None:
+        common["reply_markup"] = reply_markup
+    audio_args = dict(common)
+    if title:
+        audio_args["title"] = title
+    try:
+        return await send_with_flood_wait(bot.send_audio, chat_id, file, **audio_args)
+    except TelegramAPIError:
+        log.info("Telegram refused audio %r; sending it as a document", title or "file")
+        return await send_with_flood_wait(bot.send_document, chat_id, file, **common)
+
+
 async def _wait_for_memory(cancel: threading.Event | None) -> None:
     """Pause a starting download while the server is nearly out of free RAM."""
     deadline = asyncio.get_running_loop().time() + SLOT_MEMORY_WAIT_SECONDS
@@ -3854,11 +3879,11 @@ async def _send_account_post(
             reply_markup=file_markup,
         )
     elif post.kind in ("audio", "voice"):
-        sent = await send_with_flood_wait(
-            bot.send_audio,
+        sent = await send_audio_or_file(
+            bot,
             chat_id,
             file,
-            caption=caption,
+            caption,
             title=post.path.stem[:64],
             request_timeout=timeout,
             reply_markup=file_markup,
@@ -4009,11 +4034,11 @@ async def _reupload_copy(bot: Bot, chat_id: int, copied: Message) -> Message:
             await bot.download(
                 copied.audio.file_id, destination=str(target), timeout=7200
             )
-            return await send_with_flood_wait(
-                bot.send_audio,
+            return await send_audio_or_file(
+                bot,
                 chat_id,
                 FSInputFile(target, filename=name),
-                caption=caption,
+                caption,
             )
         if copied.video is not None or copied.animation is not None:
             media = copied.video or copied.animation
@@ -4356,11 +4381,11 @@ async def _send_gallery_file(
             reply_markup=forward_markup,
         )
     elif suffix in GALLERY_AUDIO_EXT:
-        sent = await send_with_flood_wait(
-            bot.send_audio,
+        sent = await send_audio_or_file(
+            bot,
             chat_id,
             file,
-            caption=caption,
+            caption,
             title=path.stem[:64],
             request_timeout=timeout,
             reply_markup=forward_markup,
@@ -7749,11 +7774,11 @@ async def _send_one(
     file_markup = delivery_keyboard(url, lang, forward_key=forward_key)
 
     if suffix in AUDIO_EXT and suffix != ".flac":
-        sent = await send_with_flood_wait(
-            bot.send_audio,
+        sent = await send_audio_or_file(
+            bot,
             chat_id,
             file,
-            caption=caption,
+            caption,
             title=path.stem[:64],
             request_timeout=timeout,
             reply_markup=file_markup,
@@ -8005,11 +8030,11 @@ async def _send_direct_single(
         inline_keyboard=[[forward_button(forward_key, lang)]]
     )
     if suffix in AUDIO_EXT:
-        sent = await send_with_flood_wait(
-            bot.send_audio,
+        sent = await send_audio_or_file(
+            bot,
             chat_id,
             file,
-            caption=caption,
+            caption,
             title=Path(display).stem[:64],
             request_timeout=timeout,
             reply_markup=forward_markup,
@@ -9071,11 +9096,11 @@ async def _media_flow(
                         reply_markup=forward_markup,
                     )
                 elif kind in ("audio", "voice"):
-                    sent = await send_with_flood_wait(
-                        bot.send_audio,
+                    sent = await send_audio_or_file(
+                        bot,
                         chat_id,
                         file,
-                        caption=caption,
+                        caption,
                         title=path.stem[:64],
                         request_timeout=timeout,
                         reply_markup=forward_markup,
