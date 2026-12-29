@@ -5250,6 +5250,8 @@ async def _report_loop(bot: Bot) -> None:
 async def _check_follows(bot: Bot) -> None:
     if _downloader is None or _notes is None:
         return
+    if _maintenance:
+        return
     user_ids = _stats.user_ids() if _stats is not None else []
     sending: list[asyncio.Task] = []
     for user_id in user_ids:
