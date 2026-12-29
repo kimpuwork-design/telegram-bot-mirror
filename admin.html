@@ -243,7 +243,7 @@
 <div id="toast"></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
-const app = { data: null, user: null, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "" };
+const app = { data: null, user: null, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "", railwayBusy: false };
 let reloadTimer = null;
 
 const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
@@ -409,6 +409,55 @@ function updateStatus(jobs, uptimeSec) {
   pill.classList.toggle("busy", running > 0 || waiting > 0);
 }
 
+function railwayCardHtml(r) {
+  r = r || { configured: false };
+  let html = '<div class="card"><h2>🚂 Railway Credit</h2>';
+  if (!r.configured) {
+    html += '<p class="empty">RAILWAY_API_TOKEN မထည့်ရသေးပါ — Railway → Account → Tokens မှာ token ဖန်တီးပြီး Variables မှာ RAILWAY_API_TOKEN ထည့်ပါ။</p></div>';
+    return html;
+  }
+  if (!r.ok) {
+    if (r.pending) {
+      html += '<p class="empty">ရယူနေသည်…</p></div>';
+      return html;
+    }
+    html += '<p class="empty">မရနိုင်ပါ — ' + esc(r.message || "error") + '</p></div>';
+    return html;
+  }
+  const credit = r.credit == null ? "-" : "$" + Number(r.credit).toFixed(2);
+  const usage = r.usage == null ? "-" : "$" + Number(r.usage).toFixed(2);
+  html += '<div class="row" style="justify-content:space-between;align-items:flex-end">' +
+    '<div><span class="tiny muted">လက်ကျန် Credit</span>' +
+    '<div style="font-size:24px;font-weight:700">' + esc(credit) + '</div></div>' +
+    '<span class="muted tiny">ဒီလ သုံးပြီး ' + esc(usage) + '</span></div>';
+  if ((r.workspaces || []).length) {
+    html += '<div class="tiny muted" style="margin-top:6px">Workspace: ' + esc(r.workspaces.join(", ")) + '</div>';
+  }
+  if (r.at) {
+    html += '<div class="tiny muted">ရယူချိန် ' + esc(fmtTime(r.at)) + ' (မြန်မာချိန်)</div>';
+  }
+  html += '<div class="row" style="margin-top:8px"><button class="btn ghost tiny" id="railway-refresh">↻ အသစ်ရယူ</button></div>';
+  html += '</div>';
+  return html;
+}
+
+async function refreshRailway() {
+  if (app.railwayBusy) return;
+  app.railwayBusy = true;
+  try {
+    const res = await fetch("api/railway/refresh", { method: "POST" });
+    if (!res.ok) return;
+    const json = await res.json();
+    if (app.data && json.data) {
+      app.data.railway = json.data;
+      renderOverview(app.data);
+    }
+  } catch (err) {
+  } finally {
+    app.railwayBusy = false;
+  }
+}
+
 function renderOverview(d) {
   const s = d.stats || { downloads: 0, users: 0, failed_links: 0 };
   const mem = d.memory_info || null;
@@ -425,14 +474,18 @@ function renderOverview(d) {
     '<div class="stat"><span>လက်ရှိ Subscriber</span><b>' + esc(active) + '</b></div>' +
     '<div class="stat"><span>ဒီလ ငွေဝင်မှု</span><b class="small">' + esc(month) + '</b></div>' +
     '<div class="stat"><span>Server မှတ်ဉာဏ်</span><b class="small">' +
-      (mem ? "ကျန် " + esc(mem.free_mb) + " MB / " + esc(mem.total_mb) + " MB" : "-") +
+      (mem ? "သုံး " + esc(mem.used_mb) + " MB / " + esc(mem.total_mb) + " MB" : "-") +
       '</b><div class="progress"><i style="width:' + memPct + '%"></i></div>' +
-      (mem ? '<span class="tiny muted">သုံးထား ' + esc(memPct) + '%' +
-        (mem.app_mb != null ? ' · App ' + esc(mem.app_mb) + ' MB' : '') + '</span>' : '') +
+      (mem ? '<span class="tiny muted">Server သုံးထား ' + esc(memPct) + '%' +
+        (mem.app_mb != null ? ' · App RSS ' + esc(mem.app_mb) + ' MB' : '') + '</span>' : '') +
       '</div>' +
+    '<div class="stat"><span>ဒေါင်းလုဒ် တစ်ပြိုင်နက်</span><b class="small">' +
+      esc(d.download_limit == null ? "-" : d.download_limit) + ' ခု</b>' +
+      '<span class="tiny muted">ကျန်တဲ့အလုပ်တွေ တန်းစီပါမယ်</span></div>' +
     '</div>';
 
   html += '<div id="jobs-card">' + jobsCardHtml(jobs) + '</div>';
+  html += railwayCardHtml(d.railway);
 
   const platforms = d.platforms || [];
   const totalPlat = platforms.reduce((acc, p) => acc + p.count, 0);
@@ -449,6 +502,8 @@ function renderOverview(d) {
   }
   html += '</div>';
   document.getElementById("overview").innerHTML = html;
+  const rbtn = document.getElementById("railway-refresh");
+  if (rbtn) rbtn.onclick = () => { haptic("light"); refreshRailway(); };
 }
 
 // ------------------------------------------------------------------- growth
@@ -1513,6 +1568,7 @@ function render() {
   const d = app.data;
   if (!d) return;
   renderOverview(d);
+  if (d.railway && d.railway.configured && d.railway.pending) refreshRailway();
   renderGrowth(d);
   renderPayments(d);
   renderUsers(d);
@@ -1564,6 +1620,7 @@ document.getElementById("refresh").onclick = () => {
   haptic("light");
   load(true);
   loadLive();
+  refreshRailway();
   if (document.getElementById("logs").classList.contains("active")) loadLogs();
   if (document.getElementById("texts").classList.contains("active")) loadTexts();
 };

@@ -77,6 +77,7 @@ from premium import (
     TrialClaims,
     usdt_text,
 )
+import railway_billing
 from referrals import BONUS_PER_INVITE, ReferralStore
 from schedule import ScheduleStore
 from stats import (
@@ -198,6 +199,7 @@ _admin_webapp_url: str | None = None
 _log_buffer: LogBuffer | None = None
 _schedule: ScheduleStore | None = None
 _bot_settings: BotSettings | None = None
+_railway_billing: railway_billing.RailwayBilling | None = None
 _texts: TextStore | None = None
 _menus: MenuStore | None = None
 _announce_state: dict = {
@@ -2764,6 +2766,21 @@ class QueueEntry:
 
 SLOT_RESERVE_MB = 150.0
 SLOT_MEMORY_WAIT_SECONDS = 60.0
+DOWNLOAD_MEMORY_RESERVE_MB = 250.0
+DOWNLOAD_MEMORY_PER_JOB_MB = 300.0
+MAX_AUTO_CONCURRENT = 6
+
+
+def effective_download_limit() -> int:
+    """Bound simultaneous downloads by container RAM when not configured."""
+    if _slots is not None and _slots.limit > 0:
+        return _slots.limit
+    memory = memory_free()
+    if memory is None:
+        return 1
+    free_mb, total_mb = memory
+    usable_mb = max(0.0, min(free_mb, total_mb - DOWNLOAD_MEMORY_RESERVE_MB))
+    return max(1, min(MAX_AUTO_CONCURRENT, int(usable_mb // DOWNLOAD_MEMORY_PER_JOB_MB)))
 
 
 async def send_with_flood_wait(call, *args, **kwargs):
@@ -2793,13 +2810,10 @@ async def _wait_for_memory(cancel: threading.Event | None) -> None:
 
 
 class DownloadSlots:
-    """Limits how many downloads run at once and numbers those waiting.
-
-    A size of 0 means no limit: every download starts right away.
-    """
+    """Limits concurrent downloads and numbers those waiting in line."""
 
     def __init__(self, size: int) -> None:
-        self.limit = max(0, size)
+        self.limit = size if size > 0 else effective_download_limit()
         self._free = self.limit
         self._waiters: list[asyncio.Future[None]] = []
         self._waiting: dict[int, QueueEntry] = {}
@@ -8746,6 +8760,16 @@ def web_admin_state() -> dict:
     except OSError:
         cookies_present = False
         cookies_size = 0
+    railway = (
+        _railway_billing.snapshot()
+        if _railway_billing is not None
+        else {"configured": False, "ok": False}
+    )
+    if _railway_billing is not None and _railway_billing.stale():
+        with contextlib.suppress(RuntimeError):
+            task = asyncio.create_task(_railway_billing.refresh())
+            _background_tasks.add(task)
+            task.add_done_callback(_background_tasks.discard)
     return {
         "stats": (
             {
@@ -8771,6 +8795,8 @@ def web_admin_state() -> dict:
         "revenue": revenue,
         "platforms": platforms,
         "jobs": web_jobs_data(),
+        "download_limit": effective_download_limit(),
+        "download_limit_configured": _slots.limit if _slots is not None else 1,
         "uptime_seconds": (
             int(time.time() - _started_at) if _started_at else 0
         ),
@@ -8788,6 +8814,7 @@ def web_admin_state() -> dict:
             for key, method in PAYMENT_METHODS.items()
         ],
         "cookies": {"present": cookies_present, "size": cookies_size},
+        "railway": railway,
         "platform_catalog": [
             {"key": key, "label": label} for key, label in PLATFORMS.items()
         ],
@@ -9364,6 +9391,13 @@ def web_jobs() -> dict:
     }
 
 
+async def web_railway() -> dict:
+    """Fetch a fresh Railway credit balance for the panel."""
+    if _railway_billing is None:
+        return {"configured": False, "ok": False}
+    return await _railway_billing.refresh(force=True)
+
+
 async def _upload_announce_media(
     kind: str, data_url: str
 ) -> tuple[bool, str, str]:
@@ -9600,11 +9634,15 @@ async def main() -> None:
     global _menus
     global _started_at
     global _accounts, _gallery, _tg_api_id, _tg_api_hash, _inline_ok
+    global _railway_billing
 
     _started_at = time.time()
     _log_buffer = LogBuffer()
     logging.getLogger().addHandler(_log_buffer)
     cfg = config.load()
+    _railway_billing = railway_billing.RailwayBilling(
+        cfg.railway_token, cfg.railway_workspace_id
+    )
     state_dir = Path(cfg.state_dir)
     with contextlib.suppress(OSError):
         state_dir.mkdir(parents=True, exist_ok=True)
@@ -9614,6 +9652,11 @@ async def main() -> None:
             state_dir,
         )
     _slots = DownloadSlots(cfg.max_concurrent)
+    log.info(
+        "download concurrency limit: %d%s",
+        _slots.limit,
+        " (automatic, based on container RAM)" if cfg.max_concurrent <= 0 else "",
+    )
     _downloader = Downloader(cfg)
     _quota = MonthlyQuota(Path(cfg.quota_file), cfg.daily_max_downloads)
     _notes = ChatNotes()
@@ -9700,6 +9743,7 @@ async def main() -> None:
             reset_text=web_reset_text,
             logs=web_logs,
             jobs=web_jobs,
+            railway=web_railway,
             announce=web_announce,
             schedule=web_schedule,
             cancel_schedule=web_cancel_schedule,
@@ -9743,7 +9787,7 @@ async def main() -> None:
         human_bytes(cfg.max_upload_bytes),
         human_bytes(_media_download_limit),
         cfg.daily_max_downloads,
-        "unlimited" if cfg.max_concurrent == 0 else cfg.max_concurrent,
+        _slots.limit,
         cfg.state_dir,
     )
 

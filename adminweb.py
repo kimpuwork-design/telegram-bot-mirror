@@ -49,6 +49,7 @@ PROVIDER_METHODS = (
     "reset_text",
     "logs",
     "jobs",
+    "railway",
     "announce",
     "schedule",
     "cancel_schedule",
@@ -180,6 +181,9 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
 
     async def jobs(request: web.Request) -> web.StreamResponse:
         return web.json_response({"ok": True, "data": provider.jobs()})
+
+    async def railway_refresh(request: web.Request) -> web.StreamResponse:
+        return web.json_response({"ok": True, "data": await provider.railway()})
 
     async def announce(request: web.Request) -> web.StreamResponse:
         body = await _read_json(request)
@@ -496,6 +500,7 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     app.router.add_get("/api/state", state)
     app.router.add_get("/api/logs", logs)
     app.router.add_get("/api/jobs", jobs)
+    app.router.add_post("/api/railway/refresh", railway_refresh)
     app.router.add_post("/api/announce", announce)
     app.router.add_post("/api/schedule", schedule)
     app.router.add_post("/api/schedule/cancel", cancel_schedule)

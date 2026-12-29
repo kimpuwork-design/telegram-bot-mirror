@@ -36,13 +36,15 @@ Reddit, Tumblr, Pixiv, DeviantArt, Flickr, Imgur, SoundCloud စတဲ့ ဆိ
    | `BOT_TOKEN` | BotFather က ပေးတဲ့ token |
    | `BOT_API_URL` | ရွေးချယ်ခွင့် — ကိုယ်ပိုင် Bot API server URL (၂ GB အတွက်)၊ မထည့်ရင် cloud API |
    | `MAX_UPLOAD_MB` | `49` (cloud API) သို့မဟုတ် `1900` (`BOT_API_URL` ရှိရင်) |
-   | `MAX_CONCURRENT` | `0` (အားလုံး တစ်ပြိုင်နက် ဒေါင်းလုဒ်လုပ်နိုင်မယ် — ကန့်သတ်ချင်ရင် အရေအတွက် ထည့်ပါ) |
+   | `MAX_CONCURRENT` | `0` (စတင်ချိန် RAM အလိုက် ၁ မှ ၆ ခုအထိ အလိုအလျောက် သတ်မှတ်မယ်။ ကိုယ်တိုင် ကန့်သတ်လိုရင် သုညထက်ကြီးတဲ့ အရေအတွက် ထည့်ပါ) |
    | `DAILY_MAX_DOWNLOADS` | `10` (Free plan ရဲ့ တစ်လ အများဆုံး ဒေါင်းလုဒ် အရေအတွက် မူလတန်ဖိုး — ပိုင်ရှင်က `/setpremium free limit` နဲ့ ပြင်နိုင်တယ်) |
    | `QUOTA_FILE` | `quota.json` (ကန့်သတ်ချက် မှတ်တမ်း ဖိုင်) |
    | `STATE_DIR` | မှတ်တမ်းဖိုင်တွေ သိမ်းမယ့် folder (Docker volume ချိတ်ရင် `/data`) — မထည့်ရင် ကုဒ်ဘေးမှာပဲ |
    | `OWNER_ID` | သင့် Telegram user ID (`/keimah` admin panel ကို ဒီသူပဲ သုံးနိုင်မယ်) |
    | `ADMIN_PASSWORD` | ရွေးချယ်ခွင့် — Web Admin Panel ရဲ့ password (မထည့်ရင် web panel ပိတ်ထားမယ်) |
    | `PORT` | `8080` — Web Admin Panel ရဲ့ port (Railway က public domain နဲ့ ချိတ်တဲ့ port) |
+   | `RAILWAY_API_TOKEN` | ရွေးချယ်ခွင့် — Admin Panel မှာ Railway credit balance ပြရန် Railway Account/Workspace token (railway.com/account/tokens) |
+   | `RAILWAY_WORKSPACE_ID` | ရွေးချယ်ခွင့် — workspace id (မထည့်ရင် token ရဲ့ project ကနေ အလိုအလျောက် ရှာမယ်) |
 
 5. Deploy ပြီးရင် Railway ရဲ့ **Logs** မှာ `starting as @your_bot` လို့ ပေါ်ရင် အဆင်ပြေပါပြီ။
    Telegram မှာ bot ကို ဖွင့်ပြီး လင့်တစ်ခု ပို့ကြည့်ပါ။

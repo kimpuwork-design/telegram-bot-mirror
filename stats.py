@@ -292,8 +292,45 @@ def process_memory_mb() -> float | None:
     return None
 
 
+def _read_limit(path: Path) -> int | None:
+    """Read a cgroup memory limit, ignoring the Linux unlimited sentinel."""
+    try:
+        value = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if value == "max":
+        return None
+    try:
+        limit = int(value)
+    except ValueError:
+        return None
+    if limit <= 0 or limit >= 1 << 60:
+        return None
+    return limit
+
+
 def memory_free() -> tuple[float, float] | None:
-    """(available MB, total MB) from /proc/meminfo, or None off Linux."""
+    """(available MB, total MB), preferring the container's cgroup limit."""
+    for directory, used_name, limit_name in (
+        (Path("/sys/fs/cgroup"), "memory.current", "memory.max"),
+        (
+            Path("/sys/fs/cgroup/memory"),
+            "memory.usage_in_bytes",
+            "memory.limit_in_bytes",
+        ),
+    ):
+        limit = _read_limit(directory / limit_name)
+        if limit is None:
+            continue
+        try:
+            used = int((directory / used_name).read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            continue
+        if used >= 0:
+            total_mb = limit / (1024 * 1024)
+            free_mb = max(0.0, (limit - used) / (1024 * 1024))
+            return free_mb, total_mb
+
     try:
         lines = Path("/proc/meminfo").read_text(encoding="utf-8").splitlines()
     except OSError:

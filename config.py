@@ -26,6 +26,8 @@ class Config:
     admin_password: str | None
     web_port: int
     public_url: str | None
+    railway_token: str | None
+    railway_workspace_id: str | None
 
 
 def _int_env(name: str, default: int) -> int:
@@ -110,6 +112,14 @@ def load() -> Config:
         public_url = "https://" + public_url
     public_url = public_url or None
 
+    # Read the Railway credit balance in the admin panel (optional).
+    railway_token = (
+        os.getenv("RAILWAY_API_TOKEN", "").strip()
+        or os.getenv("RAILWAY_TOKEN", "").strip()
+        or None
+    )
+    railway_workspace_id = os.getenv("RAILWAY_WORKSPACE_ID", "").strip() or None
+
     return Config(
         bot_token=token,
         api_base_url=api_base_url,
@@ -125,4 +135,6 @@ def load() -> Config:
         admin_password=admin_password,
         web_port=web_port,
         public_url=public_url,
+        railway_token=railway_token,
+        railway_workspace_id=railway_workspace_id,
     )
