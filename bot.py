@@ -1845,6 +1845,25 @@ def plan_prices(plan: Plan, percent: int | None) -> tuple[str, str]:
     return f"{discounted_ks(plan, percent):,}", discounted_usdt(plan, percent)
 
 
+def premium_plans() -> list[Plan]:
+    """Enabled plans shown on /premium, capped so the message fits Telegram."""
+    plans: list[Plan] = []
+    used = 0
+    for plan in PLANS.values():
+        if not plan.enabled:
+            continue
+        size = (
+            len(plan.name)
+            + len(plan_platforms_text(plan.key, i18n.DEFAULT))
+            + 90
+        )
+        if plans and used + size > 2400:
+            break
+        plans.append(plan)
+        used += size
+    return plans
+
+
 def premium_text(user_id: int, lang: str) -> str:
     promo = promo_percent(user_id)
     percent = promo[1] if promo else None
@@ -1859,7 +1878,7 @@ def premium_text(user_id: int, lang: str) -> str:
             )
         )
         lines.append("")
-    shown_plans = [plan for plan in PLANS.values() if plan.enabled]
+    shown_plans = premium_plans()
     if not shown_plans:
         lines.append(i18n.t(lang, "premium_no_plans"))
     for plan in shown_plans:
@@ -2201,9 +2220,7 @@ def premium_keyboard(user_id: int, lang: str) -> InlineKeyboardMarkup:
     promo = promo_percent(user_id)
     percent = promo[1] if promo else None
     rows: list[list[InlineKeyboardButton]] = []
-    for plan in PLANS.values():
-        if not plan.enabled:
-            continue
+    for plan in premium_plans():
         ks, usdt = plan_prices(plan, percent)
         rows.append(
             [
