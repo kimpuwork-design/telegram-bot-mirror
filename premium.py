@@ -186,6 +186,11 @@ class PremiumSettings:
         """Put the saved values, or the defaults, into PLANS and PAYMENT_METHODS."""
         PLANS.clear()
         PLANS.update(DEFAULT_PLANS)
+        removed = data.get("removed")
+        if isinstance(removed, list):
+            for key in removed:
+                if isinstance(key, str):
+                    PLANS.pop(key, None)
         for key, method in PAYMENT_METHODS.items():
             method["account"] = DEFAULT_ACCOUNTS[key]
         self._free_limit = self._free_default
@@ -243,9 +248,10 @@ class PremiumSettings:
                     limit = base.month_limit
                 price_ks = _pos_int(saved.get("price_ks")) or base.price_ks
                 price_usdt = usdt_text(saved.get("price_usdt") or "") or base.price_usdt
+                saved_name = clean_plan_name(saved.get("name")) or base.name
                 PLANS[key_text] = Plan(
                     base.key,
-                    base.name,
+                    saved_name,
                     days,
                     limit,
                     price_ks,
@@ -253,8 +259,13 @@ class PremiumSettings:
                     saved.get("enabled") is not False,
                 )
         PLAN_PLATFORMS.clear()
+        known_plans = {"free", *PLANS.keys()}
         PLAN_PLATFORMS.update(
-            {key: set(value) for key, value in DEFAULT_PLAN_PLATFORMS.items()}
+            {
+                key: set(value)
+                for key, value in DEFAULT_PLAN_PLATFORMS.items()
+                if key in known_plans
+            }
         )
         for key in PLANS:
             PLAN_PLATFORMS.setdefault(key, set(PLATFORMS.keys()))
@@ -430,6 +441,9 @@ class PremiumSettings:
             PLANS[cleaned_key] = plan
             PLAN_PLATFORMS[cleaned_key] = set(PLATFORMS.keys())
             PLAN_ORDER[:] = ["free", *PLANS.keys()]
+            saved_removed = self._data.get("removed")
+            if isinstance(saved_removed, list) and cleaned_key in saved_removed:
+                saved_removed.remove(cleaned_key)
             self._store_plan(plan)
             self._save()
         return plan
@@ -442,6 +456,13 @@ class PremiumSettings:
             PLANS.pop(key, None)
             PLAN_PLATFORMS.pop(key, None)
             PLAN_ORDER[:] = ["free", *PLANS.keys()]
+            if key in DEFAULT_PLANS:
+                saved_removed = self._data.get("removed")
+                if not isinstance(saved_removed, list):
+                    saved_removed = []
+                    self._data["removed"] = saved_removed
+                if key not in saved_removed:
+                    saved_removed.append(key)
             saved_plans = self._data.get("plans")
             if isinstance(saved_plans, dict):
                 saved_plans.pop(key, None)
