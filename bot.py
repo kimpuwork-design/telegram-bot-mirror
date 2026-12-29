@@ -1929,6 +1929,27 @@ def promocode_stats_text(lang: str, payments: PaymentLog) -> str:
     return "\n".join(lines)
 
 
+def promocode_state_text(lang: str, entry: dict) -> str:
+    """The uses, expiry and used-up note shown after one promo code."""
+    parts: list[str] = []
+    max_uses = entry.get("max_uses")
+    if max_uses is not None:
+        parts.append(
+            i18n.t(
+                lang,
+                "promocode_uses_part",
+                remaining=entry.get("remaining", 0),
+                max_uses=max_uses,
+            )
+        )
+    expires = str(entry.get("expires", "") or "")
+    if expires:
+        parts.append(i18n.t(lang, "promocode_expires_part", date=expires))
+    if not entry.get("active", True):
+        parts.append(i18n.t(lang, "promocode_over_part"))
+    return "".join(parts)
+
+
 def setpremium_text(lang: str) -> str:
     """What the owner sees for /setpremium with no arguments."""
     lines = [
@@ -2318,6 +2339,7 @@ async def apply_payment_decision(
                 amount = discounted_ks(plan, percent) if percent else plan.price_ks
                 currency = "Ks"
                 discount = plan.price_ks - int(amount)
+            promo_code = str(request.get("promo", ""))
             _payments.record(
                 int(request["user_id"]),
                 plan.name,
@@ -2325,10 +2347,12 @@ async def apply_payment_decision(
                 method["label"] if method else method_key,
                 amount,
                 currency,
-                promo=str(request.get("promo", "")),
+                promo=promo_code,
                 discount=discount if percent else 0,
                 slip=str(request.get("slip", "")),
             )
+            if promo_code and percent and _promos is not None:
+                _promos.consume(promo_code)
             if _growth is not None:
                 _growth.add_money(amount, currency)
         with contextlib.suppress(TelegramAPIError):
@@ -5396,14 +5420,15 @@ async def on_message(message: Message, bot: Bot) -> None:
                 await message.reply(i18n.t(lang, "promocode_empty"))
                 return
             lines = [i18n.t(lang, "promocode_header")]
-            for code, percent in rows:
+            for entry in rows:
                 lines.append(
                     i18n.t(
                         lang,
                         "promocode_line",
-                        code=html.escape(code),
-                        percent=percent,
+                        code=html.escape(entry["code"]),
+                        percent=entry["percent"],
                     )
+                    + promocode_state_text(lang, entry)
                 )
             await message.reply("\n".join(lines))
             return
@@ -5414,7 +5439,7 @@ async def on_message(message: Message, bot: Bot) -> None:
             await message.reply(promocode_stats_text(lang, _payments))
             return
         if action == "add":
-            if len(pieces) != 4:
+            if len(pieces) not in (4, 5, 6):
                 await message.reply(i18n.t(lang, "promocode_usage"))
                 return
             try:
@@ -5422,18 +5447,51 @@ async def on_message(message: Message, bot: Bot) -> None:
             except ValueError:
                 await message.reply(i18n.t(lang, "promocode_bad_percent"))
                 return
-            code = _promos.set(pieces[2], percent)
+            max_uses: int | None = None
+            days: int | None = None
+            if len(pieces) >= 5:
+                try:
+                    max_uses = int(pieces[4])
+                except ValueError:
+                    max_uses = 0
+                if max_uses < 1:
+                    await message.reply(i18n.t(lang, "promocode_bad_limit"))
+                    return
+            if len(pieces) == 6:
+                try:
+                    days = int(pieces[5])
+                except ValueError:
+                    days = 0
+                if days < 1:
+                    await message.reply(i18n.t(lang, "promocode_bad_limit"))
+                    return
+            expires = ""
+            if days is not None:
+                expires = (
+                    datetime.now(timezone.utc).date() + timedelta(days=days)
+                ).isoformat()
+            code = _promos.set(pieces[2], percent, max_uses, expires)
             if code is None:
                 await message.reply(i18n.t(lang, "promocode_bad_percent"))
                 return
-            await message.reply(
-                i18n.t(
-                    lang,
-                    "promocode_added",
-                    code=html.escape(code),
-                    percent=percent,
-                )
+            reply = i18n.t(
+                lang,
+                "promocode_added",
+                code=html.escape(code),
+                percent=percent,
             )
+            state = promocode_state_text(
+                lang,
+                {
+                    "max_uses": max_uses,
+                    "remaining": max_uses,
+                    "expires": expires,
+                    "active": True,
+                },
+            )
+            if state:
+                reply += "\n" + state
+            await message.reply(reply)
             return
         if action == "del":
             if len(pieces) != 3:
@@ -8838,11 +8896,7 @@ def web_admin_state() -> dict:
                     "until": until,
                 }
             )
-    promos = []
-    if _promos is not None:
-        promos = [
-            {"code": code, "percent": percent} for code, percent in _promos.items()
-        ]
+    promos = _promos.items() if _promos is not None else []
     try:
         cookies_present = _cookies_path.exists()
         cookies_size = _cookies_path.stat().st_size if cookies_present else 0
@@ -8969,13 +9023,38 @@ async def web_set_free_limit(limit: int) -> tuple[bool, str]:
     return True, "Free limit saved"
 
 
-async def web_promo_add(code: str, percent: int) -> tuple[bool, str]:
+async def web_promo_add(
+    code: str, percent: int, uses: int = 0, days: int = 0
+) -> tuple[bool, str]:
     if _promos is None:
         return False, "Promo codes are not loaded"
-    saved = _promos.set(code, percent)
+    if uses < 0 or days < 0:
+        return False, "Uses and days must be 0 or more"
+    expires = ""
+    if days:
+        expires = (datetime.now(timezone.utc).date() + timedelta(days=days)).isoformat()
+    saved = _promos.set(code, percent, uses or None, expires)
     if saved is None:
         return False, "Code or percent is invalid"
     return True, f"Promo code {saved} saved"
+
+
+async def web_promo_edit(
+    code: str, remaining: int | None, expires: str
+) -> tuple[bool, str]:
+    if _promos is None:
+        return False, "Promo codes are not loaded"
+    if remaining is not None and remaining < 0:
+        return False, "Remaining uses cannot be negative"
+    text = expires.strip()
+    if text:
+        try:
+            text = datetime.strptime(text[:10], "%Y-%m-%d").date().isoformat()
+        except ValueError:
+            return False, "Expiry date must be YYYY-MM-DD"
+    if not _promos.edit(code, remaining, text):
+        return False, "Promo code not found"
+    return True, f"Promo code {code.strip().upper()} updated"
 
 
 async def web_promo_del(code: str) -> tuple[bool, str]:
@@ -9806,6 +9885,7 @@ async def main() -> None:
             set_free_limit=web_set_free_limit,
             promo_add=web_promo_add,
             promo_del=web_promo_del,
+            promo_edit=web_promo_edit,
             decide_payment=web_decide_payment,
             payments_csv=web_payments_csv,
             slip=web_payment_slip,

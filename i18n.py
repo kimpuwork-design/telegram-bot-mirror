@@ -1737,17 +1737,17 @@ _STRINGS: dict[str, dict[str, str]] = {
     "promocode_usage": {
         "my": (
             "🎟 အသုံးပြုနည်း —\n"
-            "/promocode add <code> <percent> — ကုဒ်အသစ်\n"
+            "/promocode add <code> <percent> [အကြိမ်] [ရက်] — ကုဒ်အသစ်\n"
             "/promocode list — စာရင်းကြည့်ရန်\n"
             "/promocode stats — အသုံးပြုမှု စာရင်း\n"
-            "/promocode del <code> — ဖျက်ရန် (percent = 1 မှ 99)"
+            "/promocode del <code> — ဖျက်ရန် (percent = 1 မှ 99 · အကြိမ်/ရက် = 1 မှ အထက်)"
         ),
         "en": (
             "🎟 Usage —\n"
-            "/promocode add <code> <percent> — new code\n"
+            "/promocode add <code> <percent> [uses] [days] — new code\n"
             "/promocode list — show codes\n"
             "/promocode stats — usage report\n"
-            "/promocode del <code> — remove a code (percent = 1 to 99)"
+            "/promocode del <code> — remove a code (percent = 1 to 99 · uses/days = 1 or more)"
         ),
     },
     "promostats_header": {
@@ -1789,6 +1789,22 @@ _STRINGS: dict[str, dict[str, str]] = {
     "promocode_bad_percent": {
         "my": "❌ ရာခိုင်နှုန်းက 1 မှ 99 အတွင်း ဖြစ်ရမယ်။",
         "en": "❌ The percent must be between 1 and 99.",
+    },
+    "promocode_bad_limit": {
+        "my": "❌ အကြိမ်နဲ့ ရက်ကို 1 နဲ့အထက် ကိန်းဂဏန်းနဲ့ ထည့်ပါ။",
+        "en": "❌ Uses and days must be whole numbers of 1 or more.",
+    },
+    "promocode_uses_part": {
+        "my": " · {remaining}/{max_uses} ကြိမ်",
+        "en": " · {remaining}/{max_uses} uses",
+    },
+    "promocode_expires_part": {
+        "my": " · {date} အထိ",
+        "en": " · until {date}",
+    },
+    "promocode_over_part": {
+        "my": " · ကုန်သွားပြီ",
+        "en": " · used up",
     },
     "promocode_added": {
         "my": "✅ ပရိုမိုကုဒ် <code>{code}</code> — {percent}% လျှော့စျေး သိမ်းပြီးပါပြီ။",

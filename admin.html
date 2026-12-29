@@ -976,16 +976,28 @@ function renderPromos(d) {
   let html = '<div class="card"><h2>🎟 ပရိုမိုကုဒ် အသစ်</h2><div class="row">' +
     '<div class="field"><label>ကုဒ်</label><input id="promo-code" type="text" placeholder="SAVE10"></div>' +
     '<div class="field"><label>လျှော့ %</label><input id="promo-percent" type="number" min="1" max="99" value="10"></div>' +
+    '<div class="field"><label>အကြိမ်</label><input id="promo-uses" type="number" min="1" placeholder="မကန့်သတ်"></div>' +
+    '<div class="field"><label>ရက်</label><input id="promo-days" type="number" min="1" placeholder="မကုန်"></div>' +
     '<button class="btn primary" id="promo-add">ထည့်</button></div></div>';
   html += '<div class="card"><h2>ကုဒ်များ <small>' + codes.length + ' ခု</small></h2>';
   if (!codes.length) {
     html += '<p class="empty">မရှိသေးပါ။</p>';
   } else {
-    html += '<table><tr><th>ကုဒ်</th><th>%</th><th></th></tr>';
+    html += '<table><tr><th>ကုဒ်</th><th>%</th><th>အသုံးပြု</th><th>ကျန်ရှိ</th><th>သက်တမ်း</th><th></th></tr>';
     for (const c of codes) {
-      html += '<tr><td><b>' + esc(c.code) + '</b></td><td>' + esc(c.percent) +
-        '%</td><td style="text-align:right"><button class="btn danger" data-del="' +
-        esc(c.code) + '">ဖျက်</button></td></tr>';
+      const rem = c.remaining == null ? '' : String(c.remaining);
+      const used = c.max_uses == null
+        ? esc(c.used)
+        : esc(c.used) + ' / ' + esc(c.max_uses);
+      const over = c.active ? '' : ' <span class="badge">ကုန်သွားပြီ</span>';
+      html += '<tr><td><b>' + esc(c.code) + '</b>' + over + '</td><td>' + esc(c.percent) +
+        '%</td><td>' + used + '</td>' +
+        '<td><input type="number" min="0" data-rem="' + esc(c.code) + '" value="' + esc(rem) +
+        '" placeholder="မကန့်သတ်" style="width:88px"></td>' +
+        '<td><input type="date" data-exp="' + esc(c.code) + '" value="' + esc(c.expires || '') + '"></td>' +
+        '<td style="text-align:right; white-space:nowrap">' +
+        '<button class="btn" data-save="' + esc(c.code) + '">သိမ်း</button> ' +
+        '<button class="btn danger" data-del="' + esc(c.code) + '">ဖျက်</button></td></tr>';
     }
     html += '</table>';
   }
@@ -1008,8 +1020,22 @@ function renderPromos(d) {
     addBtn.onclick = () => post("api/promos/add", {
       code: document.getElementById("promo-code").value,
       percent: document.getElementById("promo-percent").value,
+      uses: document.getElementById("promo-uses").value,
+      days: document.getElementById("promo-days").value,
     });
   }
+  document.querySelectorAll("[data-save]").forEach(btn => {
+    btn.onclick = () => {
+      const row = btn.closest("tr");
+      const rem = row ? row.querySelector("[data-rem]") : null;
+      const exp = row ? row.querySelector("[data-exp]") : null;
+      post("api/promos/edit", {
+        code: btn.dataset.save,
+        remaining: rem ? rem.value : "",
+        expires: exp ? exp.value : "",
+      });
+    };
+  });
   document.querySelectorAll("[data-del]").forEach(btn => {
     btn.onclick = () => post("api/promos/del", { code: btn.dataset.del });
   });

@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import logging
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,7 @@ PROVIDER_METHODS = (
     "set_free_limit",
     "promo_add",
     "promo_del",
+    "promo_edit",
     "decide_payment",
     "payments_csv",
     "slip",
@@ -248,7 +250,43 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         percent = _whole(body, "percent")
         if percent is None:
             return _result(False, "percent must be a whole number")
-        ok, message = await provider.promo_add(str(body.get("code", "")), percent)
+        uses = 0
+        if str(body.get("uses", "")).strip():
+            parsed = _whole(body, "uses")
+            if parsed is None or parsed < 0:
+                return _result(False, "uses must be a whole number")
+            uses = parsed
+        days = 0
+        if str(body.get("days", "")).strip():
+            parsed = _whole(body, "days")
+            if parsed is None or parsed < 0:
+                return _result(False, "days must be a whole number")
+            days = parsed
+        ok, message = await provider.promo_add(
+            str(body.get("code", "")), percent, uses, days
+        )
+        return _result(ok, message)
+
+    async def promo_edit(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        code = str(body.get("code", "")).strip()
+        if not code:
+            return _result(False, "code is required")
+        remaining: int | None = None
+        if str(body.get("remaining", "")).strip() != "":
+            parsed = _whole(body, "remaining")
+            if parsed is None or parsed < 0:
+                return _result(False, "remaining must be a whole number")
+            remaining = parsed
+        expires = str(body.get("expires", "") or "").strip()
+        if expires:
+            try:
+                date.fromisoformat(expires)
+            except ValueError:
+                return _result(False, "expires must be YYYY-MM-DD")
+        ok, message = await provider.promo_edit(code, remaining, expires)
         return _result(ok, message)
 
     async def promo_del(request: web.Request) -> web.StreamResponse:
@@ -509,6 +547,7 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     app.router.add_post("/api/plan", set_plan)
     app.router.add_post("/api/free", set_free_limit)
     app.router.add_post("/api/promos/add", promo_add)
+    app.router.add_post("/api/promos/edit", promo_edit)
     app.router.add_post("/api/promos/del", promo_del)
     app.router.add_post("/api/payments/decide", decide_payment)
     app.router.add_post("/api/user/lookup", user_lookup)

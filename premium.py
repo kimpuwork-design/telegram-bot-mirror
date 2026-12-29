@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 DEFAULT_PATH = Path("subscriptions.json")
@@ -102,6 +102,19 @@ def _nonneg_int(value: object) -> int | None:
     except (TypeError, ValueError):
         return None
     return number if number >= 0 else None
+
+
+def _utc_today() -> str:
+    return datetime.now(timezone.utc).date().isoformat()
+
+
+def _clean_date(value: object) -> str:
+    """A YYYY-MM-DD date, or "" when the text is not one."""
+    raw = str(value or "").strip()[:10]
+    try:
+        return date.fromisoformat(raw).isoformat()
+    except ValueError:
+        return ""
 
 
 def usdt_text(value: object) -> str | None:
@@ -720,28 +733,47 @@ class PaymentLog:
 
 
 class PromoCodes:
-    """Discount codes the owner made, code -> percent off, in a small JSON file."""
+    """Discount codes the owner made, with optional use limits and expiry dates."""
 
     def __init__(self, path: Path = PROMO_PATH) -> None:
         self.path = path
         self._lock = threading.Lock()
         self._data = self._load()
 
-    def _load(self) -> dict[str, int]:
+    @staticmethod
+    def _load_entry(value: object) -> dict | None:
+        """One code from either the old percent-only or the new full form."""
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, int):
+            value = {"percent": value}
+        if not isinstance(value, dict):
+            return None
+        percent = _pos_int(value.get("percent"))
+        if percent is None or percent >= 100:
+            return None
+        return {
+            "percent": percent,
+            "max_uses": _pos_int(value.get("max_uses")),
+            "used": _nonneg_int(value.get("used")) or 0,
+            "expires": _clean_date(value.get("expires")),
+        }
+
+    def _load(self) -> dict[str, dict]:
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
         if not isinstance(raw, dict):
             return {}
-        codes: dict[str, int] = {}
+        codes: dict[str, dict] = {}
         for key, value in raw.items():
-            percent = _pos_int(value)
             if not isinstance(key, str) or not key.strip():
                 continue
-            if percent is None or percent >= 100:
+            entry = self._load_entry(value)
+            if entry is None:
                 continue
-            codes[key.strip().upper()] = percent
+            codes[key.strip().upper()] = entry
         return codes
 
     def _save(self) -> None:
@@ -753,20 +785,87 @@ class PromoCodes:
         except OSError:
             pass
 
-    def get(self, code: str) -> int | None:
-        """The percent off this code gives, or None when it is not known."""
-        with self._lock:
-            return self._data.get(code.strip().upper())
+    @staticmethod
+    def _detail(code: str, entry: dict, today: str) -> dict:
+        max_uses = entry.get("max_uses")
+        used = int(entry.get("used", 0) or 0)
+        remaining = None if max_uses is None else max(0, max_uses - used)
+        expires = str(entry.get("expires", "") or "")
+        expired = bool(expires) and today > expires
+        exhausted = remaining is not None and remaining <= 0
+        return {
+            "code": code,
+            "percent": int(entry.get("percent", 0)),
+            "max_uses": max_uses,
+            "used": used,
+            "remaining": remaining,
+            "expires": expires,
+            "expired": expired,
+            "exhausted": exhausted,
+            "active": not expired and not exhausted,
+        }
 
-    def set(self, code: str, percent: int) -> str | None:
+    def get(self, code: str) -> int | None:
+        """The percent off this code gives; None when unknown, used up or expired."""
+        cleaned = code.strip().upper()
+        today = _utc_today()
+        with self._lock:
+            entry = self._data.get(cleaned)
+            if entry is None:
+                return None
+            detail = self._detail(cleaned, entry, today)
+            if not detail["active"]:
+                return None
+            return detail["percent"]
+
+    def set(
+        self,
+        code: str,
+        percent: int,
+        max_uses: int | None = None,
+        expires: str | None = None,
+    ) -> str | None:
         """Add or replace a code, and return it written the way it is kept."""
         cleaned = code.strip().upper()
         if not cleaned or percent <= 0 or percent >= 100:
             return None
         with self._lock:
-            self._data[cleaned] = percent
+            self._data[cleaned] = {
+                "percent": int(percent),
+                "max_uses": _pos_int(max_uses),
+                "used": 0,
+                "expires": _clean_date(expires),
+            }
             self._save()
         return cleaned
+
+    def edit(self, code: str, remaining: int | None, expires: str) -> bool:
+        """Set how many uses are left (None = unlimited) and the last valid date."""
+        cleaned = code.strip().upper()
+        until = _clean_date(expires)
+        if str(expires or "").strip() and not until:
+            return False
+        with self._lock:
+            entry = self._data.get(cleaned)
+            if entry is None:
+                return False
+            used = int(entry.get("used", 0) or 0)
+            entry["max_uses"] = (
+                None if remaining is None else used + max(0, int(remaining))
+            )
+            entry["expires"] = until
+            self._save()
+            return True
+
+    def consume(self, code: str) -> None:
+        """Count one approved payment that used this code."""
+        cleaned = code.strip().upper()
+        with self._lock:
+            entry = self._data.get(cleaned)
+            if entry is None:
+                return
+            entry["used"] = int(entry.get("used", 0) or 0) + 1
+            self._save()
 
     def remove(self, code: str) -> bool:
         cleaned = code.strip().upper()
@@ -777,10 +876,14 @@ class PromoCodes:
             self._save()
             return True
 
-    def items(self) -> list[tuple[str, int]]:
-        """Every code with its percent off, sorted by code."""
+    def items(self) -> list[dict]:
+        """Every code with its percent, uses and expiry, sorted by code."""
+        today = _utc_today()
         with self._lock:
-            return sorted(self._data.items())
+            return [
+                self._detail(code, entry, today)
+                for code, entry in sorted(self._data.items())
+            ]
 
 
 
