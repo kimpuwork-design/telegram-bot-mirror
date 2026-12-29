@@ -610,7 +610,9 @@ def choice_title(status: Message) -> str:
     """The heading of the choice message, whether it is text or a photo caption."""
     if status.text is not None:
         lines = (status.html_text or "").splitlines()
-        return re.sub(r"<[^>]+>", "", lines[0]).strip() if lines else ""
+        return (
+            html.unescape(re.sub(r"<[^>]+>", "", lines[0])).strip() if lines else ""
+        )
     lines = (status.caption or "").splitlines()
     return lines[0].strip() if lines else ""
 
@@ -1670,12 +1672,18 @@ def platform_block_message(
     )
 
 
+def plain_alert(text: str) -> str:
+    """A message as plain text for callback alerts, which parse no HTML."""
+    plain = html.unescape(re.sub(r"<[^>]+>", "", text))
+    return re.sub(r"\s+", " ", plain).strip()[:200]
+
+
 def download_blocked_message(user_id: int, lang: str) -> str | None:
-    """The reply to give when maintenance mode or a ban stops downloads."""
+    """The alert text when maintenance mode or a ban stops downloads."""
     if _maintenance:
-        return i18n.t(lang, "maintenance_text")
+        return plain_alert(i18n.t(lang, "maintenance_text"))
     if _bans is not None and _bans.is_banned(user_id):
-        return i18n.t(lang, "banned_text")
+        return plain_alert(i18n.t(lang, "banned_text"))
     return None
 
 
@@ -2839,7 +2847,9 @@ def queue_item_title(progress: Progress, title: str) -> str:
 
 
 def queue_stop_button(entry: QueueEntry, lang: str) -> InlineKeyboardButton:
-    plain = re.sub(r"<[^>]+>", "", entry.progress.label or entry.title or "")
+    plain = html.unescape(
+        re.sub(r"<[^>]+>", "", entry.progress.label or entry.title or "")
+    )
     plain = plain.split("\n")[0].strip()[:28] or "download"
     return button(
         i18n.t(lang, "queue_stop_button", title=plain),
@@ -6642,7 +6652,7 @@ async def on_inline_query(inline_query: InlineQuery) -> None:
     if entry and entry[1]:
         kind, file_id, caption = entry
         result_id = token or "file"
-        title = re.sub(r"<[^>]+>", "", caption).strip()[:60] or "file"
+        title = html.unescape(re.sub(r"<[^>]+>", "", caption)).strip()[:60] or "file"
         caption_or_none = caption or None
         if kind == "video":
             results.append(
