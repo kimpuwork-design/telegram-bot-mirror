@@ -9207,7 +9207,9 @@ async def _announce_flow(
 
     for index, user_id in enumerate(user_ids, 1):
         try:
-            await bot.send_message(user_id, text, parse_mode=None)
+            await send_with_flood_wait(
+                bot.send_message, user_id, text, parse_mode=None
+            )
             sent += 1
         except TelegramAPIError:
             failed += 1
@@ -9248,11 +9250,16 @@ async def _announce_media_flow(
     for index, user_id in enumerate(user_ids, 1):
         try:
             if kind == "photo":
-                await bot.send_photo(
-                    user_id, file_id, caption=caption or None, parse_mode=None
+                await send_with_flood_wait(
+                    bot.send_photo,
+                    user_id,
+                    file_id,
+                    caption=caption or None,
+                    parse_mode=None,
                 )
             else:
-                await bot.send_video(
+                await send_with_flood_wait(
+                    bot.send_video,
                     user_id,
                     file_id,
                     caption=caption or None,
@@ -10327,11 +10334,16 @@ async def _web_announce_flow(
         for user_id in user_ids:
             try:
                 if kind == "photo" and file_id:
-                    await _bot.send_photo(
-                        user_id, file_id, caption=text or None, parse_mode=None
+                    await send_with_flood_wait(
+                        _bot.send_photo,
+                        user_id,
+                        file_id,
+                        caption=text or None,
+                        parse_mode=None,
                     )
                 elif kind == "video" and file_id:
-                    await _bot.send_video(
+                    await send_with_flood_wait(
+                        _bot.send_video,
                         user_id,
                         file_id,
                         caption=text or None,
@@ -10339,7 +10351,9 @@ async def _web_announce_flow(
                         parse_mode=None,
                     )
                 else:
-                    await _bot.send_message(user_id, text, parse_mode=None)
+                    await send_with_flood_wait(
+                        _bot.send_message, user_id, text, parse_mode=None
+                    )
                 sent += 1
                 _announce_state["sent"] = sent
             except TelegramAPIError:
