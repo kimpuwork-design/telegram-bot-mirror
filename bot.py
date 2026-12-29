@@ -1665,6 +1665,15 @@ def platform_block_message(
     )
 
 
+def download_blocked_message(user_id: int, lang: str) -> str | None:
+    """The reply to give when maintenance mode or a ban stops downloads."""
+    if _maintenance:
+        return i18n.t(lang, "maintenance_text")
+    if _bans is not None and _bans.is_banned(user_id):
+        return i18n.t(lang, "banned_text")
+    return None
+
+
 def url_blocked_message(user_id: int, lang: str, url: str) -> str | None:
     return platform_block_message(user_id, lang, url_platform(url))
 
@@ -4997,6 +5006,10 @@ async def on_search_page(callback: CallbackQuery) -> None:
 async def on_search_pick(callback: CallbackQuery, bot: Bot) -> None:
     assert callback.data is not None and callback.message is not None
     lang = user_lang(callback.from_user.id)
+    blocked = download_blocked_message(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer(blocked, show_alert=True)
+        return
     parts = callback.data.split(":")
     entries = _searches.get(parts[1]) if len(parts) == 3 else None
     try:
@@ -6629,6 +6642,10 @@ async def on_link_retry(callback: CallbackQuery, bot: Bot) -> None:
     """Try a failed link again from its message."""
     assert callback.data is not None and callback.message is not None
     lang = user_lang(callback.from_user.id)
+    blocked = download_blocked_message(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer(blocked, show_alert=True)
+        return
     url = _pending.get(callback.data.split(":", 1)[1])
     if not url:
         await callback.answer(i18n.t(lang, "retry_expired"), show_alert=True)
@@ -6722,6 +6739,10 @@ async def on_settings(callback: CallbackQuery) -> None:
 async def on_choice(callback: CallbackQuery, bot: Bot) -> None:
     assert callback.data is not None and callback.message is not None
     lang = user_lang(callback.from_user.id)
+    blocked = download_blocked_message(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer(blocked, show_alert=True)
+        return
     parts = callback.data.split(":")
     if len(parts) != 5:
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
@@ -6873,6 +6894,10 @@ async def on_favourite(callback: CallbackQuery) -> None:
 async def on_compress(callback: CallbackQuery, bot: Bot) -> None:
     assert callback.data is not None and callback.message is not None
     lang = user_lang(callback.from_user.id)
+    blocked = download_blocked_message(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer(blocked, show_alert=True)
+        return
     url_key = callback.data.split(":", 1)[1]
     url = _pending.get(url_key)
     if not url:
@@ -6910,6 +6935,10 @@ async def on_compress(callback: CallbackQuery, bot: Bot) -> None:
 async def on_thumbnail(callback: CallbackQuery, bot: Bot) -> None:
     assert callback.data is not None and callback.message is not None
     lang = user_lang(callback.from_user.id)
+    blocked = download_blocked_message(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer(blocked, show_alert=True)
+        return
     url_key = callback.data.split(":", 1)[1]
     url = _pending.get(url_key)
     if not url:
@@ -6965,6 +6994,10 @@ async def on_thumbnail(callback: CallbackQuery, bot: Bot) -> None:
 async def on_trim(callback: CallbackQuery) -> None:
     assert callback.data is not None and callback.message is not None
     lang = user_lang(callback.from_user.id)
+    blocked = download_blocked_message(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer(blocked, show_alert=True)
+        return
     url_key = callback.data.split(":", 1)[1]
     url = _pending.get(url_key)
     if not url:
@@ -6995,6 +7028,10 @@ async def on_trim(callback: CallbackQuery) -> None:
 async def on_subtitle_mode(callback: CallbackQuery, bot: Bot) -> None:
     assert callback.data is not None and callback.message is not None
     lang = user_lang(callback.from_user.id)
+    blocked = download_blocked_message(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer(blocked, show_alert=True)
+        return
     parts = callback.data.split(":")
     if (
         len(parts) != 4
@@ -7071,6 +7108,10 @@ async def on_queue_stop(callback: CallbackQuery) -> None:
 async def on_bitrate(callback: CallbackQuery, bot: Bot) -> None:
     assert callback.data is not None and callback.message is not None
     lang = user_lang(callback.from_user.id)
+    blocked = download_blocked_message(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer(blocked, show_alert=True)
+        return
     parts = callback.data.split(":")
     if len(parts) != 3 or parts[1] not in BITRATES:
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
@@ -7116,6 +7157,10 @@ async def on_bitrate(callback: CallbackQuery, bot: Bot) -> None:
 async def on_m4a_bitrate(callback: CallbackQuery, bot: Bot) -> None:
     assert callback.data is not None and callback.message is not None
     lang = user_lang(callback.from_user.id)
+    blocked = download_blocked_message(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer(blocked, show_alert=True)
+        return
     parts = callback.data.split(":")
     if len(parts) != 3 or parts[1] not in M4A_BITRATES:
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
@@ -7162,6 +7207,10 @@ async def on_m4a_bitrate(callback: CallbackQuery, bot: Bot) -> None:
 async def on_playlist(callback: CallbackQuery, bot: Bot) -> None:
     assert callback.data is not None and callback.message is not None
     lang = user_lang(callback.from_user.id)
+    blocked = download_blocked_message(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer(blocked, show_alert=True)
+        return
     parts = callback.data.split(":")
     if len(parts) not in (3, 4):
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
@@ -7387,6 +7436,10 @@ async def on_playlist(callback: CallbackQuery, bot: Bot) -> None:
 async def on_playlist_selected_mp3(callback: CallbackQuery, bot: Bot) -> None:
     assert callback.data is not None and callback.message is not None
     lang = user_lang(callback.from_user.id)
+    blocked = download_blocked_message(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer(blocked, show_alert=True)
+        return
     parts = callback.data.split(":")
     if len(parts) != 3 or parts[1] not in BITRATES:
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
@@ -7444,6 +7497,10 @@ async def on_playlist_selected_mp3(callback: CallbackQuery, bot: Bot) -> None:
 async def on_playlist_mp3(callback: CallbackQuery, bot: Bot) -> None:
     assert callback.data is not None and callback.message is not None
     lang = user_lang(callback.from_user.id)
+    blocked = download_blocked_message(callback.from_user.id, lang)
+    if blocked:
+        await callback.answer(blocked, show_alert=True)
+        return
     parts = callback.data.split(":")
     if len(parts) != 4 or parts[1] not in BITRATES:
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
