@@ -2025,6 +2025,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "… {count} ခု",
         "en": "… {count} more",
     },
+    "summary_more": {
+        "my": "… နောက်ထပ် {count} ခု",
+        "en": "… {count} more",
+    },
     "batch_skipped": {
         "my": "ကျော်",
         "en": "skipped",

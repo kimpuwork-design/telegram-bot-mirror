@@ -8473,12 +8473,12 @@ async def _playlist_flow(
                 done=done,
                 total=total,
             )
-            lines = [header]
-            if failures:
-                lines += ["", i18n.t(lang, "playlist_failures")] + failures
-            if stopped_by_quota:
-                lines += ["", stopped_by_quota]
-            final_text = "\n".join(lines)
+            final_text = summary_text(
+                lang,
+                header,
+                [(i18n.t(lang, "playlist_failures"), failures)],
+                stopped_by_quota or "",
+            )
     finally:
         _jobs.pop(key, None)
         await stop_task(pumper)
@@ -8614,6 +8614,40 @@ def batch_text(states: list[dict], progress: Progress, lang: str) -> str:
     if total > BATCH_VISIBLE and numbers and numbers[-1] < total:
         lines.append(i18n.t(lang, "batch_more", count=total - numbers[-1]))
     return "\n".join(lines)[:3900]
+
+
+SUMMARY_LIMIT = 3500
+
+
+def summary_text(
+    lang: str,
+    header: str,
+    blocks: list[tuple[str, list[str]]],
+    footer: str = "",
+) -> str:
+    """An end-of-run summary, trimmed so it always fits in one Telegram message."""
+    lines = [header]
+    used = len(header)
+    dropped = 0
+    for title, rows in blocks:
+        if not rows:
+            continue
+        if used + len(title) + 2 > SUMMARY_LIMIT:
+            dropped += len(rows)
+            continue
+        lines += ["", title]
+        used += len(title) + 2
+        for row in rows:
+            if used + len(row) + 1 > SUMMARY_LIMIT:
+                dropped += 1
+                continue
+            lines.append(row)
+            used += len(row) + 1
+    if dropped:
+        lines.append(i18n.t(lang, "summary_more", count=dropped))
+    if footer:
+        lines += ["", footer]
+    return "\n".join(lines)
 
 
 async def _queue_flow(
@@ -8823,19 +8857,19 @@ async def _queue_flow(
                 done=done,
                 total=total,
             )
-            lines = [header]
-            if sent:
-                lines += ["", i18n.t(lang, "queue_sent_header")] + sent
-            if failed:
-                lines += ["", i18n.t(lang, "queue_failed_header")] + failed
-            if skipped:
-                lines += [
-                    "",
-                    i18n.t(lang, "queue_skipped_header", count=len(skipped)),
-                ] + skipped
-            if stopped_by_quota:
-                lines += ["", stopped_by_quota]
-            final_text = "\n".join(lines)
+            final_text = summary_text(
+                lang,
+                header,
+                [
+                    (i18n.t(lang, "queue_sent_header"), sent),
+                    (i18n.t(lang, "queue_failed_header"), failed),
+                    (
+                        i18n.t(lang, "queue_skipped_header", count=len(skipped)),
+                        skipped,
+                    ),
+                ],
+                stopped_by_quota or "",
+            )
     finally:
         _jobs.pop(key, None)
         await stop_task(pumper)
