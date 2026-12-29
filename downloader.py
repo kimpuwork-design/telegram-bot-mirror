@@ -318,7 +318,9 @@ _PAGE_HOSTS = (
     "youtu.be",
     "youtube-nocookie.com",
     "tiktok.com",
+    "douyin.com",
     "facebook.com",
+    "fb.com",
     "fb.watch",
     "fb.me",
     "instagram.com",
@@ -334,6 +336,7 @@ _PAGE_HOSTS = (
     "redd.it",
     "t.me",
     "telegram.me",
+    "telegram.dog",
 )
 
 

@@ -138,7 +138,7 @@ BARE_FILE_RE = re.compile(
     r"docx?|xlsx?|pptx?|epub|jpg|jpeg|png|gif|webp)(?:\?[^\s<>\"']*)?",
     re.IGNORECASE,
 )
-URL_TRAILING = ".,;:!?)]}>\"'။၊"
+URL_TRAILING = ".,;:!?)]}>\"'*`~။၊"
 TG_POST_RE = re.compile(
     r"^https?://(?:www\.)?t(?:elegram)?\.me/"
     r"(?:c/(?P<private>\d+)|(?P<public>[A-Za-z][A-Za-z0-9_]{3,}))/"
@@ -3903,6 +3903,36 @@ async def _reupload_copy(bot: Bot, chat_id: int, copied: Message) -> Message:
         shutil.rmtree(workdir, ignore_errors=True)
 
 
+def copied_media_size(message: Message) -> int:
+    """The bytes of a copied Telegram post's media, for quota accounting."""
+    for name in (
+        "document",
+        "video",
+        "audio",
+        "animation",
+        "voice",
+        "video_note",
+        "sticker",
+    ):
+        media = getattr(message, name, None)
+        size = getattr(media, "file_size", None)
+        if isinstance(size, int) and size > 0:
+            return size
+    photo = getattr(message, "photo", None)
+    if photo:
+        size = getattr(photo[-1], "file_size", None)
+        if isinstance(size, int) and size > 0:
+            return size
+    return 0
+
+
+def copied_post_title(message: Message, url: str) -> str:
+    """A short title for /history from a copied post's caption or text."""
+    raw = (message.caption or message.text or "").strip()
+    first = re.sub(r"\s+", " ", raw.splitlines()[0]).strip() if raw else ""
+    return (first or url)[:120]
+
+
 async def _copy_posts_task(
     bot: Bot,
     chat_id: int,
@@ -3948,11 +3978,13 @@ async def _copy_posts_task(
                     copied = fresh
         sent += 1
         schedule_auto_delete(bot, chat_id, copied.message_id, lang)
+        if _quota is not None:
+            _quota.add(user_id, copied_media_size(copied))
         if _stats is not None:
             _stats.add_download()
         count_platform_download(url_platform(url))
         count_daily_download()
-        record_download(user_id, url, url)
+        record_download(user_id, url, copied_post_title(copied, url))
         await notify_low_quota(bot, chat_id, user_id, lang)
     if sent:
         with contextlib.suppress(TelegramAPIError):
