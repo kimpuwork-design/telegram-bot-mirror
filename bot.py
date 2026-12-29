@@ -5297,7 +5297,8 @@ async def notify_premium_notices(bot: Bot) -> None:
                 await _notes.ensure(user_id)
         lang = user_lang(user_id)
         with contextlib.suppress(TelegramAPIError):
-            await bot.send_message(
+            await send_with_flood_wait(
+                bot.send_message,
                 user_id,
                 i18n.t(lang, "premium_expiring", plan=plan_name, until=until[:10]),
             )
@@ -5307,8 +5308,10 @@ async def notify_premium_notices(bot: Bot) -> None:
                 await _notes.ensure(user_id)
         lang = user_lang(user_id)
         with contextlib.suppress(TelegramAPIError):
-            await bot.send_message(
-                user_id, i18n.t(lang, "premium_expired_notice", plan=plan_name)
+            await send_with_flood_wait(
+                bot.send_message,
+                user_id,
+                i18n.t(lang, "premium_expired_notice", plan=plan_name),
             )
 
 
@@ -5436,7 +5439,9 @@ async def _send_follow_entries(
         lang, "follow_new", title=html.escape(channel[:80]), count=len(entries)
     )
     try:
-        await bot.send_message(user_id, notice, disable_web_page_preview=True)
+        await send_with_flood_wait(
+            bot.send_message, user_id, notice, disable_web_page_preview=True
+        )
     except TelegramAPIError as exc:
         log.info("follow notice failed for %s: %s", user_id, exc)
         return
@@ -5444,10 +5449,11 @@ async def _send_follow_entries(
         blocked = quota_exhausted(user_id, lang)
         if blocked:
             with contextlib.suppress(TelegramAPIError):
-                await bot.send_message(user_id, blocked)
+                await send_with_flood_wait(bot.send_message, user_id, blocked)
             return
         try:
-            status = await bot.send_message(
+            status = await send_with_flood_wait(
+                bot.send_message,
                 user_id,
                 progress_text(Progress(), lang),
                 reply_markup=stop_keyboard(lang),
