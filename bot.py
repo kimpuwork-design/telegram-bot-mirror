@@ -1255,11 +1255,16 @@ async def show_favorites(
         await message.answer(i18n.t(lang, "favorites_empty"))
         return
     lines = [i18n.t(lang, "favorites_header")]
+    used = len(lines[0])
     entries: list[Entry] = []
     for index, (title, url) in enumerate(items, 1):
         clean = re.sub(r"\s+", " ", title).strip() or url
-        lines.append(f"{index}. {html.escape(clean[:70])}")
+        line = f"{index}. {html.escape(clean[:70])}"
+        if used + len(line) + 1 > 3500:
+            break
+        lines.append(line)
         entries.append(Entry(url=url, title=title))
+        used += len(line) + 1
     await message.answer(
         "\n".join(lines),
         reply_markup=history_keyboard(remember_playlist(items), entries, lang),
