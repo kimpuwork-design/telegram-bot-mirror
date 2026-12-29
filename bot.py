@@ -1947,6 +1947,7 @@ def payment_lines_text(lang: str, entries: list[dict], own: bool) -> str:
     key = "mypayments_line" if own else "payment_line"
     rejected_key = "mypayments_rejected_line" if own else "payment_rejected_line"
     lines: list[str] = []
+    used = 0
     for index, entry in enumerate(entries, 1):
         at = str(entry.get("at", ""))[:16].replace("T", " ")
         fields: dict[str, object] = {
@@ -1959,10 +1960,14 @@ def payment_lines_text(lang: str, entries: list[dict], own: bool) -> str:
         if not own:
             fields["user_id"] = entry.get("user_id", "")
         if entry.get("status") == "rejected":
-            fields["reason"] = html.escape(str(entry.get("reason", "")) or "-")
-            lines.append(i18n.t(lang, rejected_key, **fields))
-            continue
-        lines.append(i18n.t(lang, key, **fields))
+            fields["reason"] = html.escape(str(entry.get("reason", ""))[:200] or "-")
+            line = i18n.t(lang, rejected_key, **fields)
+        else:
+            line = i18n.t(lang, key, **fields)
+        if used + len(line) + 1 > 3500:
+            break
+        lines.append(line)
+        used += len(line) + 1
     return "\n".join(lines)
 
 
