@@ -21,6 +21,8 @@ log = logging.getLogger("bot")
 PROVIDER_METHODS = (
     "state",
     "set_plan",
+    "plan_add",
+    "plan_del",
     "set_free_limit",
     "promo_add",
     "promo_del",
@@ -230,7 +232,45 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         price_usdt = body.get("price_usdt")
         if price_usdt not in (None, ""):
             changes["price_usdt"] = str(price_usdt).strip()
+        enabled = body.get("enabled")
+        if enabled is not None:
+            if not isinstance(enabled, bool):
+                return _result(False, "enabled must be true or false")
+            changes["enabled"] = enabled
         ok, message = await provider.set_plan(str(body.get("key", "")), changes)
+        return _result(ok, message)
+
+    async def plan_add(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        days = _whole(body, "days")
+        if days is None:
+            return _result(False, "days must be a whole number")
+        price_ks = _whole(body, "price_ks")
+        if price_ks is None:
+            return _result(False, "price_ks must be a whole number")
+        month_limit: int | None = None
+        if str(body.get("month_limit", "")).strip() != "":
+            parsed = _whole(body, "month_limit")
+            if parsed is None or parsed < 0:
+                return _result(False, "month_limit must be a whole number")
+            month_limit = parsed or None
+        ok, message = await provider.plan_add(
+            str(body.get("key", "")),
+            str(body.get("name", "")),
+            days,
+            month_limit,
+            price_ks,
+            str(body.get("price_usdt", "")),
+        )
+        return _result(ok, message)
+
+    async def plan_del(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        ok, message = await provider.plan_del(str(body.get("key", "")))
         return _result(ok, message)
 
     async def set_free_limit(request: web.Request) -> web.StreamResponse:
@@ -545,6 +585,8 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     app.router.add_get("/api/payments.csv", payments_csv)
     app.router.add_get("/api/slip", payment_slip)
     app.router.add_post("/api/plan", set_plan)
+    app.router.add_post("/api/plan/add", plan_add)
+    app.router.add_post("/api/plan/del", plan_del)
     app.router.add_post("/api/free", set_free_limit)
     app.router.add_post("/api/promos/add", promo_add)
     app.router.add_post("/api/promos/edit", promo_edit)

@@ -771,6 +771,11 @@ function renderUsers(d) {
     ).map(k => (platformNames[k] || k) + " " + (pq[k] === "best" ? "⭐ Best" : pq[k] + "p"));
     const pqText = pqParts.length ? pqParts.join(", ") : "မသတ်မှတ်";
     const hasOverride = u.quota_override != null;
+    let grantSelect = "";
+    for (const gp of (d.plans || [])) {
+      grantSelect += '<option value="' + esc(gp.key) + '">' + esc(gp.name) +
+        (gp.enabled ? "" : " (ပိတ်ထား)") + '</option>';
+    }
     const qualityOptions = [["best", "⭐ Best"], ["1080", "1080p"], ["720", "720p"], ["360", "360p"]];
     let qualitySelect = "";
     for (const [value, label] of qualityOptions) {
@@ -801,7 +806,7 @@ function renderUsers(d) {
       '</b></div>' +
       '<div class="row" style="margin-top:10px">' +
       '<div class="field"><label>အစီအစဉ်</label><select id="grant-plan">' +
-      '<option value="premium">Premium</option><option value="vip">VIP</option></select></div>' +
+      grantSelect + '</select></div>' +
       '<div class="field"><label>ရက်</label><input id="grant-days" type="number" min="1" value="30"></div>' +
       '<button class="btn primary" id="grant-btn">🎁 ပေးမည်</button>' +
       '</div><div class="row" style="margin-top:8px">' +
@@ -1079,7 +1084,14 @@ function renderSettings(d) {
     '<button class="btn" data-chip-save="free">Platform သိမ်း</button></div></div>';
 
   for (const p of plans) {
-    html += '<div class="card"><h2>💎 ' + esc(p.name) + '</h2><div class="row">' +
+    const stateBadge = p.enabled ? "" : ' <span class="badge warn">ပိတ်ထား</span>';
+    html += '<div class="card"><h2>💎 ' + esc(p.name) + stateBadge +
+      ' <small>' + esc(p.key) + '</small></h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+      '<button class="btn" data-toggle-plan="' + esc(p.key) + '" data-enabled="' +
+      (p.enabled ? "1" : "0") + '">' + (p.enabled ? '⏸ ပိတ်မည်' : '▶️ ဖွင့်မည်') + '</button>' +
+      '<button class="btn danger" data-del-plan="' + esc(p.key) + '">ဖျက်</button></div>' +
+      '<div class="row">' +
       '<div class="field"><label>ဈေးနှုန်း (Ks)</label><input data-plan="' + esc(p.key) +
       '" data-field="price_ks" type="number" min="1" value="' + esc(p.price_ks) + '"></div>' +
       '<div class="field"><label>ဈေးနှုန်း (USDT)</label><input data-plan="' + esc(p.key) +
@@ -1095,6 +1107,16 @@ function renderSettings(d) {
       '</div><div class="row" style="margin-top:8px">' +
       '<button class="btn" data-chip-save="' + esc(p.key) + '">Platform သိမ်း</button></div></div>';
   }
+
+  html += '<div class="card"><h2>➕ Plan အသစ်</h2><div class="row">' +
+    '<div class="field"><label>Key (အင်္ဂလိပ်စာလုံးသေး)</label><input id="plan-key" type="text" placeholder="gold"></div>' +
+    '<div class="field"><label>အမည်</label><input id="plan-name" type="text" placeholder="Gold"></div>' +
+    '<div class="field"><label>ဈေးနှုန်း (Ks)</label><input id="plan-price-ks" type="number" min="1" value="5000"></div>' +
+    '<div class="field"><label>ဈေးနှုန်း (USDT)</label><input id="plan-price-usdt" type="text" value="3"></div>' +
+    '<div class="field"><label>ရက်</label><input id="plan-days" type="number" min="1" value="30"></div>' +
+    '<div class="field"><label>တစ်လ ဒေါင်းလုဒ် (0 = မကန့်သတ်)</label><input id="plan-limit" type="number" min="0" value="100"></div>' +
+    '<button class="btn primary" id="plan-add">ထည့်</button></div>' +
+    '<p class="muted tiny" style="margin:8px 0 0">Platform များကို Plan ဖန်တီးပြီးမှ အပေါ်က Plan ကတ်ထဲမှာ ရွေးနိုင်ပါတယ်။</p></div>';
 
   html += '<div class="card"><h2>💳 ငွေလွှဲ အကောင့်များနှင့် QR</h2>';
   for (const m of (d.payment_methods || [])) {
@@ -1176,6 +1198,29 @@ function renderSettings(d) {
   if (freeBtn) {
     freeBtn.onclick = () => post("api/free", {
       limit: document.getElementById("free-limit").value,
+    });
+  }
+  document.querySelectorAll("[data-toggle-plan]").forEach(btn => {
+    btn.onclick = () => post("api/plan", {
+      key: btn.dataset.togglePlan,
+      enabled: btn.dataset.enabled !== "1",
+    });
+  });
+  document.querySelectorAll("[data-del-plan]").forEach(btn => {
+    btn.onclick = () => {
+      if (!window.confirm("Plan " + btn.dataset.delPlan + " ကို ဖျက်မှာ သေချာလား?")) return;
+      post("api/plan/del", { key: btn.dataset.delPlan });
+    };
+  });
+  const planAdd = document.getElementById("plan-add");
+  if (planAdd) {
+    planAdd.onclick = () => post("api/plan/add", {
+      key: document.getElementById("plan-key").value,
+      name: document.getElementById("plan-name").value,
+      price_ks: document.getElementById("plan-price-ks").value,
+      price_usdt: document.getElementById("plan-price-usdt").value,
+      days: document.getElementById("plan-days").value,
+      month_limit: document.getElementById("plan-limit").value,
     });
   }
   document.querySelectorAll("[data-save-plan]").forEach(btn => {

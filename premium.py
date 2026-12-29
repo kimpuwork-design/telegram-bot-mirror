@@ -27,6 +27,7 @@ class Plan:
     month_limit: int | None  # downloads per month; None means unlimited
     price_ks: int
     price_usdt: str
+    enabled: bool = True
 
 
 DEFAULT_PLANS: dict[str, Plan] = {
@@ -66,7 +67,7 @@ PLATFORMS: dict[str, str] = {
     "direct": "Direct file",
     "other": "Other sites",
 }
-PLAN_ORDER: tuple[str, ...] = ("free", "premium", "vip")
+PLAN_ORDER: list[str] = ["free", *DEFAULT_PLANS]
 DEFAULT_PLAN_PLATFORMS: dict[str, tuple[str, ...]] = {
     "free": ("youtube",),
     "premium": (
@@ -127,6 +128,25 @@ def usdt_text(value: object) -> str | None:
     return cleaned if amount > 0 else None
 
 
+def clean_plan_key(text: object) -> str:
+    """A short lowercase id for a paid plan, or "" when the text cannot be one."""
+    cleaned = str(text or "").strip().lower().replace(" ", "_")
+    if not cleaned or len(cleaned) > 20 or cleaned == "free":
+        return ""
+    allowed = "abcdefghijklmnopqrstuvwxyz0123456789_-"
+    if any(char not in allowed for char in cleaned):
+        return ""
+    return cleaned
+
+
+def clean_plan_name(text: object) -> str:
+    """A plan's shown name, or "" when it is empty or too long."""
+    cleaned = str(text or "").strip()
+    if not cleaned or len(cleaned) > 32:
+        return ""
+    return cleaned
+
+
 class PremiumSettings:
     """The owner's limits, prices and payment accounts, kept in a small JSON file."""
 
@@ -168,19 +188,6 @@ class PremiumSettings:
         PLANS.update(DEFAULT_PLANS)
         for key, method in PAYMENT_METHODS.items():
             method["account"] = DEFAULT_ACCOUNTS[key]
-        PLAN_PLATFORMS.clear()
-        PLAN_PLATFORMS.update(
-            {key: set(value) for key, value in DEFAULT_PLAN_PLATFORMS.items()}
-        )
-        saved_platforms = data.get("platforms")
-        if isinstance(saved_platforms, dict):
-            for key in PLAN_ORDER:
-                saved_list = saved_platforms.get(key)
-                if not isinstance(saved_list, list):
-                    continue
-                PLAN_PLATFORMS[key] = {
-                    str(item) for item in saved_list if str(item) in PLATFORMS
-                }
         self._free_limit = self._free_default
         saved_free = data.get("free")
         if isinstance(saved_free, dict) and "limit" in saved_free:
@@ -190,8 +197,36 @@ class PremiumSettings:
         saved_plans = data.get("plans")
         if isinstance(saved_plans, dict):
             for key, saved in saved_plans.items():
-                base = DEFAULT_PLANS.get(str(key))
-                if base is None or not isinstance(saved, dict):
+                if not isinstance(saved, dict):
+                    continue
+                key_text = str(key)
+                base = DEFAULT_PLANS.get(key_text)
+                if base is None:
+                    cleaned_key = clean_plan_key(key_text)
+                    cleaned_name = clean_plan_name(saved.get("name"))
+                    days = _pos_int(saved.get("days"))
+                    price_ks = _pos_int(saved.get("price_ks"))
+                    price_usdt = usdt_text(saved.get("price_usdt"))
+                    raw_limit = saved.get("month_limit")
+                    limit = _nonneg_int(raw_limit) if raw_limit is not None else None
+                    if (
+                        not cleaned_key
+                        or not cleaned_name
+                        or days is None
+                        or price_ks is None
+                        or price_usdt is None
+                        or (raw_limit is not None and limit is None)
+                    ):
+                        continue
+                    PLANS[cleaned_key] = Plan(
+                        cleaned_key,
+                        cleaned_name,
+                        days,
+                        limit or None,
+                        price_ks,
+                        price_usdt,
+                        saved.get("enabled") is not False,
+                    )
                     continue
                 days = _pos_int(saved.get("days")) or base.days
                 if "month_limit" in saved or "daily_limit" in saved:
@@ -208,9 +243,31 @@ class PremiumSettings:
                     limit = base.month_limit
                 price_ks = _pos_int(saved.get("price_ks")) or base.price_ks
                 price_usdt = usdt_text(saved.get("price_usdt") or "") or base.price_usdt
-                PLANS[str(key)] = Plan(
-                    base.key, base.name, days, limit, price_ks, price_usdt
+                PLANS[key_text] = Plan(
+                    base.key,
+                    base.name,
+                    days,
+                    limit,
+                    price_ks,
+                    price_usdt,
+                    saved.get("enabled") is not False,
                 )
+        PLAN_PLATFORMS.clear()
+        PLAN_PLATFORMS.update(
+            {key: set(value) for key, value in DEFAULT_PLAN_PLATFORMS.items()}
+        )
+        for key in PLANS:
+            PLAN_PLATFORMS.setdefault(key, set(PLATFORMS.keys()))
+        saved_platforms = data.get("platforms")
+        if isinstance(saved_platforms, dict):
+            for key in ("free", *PLANS.keys()):
+                saved_list = saved_platforms.get(key)
+                if not isinstance(saved_list, list):
+                    continue
+                PLAN_PLATFORMS[key] = {
+                    str(item) for item in saved_list if str(item) in PLATFORMS
+                }
+        PLAN_ORDER[:] = ["free", *PLANS.keys()]
         saved_payment = data.get("payment")
         if isinstance(saved_payment, dict):
             for key, account in saved_payment.items():
@@ -314,20 +371,85 @@ class PremiumSettings:
             price_usdt = usdt_text(changes.get("price_usdt", base.price_usdt))
             if price_usdt is None:
                 return None
-            plan = Plan(key, base.name, days, limit, price_ks, price_usdt)
+            enabled = changes.get("enabled", base.enabled)
+            if not isinstance(enabled, bool):
+                return None
+            plan = Plan(key, base.name, days, limit, price_ks, price_usdt, enabled)
             PLANS[key] = plan
-            saved_plans = self._data.get("plans")
-            if not isinstance(saved_plans, dict):
-                saved_plans = {}
-                self._data["plans"] = saved_plans
-            saved_plans[key] = {
-                "days": plan.days,
-                "month_limit": plan.month_limit,
-                "price_ks": plan.price_ks,
-                "price_usdt": plan.price_usdt,
-            }
+            self._store_plan(plan)
             self._save()
             return plan
+
+    def _store_plan(self, plan: Plan) -> None:
+        saved_plans = self._data.get("plans")
+        if not isinstance(saved_plans, dict):
+            saved_plans = {}
+            self._data["plans"] = saved_plans
+        saved_plans[plan.key] = {
+            "name": plan.name,
+            "days": plan.days,
+            "month_limit": plan.month_limit,
+            "price_ks": plan.price_ks,
+            "price_usdt": plan.price_usdt,
+            "enabled": plan.enabled,
+        }
+
+    def add_plan(
+        self,
+        key: str,
+        name: str,
+        days: int,
+        month_limit: int | None,
+        price_ks: int,
+        price_usdt: str,
+    ) -> Plan | None:
+        """Make a new paid plan, save it, and return it."""
+        cleaned_key = clean_plan_key(key)
+        cleaned_name = clean_plan_name(name)
+        usdt = usdt_text(price_usdt)
+        if (
+            not cleaned_key
+            or not cleaned_name
+            or cleaned_key in PLANS
+            or days <= 0
+            or price_ks <= 0
+            or (month_limit is not None and month_limit < 0)
+            or usdt is None
+        ):
+            return None
+        plan = Plan(
+            cleaned_key,
+            cleaned_name,
+            days,
+            month_limit or None,
+            price_ks,
+            usdt,
+            True,
+        )
+        with self._lock:
+            PLANS[cleaned_key] = plan
+            PLAN_PLATFORMS[cleaned_key] = set(PLATFORMS.keys())
+            PLAN_ORDER[:] = ["free", *PLANS.keys()]
+            self._store_plan(plan)
+            self._save()
+        return plan
+
+    def remove_plan(self, key: str) -> bool:
+        """Remove a paid plan with its platforms and saved values."""
+        if key not in PLANS:
+            return False
+        with self._lock:
+            PLANS.pop(key, None)
+            PLAN_PLATFORMS.pop(key, None)
+            PLAN_ORDER[:] = ["free", *PLANS.keys()]
+            saved_plans = self._data.get("plans")
+            if isinstance(saved_plans, dict):
+                saved_plans.pop(key, None)
+            saved_platforms = self._data.get("platforms")
+            if isinstance(saved_platforms, dict):
+                saved_platforms.pop(key, None)
+            self._save()
+            return True
 
     def set_payment(self, key: str, account: str) -> dict[str, str] | None:
         """Change where one payment method sends money, save, and return it."""

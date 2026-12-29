@@ -1356,6 +1356,14 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "👑 <b>Premium အစီအစဉ်များ</b>\n\nလစဉ် ဒေါင်းလုဒ် ကန့်သတ်ချက် ပိုမြင့်မားစွာ သုံးနိုင်ပါတယ် —",
         "en": "👑 <b>Premium plans</b>\n\nGet a higher monthly download limit —",
     },
+    "premium_no_plans": {
+        "my": "👑 အခု ဝယ်လို့ရတဲ့ အစီအစဉ် မရှိသေးပါ။",
+        "en": "👑 No plans are on sale right now.",
+    },
+    "setpremium_plan_off": {
+        "my": "   ⏸ (ပိတ်ထားသည်)",
+        "en": "   ⏸ (turned off)",
+    },
     "premium_plan_line": {
         "my": "• <b>{name}</b> — {days} ရက် · {limit} · {ks} Ks / {usdt} USDT",
         "en": "• <b>{name}</b> — {days} days · {limit} · {ks} Ks / {usdt} USDT",
@@ -1580,8 +1588,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "✅ <code>{user_id}</code> — <b>{plan}</b> for {days} days (until {until}).",
     },
     "grant_sub_unknown_plan": {
-        "my": "❌ အစီအစဉ် မရှိပါ — premium သို့ vip ရွေးပါ။",
-        "en": "❌ Unknown plan — choose premium or vip.",
+        "my": "❌ အစီအစဉ် မရှိပါ — စာရင်းထဲက အစီအစဉ်တစ်ခုကို ရွေးပါ။",
+        "en": "❌ Unknown plan — pick a plan from the list.",
     },
     "remsub_usage": {
         "my": "📊 အသုံးပြုနည်း — /remsub <user_id>",

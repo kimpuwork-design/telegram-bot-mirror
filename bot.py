@@ -75,6 +75,8 @@ from premium import (
     PromoCodes,
     SubscriptionStore,
     TrialClaims,
+    clean_plan_key,
+    clean_plan_name,
     usdt_text,
 )
 import railway_billing
@@ -1794,7 +1796,10 @@ def premium_text(user_id: int, lang: str) -> str:
             )
         )
         lines.append("")
-    for plan in PLANS.values():
+    shown_plans = [plan for plan in PLANS.values() if plan.enabled]
+    if not shown_plans:
+        lines.append(i18n.t(lang, "premium_no_plans"))
+    for plan in shown_plans:
         ks, usdt = plan_prices(plan, percent)
         lines.append(
             i18n.t(
@@ -2087,6 +2092,8 @@ def setpremium_text(lang: str) -> str:
                 platforms=plan_platforms_text(plan.key, lang),
             )
         )
+        if not plan.enabled:
+            lines.append(i18n.t(lang, "setpremium_plan_off"))
     lines += ["", i18n.t(lang, "premium_pay_header")]
     for method in PAYMENT_METHODS.values():
         lines.append(
@@ -2101,9 +2108,21 @@ def setpremium_text(lang: str) -> str:
     return "\n".join(lines)
 
 
+def trial_plan_key() -> str | None:
+    """The plan the free trial uses: the first enabled paid plan."""
+    for plan in PLANS.values():
+        if plan.enabled:
+            return plan.key
+    for plan in PLANS.values():
+        return plan.key
+    return None
+
+
 def trial_available(user_id: int) -> bool:
     """True when this user may still take the free trial."""
     if _trials is None or _subs is None or trial_days() <= 0:
+        return False
+    if trial_plan_key() is None:
         return False
     if _trials.claimed(user_id):
         return False
@@ -2115,6 +2134,8 @@ def premium_keyboard(user_id: int, lang: str) -> InlineKeyboardMarkup:
     percent = promo[1] if promo else None
     rows: list[list[InlineKeyboardButton]] = []
     for plan in PLANS.values():
+        if not plan.enabled:
+            continue
         ks, usdt = plan_prices(plan, percent)
         rows.append(
             [
@@ -2317,16 +2338,20 @@ async def on_premium_trial(callback: CallbackQuery) -> None:
             i18n.t(lang, "premium_trial_has_plan"), show_alert=True
         )
         return
+    plan_key = trial_plan_key()
+    if plan_key is None:
+        await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
+        return
     if not _trials.claim(user_id):
         await callback.answer(i18n.t(lang, "premium_trial_used"), show_alert=True)
         return
-    until = _subs.grant(user_id, "premium", days)
+    until = _subs.grant(user_id, plan_key, days)
     await callback.answer()
     await callback.message.answer(
         i18n.t(
             lang,
             "premium_trial_started",
-            plan=PLANS["premium"].name,
+            plan=PLANS[plan_key].name,
             until=until[:10],
         )
     )
@@ -2343,7 +2368,7 @@ async def on_premium_plan(callback: CallbackQuery) -> None:
     lang = user_lang(callback.from_user.id)
     parts = callback.data.split(":")
     plan = PLANS.get(parts[2]) if len(parts) == 3 else None
-    if plan is None:
+    if plan is None or not plan.enabled:
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
         return
     await callback.answer()
@@ -2378,7 +2403,7 @@ async def on_premium_pay(callback: CallbackQuery) -> None:
     parts = callback.data.split(":")
     plan = PLANS.get(parts[2]) if len(parts) == 4 else None
     method = PAYMENT_METHODS.get(parts[3]) if len(parts) == 4 else None
-    if plan is None or method is None:
+    if plan is None or method is None or not plan.enabled:
         await callback.answer(i18n.t(lang, "bad_choice"), show_alert=True)
         return
     await callback.answer()
@@ -2422,10 +2447,10 @@ async def apply_payment_decision(
     rejection is logged with its reason and grants nothing.
     """
     request = _premium_requests.get(token)
-    if request is None or action not in ("ok", "no") or _subs is None:
+    plan = PLANS.get(str(request.get("plan", ""))) if request is not None else None
+    if request is None or action not in ("ok", "no") or _subs is None or plan is None:
         return "expired", ""
     _premium_requests.pop(token, None)
-    plan = PLANS[request["plan"]]
     if action == "ok":
         until = _subs.activate(int(request["user_id"]), plan.key)
         if _payments is not None:
@@ -5865,7 +5890,8 @@ async def on_message(message: Message, bot: Bot) -> None:
             if len(pieces) not in (3, 4):
                 await message.reply(i18n.t(lang, "grant_sub_usage"))
                 return
-            plan_key = pieces[3].lower() if len(pieces) == 4 else "premium"
+            default_plan = trial_plan_key() or ""
+            plan_key = pieces[3].lower() if len(pieces) == 4 else default_plan
             if plan_key not in PLANS:
                 await message.reply(i18n.t(lang, "grant_sub_unknown_plan"))
                 return
@@ -9135,6 +9161,7 @@ def web_admin_state() -> dict:
                 "month_limit": plan.month_limit,
                 "price_ks": plan.price_ks,
                 "price_usdt": plan.price_usdt,
+                "enabled": plan.enabled,
             }
             for plan in PLANS.values()
         ],
@@ -9166,6 +9193,56 @@ async def web_set_plan(key: str, changes: dict) -> tuple[bool, str]:
     if plan is None:
         return False, "Invalid value"
     return True, f"{plan.name} saved"
+
+
+async def web_plan_add(
+    key: str,
+    name: str,
+    days: int,
+    month_limit: int | None,
+    price_ks: int,
+    price_usdt: str,
+) -> tuple[bool, str]:
+    if _premium_settings is None:
+        return False, "Premium settings are not loaded"
+    cleaned_key = clean_plan_key(key)
+    if not cleaned_key:
+        return False, "Key must be 1-20 letters, numbers, _ or - (not free)"
+    if cleaned_key in PLANS:
+        return False, "A plan with this key already exists"
+    if not clean_plan_name(name):
+        return False, "Name must be 1-32 characters"
+    if days <= 0:
+        return False, "Days must be 1 or more"
+    if month_limit is not None and month_limit < 0:
+        return False, "Monthly limit must be 0 or more"
+    if price_ks <= 0:
+        return False, "Ks price must be 1 or more"
+    if usdt_text(price_usdt) is None:
+        return False, "USDT price must be a positive number"
+    plan = _premium_settings.add_plan(
+        cleaned_key, name, days, month_limit, price_ks, price_usdt
+    )
+    if plan is None:
+        return False, "Could not add the plan"
+    return True, f"{plan.name} added"
+
+
+async def web_plan_del(key: str) -> tuple[bool, str]:
+    if _premium_settings is None:
+        return False, "Premium settings are not loaded"
+    if key not in PLANS:
+        return False, "Unknown plan"
+    if _subs is not None:
+        active = sum(1 for _uid, plan, _until in _subs.active_list() if plan.key == key)
+        if active:
+            return (
+                False,
+                f"{active} active subscriber(s) still on this plan — turn it off instead",
+            )
+    if not _premium_settings.remove_plan(key):
+        return False, "Could not remove the plan"
+    return True, f"Plan {key} removed"
 
 
 async def web_set_free_limit(limit: int) -> tuple[bool, str]:
@@ -10045,6 +10122,8 @@ async def main() -> None:
         provider = adminweb.AdminProvider(
             state=web_admin_state,
             set_plan=web_set_plan,
+            plan_add=web_plan_add,
+            plan_del=web_plan_del,
             set_free_limit=web_set_free_limit,
             promo_add=web_promo_add,
             promo_del=web_promo_del,
