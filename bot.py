@@ -1040,14 +1040,47 @@ async def handle_trim(
     )
 
 
+def backup_paths() -> list[Path]:
+    """Every state file worth keeping in the owner's /backup archive."""
+    names = (
+        "_quota",
+        "_stats",
+        "_bans",
+        "_quota_overrides",
+        "_quota_notices",
+        "_referrals",
+        "_premium_settings",
+        "_subs",
+        "_payments",
+        "_promos",
+        "_trials",
+        "_platform_stats",
+        "_growth",
+        "_report_state",
+        "_schedule",
+        "_bot_settings",
+        "_texts",
+        "_menus",
+        "_accounts",
+        "_cookies_path",
+    )
+    files: list[Path] = []
+    for name in names:
+        store = globals().get(name)
+        path = getattr(store, "path", None) if store is not None else None
+        if path is None and name == "_cookies_path":
+            path = store
+        if path is None:
+            continue
+        candidate = Path(path)
+        if candidate.is_file() and candidate not in files:
+            files.append(candidate)
+    return files
+
+
 async def send_backup(bot: Bot, message: Message, lang: str) -> None:
     """Send the bot's data files to the owner as one ZIP archive."""
-    stores = (_quota, _stats, _bans)
-    files: list[Path] = []
-    for store in stores:
-        path = getattr(store, "path", None) if store is not None else None
-        if path is not None and Path(path).is_file():
-            files.append(Path(path))
+    files = backup_paths()
     if not files:
         await message.reply(i18n.t(lang, "backup_empty"))
         return
