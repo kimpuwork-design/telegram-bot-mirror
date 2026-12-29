@@ -2322,36 +2322,54 @@ async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
             ]
         ]
     )
+    sent = None
     try:
         if message.photo:
-            await bot.send_photo(
+            sent = await bot.send_photo(
                 _owner_id,
                 message.photo[-1].file_id,
                 caption=caption,
                 reply_markup=markup,
             )
         elif message.video:
-            await bot.send_video(
+            sent = await bot.send_video(
                 _owner_id, message.video.file_id, caption=caption, reply_markup=markup
             )
         elif message.animation:
-            await bot.send_animation(
+            sent = await bot.send_animation(
                 _owner_id,
                 message.animation.file_id,
                 caption=caption,
                 reply_markup=markup,
             )
         elif message.document:
-            await bot.send_document(
+            sent = await bot.send_document(
                 _owner_id, message.document.file_id, caption=caption, reply_markup=markup
             )
         else:
             text = caption
             if message.text:
                 text += "\n\n<code>" + html.escape(message.text[:300]) + "</code>"
-            await bot.send_message(_owner_id, text, reply_markup=markup)
+            sent = await bot.send_message(_owner_id, text, reply_markup=markup)
     except TelegramAPIError:
         log.exception("premium receipt to owner failed")
+    if sent is not None:
+        request = _premium_requests.get(token)
+        if request is not None:
+            request["owner_chat"] = _owner_id
+            request["owner_message"] = sent.message_id
+
+
+async def clear_request_markup(bot: Bot, request: dict) -> None:
+    """Remove the ✅/❌ buttons once a payment request has been decided."""
+    chat_id = request.get("owner_chat")
+    message_id = request.get("owner_message")
+    if not isinstance(chat_id, int) or not isinstance(message_id, int):
+        return
+    with contextlib.suppress(TelegramAPIError):
+        await bot.edit_message_reply_markup(
+            chat_id=chat_id, message_id=message_id, reply_markup=None
+        )
 
 
 async def mark_premium_request(message: Message, note: str) -> None:
@@ -2563,6 +2581,7 @@ async def apply_payment_decision(
                     until=until[:10],
                 ),
             )
+        await clear_request_markup(bot, request)
         return "ok", until
     if _payments is not None:
         method_key = str(request.get("method", ""))
@@ -2597,6 +2616,7 @@ async def apply_payment_decision(
         )
     with contextlib.suppress(TelegramAPIError):
         await bot.send_message(int(request["user_id"]), text)
+    await clear_request_markup(bot, request)
     return "no", ""
 
 
