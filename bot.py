@@ -1949,6 +1949,18 @@ async def export_payments(bot: Bot, message: Message, lang: str) -> None:
         shutil.rmtree(workdir, ignore_errors=True)
 
 
+def payment_time_text(raw: object) -> str:
+    """A payment's UTC time shown in Myanmar time, the way the panel shows it."""
+    text = str(raw or "")
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        return text[:16].replace("T", " ")
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(MYANMAR_TZ).strftime("%Y-%m-%d %H:%M")
+
+
 def payment_lines_text(
     lang: str, entries: list[dict], own: bool
 ) -> tuple[str, int]:
@@ -1959,13 +1971,13 @@ def payment_lines_text(
     used = 0
     shown = 0
     for index, entry in enumerate(entries, 1):
-        at = str(entry.get("at", ""))[:16].replace("T", " ")
+        at = payment_time_text(entry.get("at", ""))
         fields: dict[str, object] = {
             "index": index,
             "plan": html.escape(str(entry.get("plan", ""))),
             "days": entry.get("days", ""),
             "method": html.escape(str(entry.get("method", ""))),
-            "at": at + " UTC",
+            "at": at,
         }
         if not own:
             fields["user_id"] = entry.get("user_id", "")
