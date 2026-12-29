@@ -9713,11 +9713,15 @@ async def web_payment_slip(file_id: str) -> tuple[bytes, str] | None:
         )
         chunks: list[bytes] = []
         size = 0
-        async for chunk in stream:
-            size += len(chunk)
-            if size > MAX_SLIP_BYTES:
-                return None
-            chunks.append(chunk)
+        try:
+            async for chunk in stream:
+                size += len(chunk)
+                if size > MAX_SLIP_BYTES:
+                    return None
+                chunks.append(chunk)
+        finally:
+            with contextlib.suppress(Exception):
+                await stream.aclose()
     except Exception:
         log.exception("payment slip download failed")
         return None
