@@ -142,7 +142,7 @@ BARE_FILE_RE = re.compile(
 URL_TRAILING = ".,;:!?)]}>\"'*`~။၊"
 TG_POST_RE = re.compile(
     r"^https?://(?:www\.)?t(?:elegram)?\.me/"
-    r"(?:c/(?P<private>\d+)|(?P<public>[A-Za-z][A-Za-z0-9_]{3,}))/"
+    r"(?:c/(?P<private>-?\d+)|(?P<public>[A-Za-z][A-Za-z0-9_]{3,}))/"
     r"(?P<path>\d+(?:/\d+)?)/?(?:\?.*)?$",
     re.IGNORECASE,
 )
@@ -3010,7 +3010,10 @@ def parse_telegram_post_link(url: str) -> tuple[str, int] | None:
         return None
     message_id = int(match.group("path").split("/")[-1])
     if match.group("private"):
-        return f"-100{match.group('private')}", message_id
+        private = match.group("private")
+        if private.startswith("-"):
+            return private, message_id
+        return f"-100{private}", message_id
     name = match.group("public")
     if name.lower() in TG_RESERVED_NAMES:
         return None
@@ -4502,6 +4505,8 @@ def tg_post_url(source: str, message_id: int) -> str:
     """A t.me link the bot can parse again for history."""
     if source.startswith("-100") and source[4:].isdigit():
         return f"https://t.me/c/{source[4:]}/{message_id}"
+    if re.fullmatch(r"-\d+", source):
+        return f"https://t.me/c/{source}/{message_id}"
     name = source.lstrip("@")
     if name:
         return f"https://t.me/{name}/{message_id}"

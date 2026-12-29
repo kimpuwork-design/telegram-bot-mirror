@@ -330,7 +330,7 @@ async def list_chats(account: Account) -> list[ChatInfo]:
         chats: list[ChatInfo] = []
         for dialog in dialogs:
             entity = getattr(dialog, "entity", None)
-            if not isinstance(entity, types.Channel):
+            if not isinstance(entity, (types.Channel, types.Chat)):
                 continue
             title = getattr(entity, "title", None) or getattr(dialog, "name", None)
             if not title:
