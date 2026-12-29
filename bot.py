@@ -9045,9 +9045,12 @@ BOT_COMMANDS = (
     "favorites",
     "invite",
     "follow",
+    "following",
     "tglogin",
     "tgchats",
     "language",
+    "retry",
+    "export",
     "feedback",
     "clear",
 )

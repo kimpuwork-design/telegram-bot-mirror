@@ -2197,6 +2197,18 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "သိမ်းထားတဲ့ မှတ်တမ်း ဖျက်ရန်",
         "en": "Clear saved data",
     },
+    "cmd_retry": {
+        "my": "မအောင်မြင်ခဲ့တဲ့ လင့်တွေ ပြန်စမ်းရန်",
+        "en": "Retry failed links",
+    },
+    "cmd_export": {
+        "my": "မှတ်တမ်းကို CSV ရယူရန်",
+        "en": "Export history as CSV",
+    },
+    "cmd_following": {
+        "my": "စောင့်ကြည့်နေတဲ့ ချန်နယ်စာရင်း",
+        "en": "Channels I follow",
+    },
     "feature_off": {
         "my": "🔒 ဒီ feature ကို ခဏပိတ်ထားပါတယ်။",
         "en": "🔒 This feature is turned off right now.",
