@@ -5674,8 +5674,9 @@ async def on_message(message: Message, bot: Bot) -> None:
                 await message.reply(i18n.t(lang, "promocode_empty"))
                 return
             lines = [i18n.t(lang, "promocode_header")]
+            used = len(lines[0])
             for entry in rows:
-                lines.append(
+                line = (
                     i18n.t(
                         lang,
                         "promocode_line",
@@ -5684,6 +5685,10 @@ async def on_message(message: Message, bot: Bot) -> None:
                     )
                     + promocode_state_text(lang, entry)
                 )
+                if used + len(line) + 1 > 3500:
+                    break
+                lines.append(line)
+                used += len(line) + 1
             await message.reply("\n".join(lines))
             return
         if action == "stats":
@@ -6062,17 +6067,20 @@ async def on_message(message: Message, bot: Bot) -> None:
             await message.reply(i18n.t(lang, "subs_empty"))
             return
         lines = [i18n.t(lang, "subs_header")]
+        used = len(lines[0])
         for index, (user_id, plan, until) in enumerate(rows, 1):
-            lines.append(
-                i18n.t(
-                    lang,
-                    "subs_line",
-                    index=index,
-                    user_id=user_id,
-                    plan=plan.name,
-                    until=until[:10],
-                )
+            line = i18n.t(
+                lang,
+                "subs_line",
+                index=index,
+                user_id=user_id,
+                plan=plan.name,
+                until=until[:10],
             )
+            if used + len(line) + 1 > 3500:
+                break
+            lines.append(line)
+            used += len(line) + 1
         await message.reply("\n".join(lines))
         return
 
