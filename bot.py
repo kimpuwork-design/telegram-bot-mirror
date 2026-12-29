@@ -1424,6 +1424,11 @@ def active_subscription(user_id: int) -> tuple[Plan, str] | None:
     return _subs.active(user_id)
 
 
+def queue_priority(user_id: int) -> bool:
+    """Premium and VIP subscribers skip ahead in the download line."""
+    return active_subscription(user_id) is not None
+
+
 def user_download_limit(user_id: int) -> int | None:
     """Downloads this user gets a month, None when there is no limit."""
     plan = active_subscription(user_id)
@@ -3108,6 +3113,7 @@ class QueueEntry:
         "ticket",
         "started",
         "stopped",
+        "priority",
     )
 
     def __init__(
@@ -3116,6 +3122,7 @@ class QueueEntry:
         title: str,
         progress: Progress,
         cancel: threading.Event | None,
+        priority: bool = False,
     ) -> None:
         self.token = secrets.token_hex(4)
         self.owner = owner
@@ -3125,6 +3132,7 @@ class QueueEntry:
         self.ticket: asyncio.Future[None] | None = None
         self.started = False
         self.stopped = False
+        self.priority = priority
 
 
 SLOT_RESERVE_MB = 150.0
@@ -3209,12 +3217,20 @@ class DownloadSlots:
             entry.cancel.set()
         return entry
 
+    def _renumber(self) -> None:
+        """Keep every waiting download's shown queue position current."""
+        for index, ticket in enumerate(self._waiters, 1):
+            entry = self._waiting.get(id(ticket))
+            if entry is not None and not entry.stopped:
+                entry.progress.queue = index
+
     def _release(self) -> None:
         if self.limit == 0:
             return
         while self._waiters:
             waiter = self._waiters.pop(0)
             if not waiter.done():
+                self._renumber()
                 waiter.set_result(None)
                 return
         self._free += 1
@@ -3226,16 +3242,26 @@ class DownloadSlots:
         owner: int = 0,
         title: str = "",
         cancel: threading.Event | None = None,
+        priority: bool = False,
     ):
-        entry = QueueEntry(owner, title, progress, cancel)
+        entry = QueueEntry(owner, title, progress, cancel, priority)
         unlimited = self.limit == 0
         if not unlimited and self._free > 0:
             self._free -= 1
         elif not unlimited:
             ticket: asyncio.Future[None] = asyncio.get_running_loop().create_future()
             entry.ticket = ticket
-            self._waiters.append(ticket)
+            if entry.priority:
+                pos = 0
+                for index, queued in enumerate(self._waiters):
+                    queued_entry = self._waiting.get(id(queued))
+                    if queued_entry is not None and queued_entry.priority:
+                        pos = index + 1
+                self._waiters.insert(pos, ticket)
+            else:
+                self._waiters.append(ticket)
             self._waiting[id(ticket)] = entry
+            self._renumber()
             try:
                 while True:
                     progress.queue = self._waiters.index(ticket) + 1
@@ -3253,6 +3279,7 @@ class DownloadSlots:
                 with contextlib.suppress(ValueError):
                     self._waiters.remove(ticket)
                 self._waiting.pop(id(ticket), None)
+                self._renumber()
                 if ticket.done() and not ticket.cancelled():
                     self._release()
                 progress.queue = 0
@@ -3260,6 +3287,7 @@ class DownloadSlots:
             with contextlib.suppress(ValueError):
                 self._waiters.remove(ticket)
             self._waiting.pop(id(ticket), None)
+            self._renumber()
             progress.queue = 0
         entry.started = True
         self._running[id(progress)] = entry
@@ -3871,7 +3899,9 @@ async def _session_flow(
     split_parts = 0
 
     try:
-        async with _slots.hold(progress, user_id, url, cancel):
+        async with _slots.hold(
+            progress, user_id, url, cancel, priority=queue_priority(user_id)
+        ):
             ids = await telegram_user.resolve_post(account, chat_ref, message_id)
             total_files = len(ids)
             for index, mid in enumerate(ids, 1):
@@ -4351,7 +4381,9 @@ async def _gallery_flow(
     total_bytes = 0
 
     try:
-        async with _slots.hold(progress, user_id, url, cancel):
+        async with _slots.hold(
+            progress, user_id, url, cancel, priority=queue_priority(user_id)
+        ):
             progress.stage = "downloading"
             progress.downloaded = 0
             progress.total = None
@@ -8241,7 +8273,9 @@ async def _download_flow(
 
     try:
         split_parts = 0
-        async with _slots.hold(progress, user_id, title, cancel):
+        async with _slots.hold(
+            progress, user_id, title, cancel, priority=queue_priority(user_id)
+        ):
             try:
                 size, subs_state = await _send_one_retrying(
                     bot,
@@ -8451,7 +8485,9 @@ async def _playlist_flow(
 
             workdir = Path(tempfile.mkdtemp(prefix="tgpl-"))
             try:
-                async with _slots.hold(progress, user_id, clean, cancel):
+                async with _slots.hold(
+                    progress, user_id, clean, cancel, priority=queue_priority(user_id)
+                ):
                     size, _ = await _send_one_retrying(
                         bot,
                         chat_id,
@@ -8533,7 +8569,9 @@ async def _queue_gallery_item(
     workdir = Path(tempfile.mkdtemp(prefix="tgqgal-"))
     sent_bytes = 0
     try:
-        async with _slots.hold(progress, user_id, url, cancel):
+        async with _slots.hold(
+            progress, user_id, url, cancel, priority=queue_priority(user_id)
+        ):
             progress.stage = "downloading"
             progress.downloaded = 0
             progress.total = None
@@ -8826,7 +8864,13 @@ async def _queue_flow(
 
             workdir = Path(tempfile.mkdtemp(prefix="tgq-"))
             try:
-                async with _slots.hold(progress, user_id, info.title, cancel):
+                async with _slots.hold(
+                    progress,
+                    user_id,
+                    info.title,
+                    cancel,
+                    priority=queue_priority(user_id),
+                ):
                     size, _ = await _send_one(
                         bot,
                         chat_id,
@@ -8933,7 +8977,9 @@ async def _media_flow(
     final_text = ""
 
     try:
-        async with _slots.hold(progress, user_id, file_name, cancel):
+        async with _slots.hold(
+            progress, user_id, file_name, cancel, priority=queue_priority(user_id)
+        ):
             path = workdir / media_filename(file_name, kind)
             remote = await bot.get_file(file_id)
             if not remote.file_path:
