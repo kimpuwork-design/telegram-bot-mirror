@@ -1675,7 +1675,8 @@ def platform_block_message(
 def plain_alert(text: str) -> str:
     """A message as plain text for callback alerts, which parse no HTML."""
     plain = html.unescape(re.sub(r"<[^>]+>", "", text))
-    return re.sub(r"\s+", " ", plain).strip()[:200]
+    lines = [re.sub(r"\s+", " ", line).strip() for line in plain.splitlines()]
+    return " — ".join(line for line in lines if line)[:200]
 
 
 def download_blocked_message(user_id: int, lang: str) -> str | None:
