@@ -5700,15 +5700,23 @@ async def handle_retry(bot: Bot, message: Message, lang: str) -> None:
     )
 
 
+def mark_user_seen(user_id: int) -> bool:
+    """Count a user in the stats and growth totals; True the first time."""
+    if _stats is None:
+        return False
+    new_user = _stats.see_user(user_id)
+    if new_user and _growth is not None:
+        _growth.add_user()
+    return new_user
+
+
 @router.message(F.text)
 async def on_message(message: Message, bot: Bot) -> None:
     global _autodelete_minutes, _group_auto, _maintenance
     text = (message.text or "").strip()
-    new_user = False
-    if _stats is not None and message.from_user is not None:
-        new_user = _stats.see_user(message.from_user.id)
-        if new_user and _growth is not None:
-            _growth.add_user()
+    new_user = (
+        mark_user_seen(message.from_user.id) if message.from_user is not None else False
+    )
 
     command = (
         text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
@@ -6710,6 +6718,7 @@ async def on_media(message: Message, bot: Bot) -> None:
     """A Telegram video, file or audio: save it and send back a clean copy."""
     if message.from_user is None:
         return
+    mark_user_seen(message.from_user.id)
     caption = (message.caption or "").strip()
     caption_command = caption.split()[0].split("@")[0].lower() if caption else ""
     if caption_command == "/announce":
