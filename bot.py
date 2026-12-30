@@ -71,6 +71,7 @@ from premium import (
     PLATFORMS,
     TRIAL_DAYS,
     PaymentLog,
+    PendingRequests,
     Plan,
     PremiumSettings,
     PromoCodes,
@@ -205,7 +206,7 @@ _promo_waiting: set[int] = set()
 _reject_waiting: dict[int, str] = {}
 _promo_codes: dict[int, str] = {}
 _premium_pending: dict[int, dict[str, str]] = {}
-_premium_requests: dict[str, dict] = {}
+_premium_requests: PendingRequests = PendingRequests()
 _payment_slips: dict[str, str] = {}
 _failed_links: dict[int, list[str]] = {}
 _stats: StatsStore | None = None
@@ -1049,6 +1050,7 @@ def backup_paths() -> list[Path]:
         "_referrals",
         "_premium_settings",
         "_subs",
+        "_premium_requests",
         "_payments",
         "_promos",
         "_trials",
@@ -2326,8 +2328,6 @@ async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
         "percent": percent,
         "slip": slip,
     }
-    while len(_premium_requests) > 500:
-        _premium_requests.pop(next(iter(_premium_requests)), None)
     await message.reply(i18n.t(lang, "premium_receipt_sent"))
     if _owner_id is None:
         return
@@ -2408,6 +2408,7 @@ async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
         if request is not None:
             request["owner_chat"] = _owner_id
             request["owner_message"] = sent.message_id
+            _premium_requests.save()
 
 
 async def clear_request_markup(bot: Bot, request: dict) -> None:
@@ -10617,6 +10618,7 @@ async def main() -> None:
     global _quota_notices
     global _referrals
     global _premium_settings, _payments, _promos, _trials
+    global _premium_requests
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
     global _platform_stats
     global _growth
@@ -10668,6 +10670,7 @@ async def main() -> None:
     _payments = PaymentLog(state_dir / "payments.json")
     _promos = PromoCodes(state_dir / "promos.json")
     _trials = TrialClaims(state_dir / "trials.json")
+    _premium_requests = PendingRequests(state_dir / "payment_requests.json")
     _stats = StatsStore(state_dir / "stats.json")
     _platform_stats = PlatformStats(state_dir / "platform_stats.json")
     _growth = DailyGrowth(state_dir / "growth.json")

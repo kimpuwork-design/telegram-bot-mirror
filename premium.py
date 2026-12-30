@@ -13,8 +13,10 @@ SETTINGS_PATH = Path("premium.json")
 PAYMENT_LOG_PATH = Path("payments.json")
 PROMO_PATH = Path("promos.json")
 TRIALS_PATH = Path("trials.json")
+PENDING_REQUESTS_PATH = Path("payment_requests.json")
 REMIND_DAYS = 3
 MAX_PAYMENTS = 500
+MAX_PENDING_REQUESTS = 500
 FREE_DEFAULT_LIMIT = 10
 TRIAL_DAYS = 3
 MYANMAR_TZ = timezone(timedelta(hours=6, minutes=30))
@@ -888,6 +890,77 @@ class PaymentLog:
         rows = list(buckets.values())
         rows.sort(key=lambda row: (-row["count"], row["code"]))
         return rows
+
+
+class PendingRequests:
+    """Payment receipts waiting for the owner's approval, kept in a JSON file."""
+
+    def __init__(self, path: Path = PENDING_REQUESTS_PATH) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._data = self._load()
+
+    def _load(self) -> dict[str, dict]:
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        items = [
+            (str(token), value)
+            for token, value in raw.items()
+            if isinstance(token, str) and token and isinstance(value, dict)
+        ]
+        return dict(items[-MAX_PENDING_REQUESTS:])
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            tmp.write_text(json.dumps(self._data), encoding="utf-8")
+            tmp.replace(self.path)
+        except OSError:
+            pass
+
+    def save(self) -> None:
+        """Write the current requests to disk after changing one in place."""
+        with self._lock:
+            self._save()
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._data)
+
+    def __getitem__(self, token: str) -> dict:
+        with self._lock:
+            return self._data[token]
+
+    def __setitem__(self, token: str, request: dict) -> None:
+        with self._lock:
+            self._data[token] = request
+            while len(self._data) > MAX_PENDING_REQUESTS:
+                self._data.pop(next(iter(self._data)), None)
+            self._save()
+
+    def get(self, token: str, default: dict | None = None) -> dict | None:
+        with self._lock:
+            return self._data.get(token, default)
+
+    def pop(self, token: str, default: dict | None = None) -> dict | None:
+        with self._lock:
+            value = self._data.pop(token, default)
+            if value is not default:
+                self._save()
+            return value
+
+    def values(self) -> list[dict]:
+        with self._lock:
+            return list(self._data.values())
+
+    def items(self) -> list[tuple[str, dict]]:
+        with self._lock:
+            return list(self._data.items())
 
 
 class PromoCodes:
