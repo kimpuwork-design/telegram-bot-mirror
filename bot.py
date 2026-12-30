@@ -235,7 +235,7 @@ _owner_id: int | None = None
 _upload_limit = 49 * 1024 * 1024
 _media_download_limit = CLOUD_MEDIA_DOWNLOAD_LIMIT
 _cookies_path = Path(DEFAULT_COOKIES_FILE)
-_announce_pending: set[int] = set()
+_announce_pending: dict[int, float] = {}
 _trim_waiting: dict[tuple[int, int], tuple[str, str]] = {}
 _autodelete_minutes = 0
 _group_auto = False
@@ -5641,6 +5641,18 @@ async def _send_follow_entries(
 
 PAYMENT_PROMPT_TTL = 24 * 60 * 60
 PROMO_PROMPT_TTL = 60 * 60
+ANNOUNCE_PROMPT_TTL = 10 * 60
+
+
+def announce_pending_fresh(user_id: int) -> bool:
+    """Whether the owner is still expected to type the announcement text."""
+    since = _announce_pending.get(user_id)
+    if since is None:
+        return False
+    if time.time() - since > ANNOUNCE_PROMPT_TTL:
+        _announce_pending.pop(user_id, None)
+        return False
+    return True
 
 
 def premium_pending_fresh(user_id: int) -> dict[str, object] | None:
@@ -5756,14 +5768,16 @@ async def on_message(message: Message, bot: Bot) -> None:
     )
     if command and message.from_user is not None:
         clear_pending_prompts(command, message.chat.id, message.from_user.id)
-    if message.from_user is not None and message.from_user.id in _announce_pending:
+    if message.from_user is not None and announce_pending_fresh(
+        message.from_user.id
+    ):
         lang = user_lang(message.from_user.id)
         if not text.startswith("/"):
-            _announce_pending.discard(message.from_user.id)
+            _announce_pending.pop(message.from_user.id, None)
             await start_announce(bot, message, text, lang)
             return
         if command != "/announce":
-            _announce_pending.discard(message.from_user.id)
+            _announce_pending.pop(message.from_user.id, None)
 
     if message.from_user is not None and message.from_user.id in _login_state:
         state = _login_state[message.from_user.id]
@@ -6608,10 +6622,10 @@ async def on_message(message: Message, bot: Bot) -> None:
         pieces = text.split(None, 1)
         payload = pieces[1].strip() if len(pieces) > 1 else ""
         if not payload:
-            _announce_pending.add(message.from_user.id)
+            _announce_pending[message.from_user.id] = time.time()
             await message.answer(i18n.t(lang, "announce_prompt"))
             return
-        _announce_pending.discard(message.from_user.id)
+        _announce_pending.pop(message.from_user.id, None)
         await start_announce(bot, message, payload, lang)
         return
 
@@ -6759,7 +6773,7 @@ async def on_media(message: Message, bot: Bot) -> None:
         if _owner_id is None or message.from_user.id != _owner_id:
             await message.reply(i18n.t(lang, "admin_denied"))
             return
-        _announce_pending.discard(message.from_user.id)
+        _announce_pending.pop(message.from_user.id, None)
         await start_media_announce(bot, message, lang)
         return
     if caption_command == "/setpremium":
