@@ -1403,15 +1403,13 @@ def queue_priority(user_id: int) -> bool:
 
 def user_download_limit(user_id: int) -> int | None:
     """Downloads this user gets a month, None when there is no limit."""
-    plan = active_subscription(user_id)
-    if plan is not None:
-        limit = plan[0].month_limit
+    override = _quota_overrides.get(user_id) if _quota_overrides is not None else None
+    if override is not None:
+        limit = override
     else:
-        override = (
-            _quota_overrides.get(user_id) if _quota_overrides is not None else None
-        )
-        if override is not None:
-            limit = override
+        plan = active_subscription(user_id)
+        if plan is not None:
+            limit = plan[0].month_limit
         elif _premium_settings is not None:
             limit = _premium_settings.free_limit
         else:
