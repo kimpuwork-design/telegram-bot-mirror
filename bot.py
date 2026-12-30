@@ -6741,7 +6741,8 @@ async def on_message(message: Message, bot: Bot) -> None:
         return
     urls = blocked_urls
     if not urls:
-        await message.reply(i18n.t(lang, "need_link"))
+        if message.chat.type == "private":
+            await message.reply(i18n.t(lang, "need_link"))
         return
 
     blocked = urls_blocked_message(message.from_user.id, lang, urls)
