@@ -245,7 +245,7 @@
 <div id="toast"></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
-const app = { data: null, user: null, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "", railwayBusy: false, payReasons: {}, settingsTouched: false, promoDraft: { code: "", percent: "10", uses: "", days: "" }, promoEdits: {} };
+const app = { data: null, user: null, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "", textDrafts: {}, textServer: {}, railwayBusy: false, payReasons: {}, settingsTouched: false, promoDraft: { code: "", percent: "10", uses: "", days: "" }, promoEdits: {} };
 let reloadTimer = null;
 
 const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
@@ -1473,6 +1473,11 @@ function renderTexts(data) {
     html += '<div class="card"><p class="empty">စာသားများ မရှိပါ။</p></div>';
   }
   for (const item of items) {
+    app.textServer[item.key] = { my: item.my, en: item.en };
+    const draft = app.textDrafts[item.key] || {};
+    const myVal = Object.prototype.hasOwnProperty.call(draft, "my") ? draft.my : item.my;
+    const enVal = Object.prototype.hasOwnProperty.call(draft, "en") ? draft.en : item.en;
+    const dirty = myVal !== item.my || enVal !== item.en;
     const badges = [];
     if (item.edited_my) badges.push("my ✏️");
     if (item.edited_en) badges.push("en ✏️");
@@ -1482,13 +1487,16 @@ function renderTexts(data) {
       esc(search) + '"' + (hidden ? ' style="display:none"' : '') + '>' +
       '<div class="row" style="justify-content:space-between;align-items:center">' +
       '<b class="tiny">' + esc(item.key) + '</b>' +
-      (badges.length ? '<span class="badge warn tiny">' + badges.join(" · ") + '</span>' : '') +
+      '<span>' +
+      (badges.length ? '<span class="badge warn tiny" style="margin-right:4px">' + badges.join(" · ") + '</span>' : '') +
+      '<span class="badge warn tiny"' + (dirty ? '' : ' style="display:none"') + ' data-text-dirty="1">မသိမ်းရသေးပါ</span>' +
+      '</span>' +
       '</div>' +
       '<div class="field" style="margin-top:6px"><label>မြန်မာ</label>' +
-      '<textarea data-text-my="' + esc(item.key) + '" style="min-height:64px">' + esc(item.my) + '</textarea>' +
+      '<textarea data-text-my="' + esc(item.key) + '" style="min-height:64px">' + esc(myVal) + '</textarea>' +
       '<button class="btn ghost tiny" data-reset-my="' + esc(item.key) + '" style="margin-top:4px">↩ မူလအတိုင်း</button></div>' +
       '<div class="field" style="margin-top:6px"><label>English</label>' +
-      '<textarea data-text-en="' + esc(item.key) + '" style="min-height:64px">' + esc(item.en) + '</textarea>' +
+      '<textarea data-text-en="' + esc(item.key) + '" style="min-height:64px">' + esc(enVal) + '</textarea>' +
       '<button class="btn ghost tiny" data-reset-en="' + esc(item.key) + '" style="margin-top:4px">↩ မူလအတိုင်း</button></div>' +
       '<div class="row" style="margin-top:6px"><button class="btn primary tiny" data-text-save="' + esc(item.key) + '">သိမ်း</button></div>' +
       '</div>';
@@ -1496,6 +1504,25 @@ function renderTexts(data) {
   html += '</div>';
   const box = document.getElementById("texts");
   box.innerHTML = html;
+  box.oninput = (ev) => {
+    const el = ev.target;
+    if (!el || !el.dataset) return;
+    const myKey = el.dataset.textMy;
+    const enKey = el.dataset.textEn;
+    const key = myKey || enKey;
+    if (!key) return;
+    const entry = app.textDrafts[key] || {};
+    entry[myKey ? "my" : "en"] = el.value;
+    app.textDrafts[key] = entry;
+    const row = el.closest(".text-row");
+    const dirtyEl = row ? row.querySelector("[data-text-dirty]") : null;
+    const server = app.textServer[key];
+    if (dirtyEl && server) {
+      const curMy = Object.prototype.hasOwnProperty.call(entry, "my") ? entry.my : server.my;
+      const curEn = Object.prototype.hasOwnProperty.call(entry, "en") ? entry.en : server.en;
+      dirtyEl.style.display = (curMy !== server.my || curEn !== server.en) ? "" : "none";
+    }
+  };
   const input = document.getElementById("texts-filter");
   if (input) {
     input.oninput = () => {
@@ -1517,19 +1544,38 @@ function renderTexts(data) {
         my: myEl ? myEl.value : "",
         en: enEl ? enEl.value : "",
       });
-      if (res.ok) loadTexts();
+      if (res.ok) {
+        delete app.textDrafts[key];
+        loadTexts();
+      }
       return;
     }
     const resetMy = ev.target.closest("[data-reset-my]");
     if (resetMy) {
-      const res = await post("api/texts/reset", { key: resetMy.dataset.resetMy, lang: "my" });
-      if (res.ok) loadTexts();
+      const key = resetMy.dataset.resetMy;
+      const res = await post("api/texts/reset", { key: key, lang: "my" });
+      if (res.ok) {
+        const draft = app.textDrafts[key];
+        if (draft) {
+          delete draft.my;
+          if (!Object.keys(draft).length) delete app.textDrafts[key];
+        }
+        loadTexts();
+      }
       return;
     }
     const resetEn = ev.target.closest("[data-reset-en]");
     if (resetEn) {
-      const res = await post("api/texts/reset", { key: resetEn.dataset.resetEn, lang: "en" });
-      if (res.ok) loadTexts();
+      const key = resetEn.dataset.resetEn;
+      const res = await post("api/texts/reset", { key: key, lang: "en" });
+      if (res.ok) {
+        const draft = app.textDrafts[key];
+        if (draft) {
+          delete draft.en;
+          if (!Object.keys(draft).length) delete app.textDrafts[key];
+        }
+        loadTexts();
+      }
     }
   };
 }
@@ -1833,6 +1879,7 @@ document.getElementById("tabs").addEventListener("click", ev => {
 document.getElementById("refresh").onclick = () => {
   haptic("light");
   app.settingsTouched = false;
+  app.textDrafts = {};
   load(true);
   loadLive();
   refreshRailway();
