@@ -1634,7 +1634,14 @@ function renderSettings(d) {
     '<div class="field"><label>Group auto (အဖွဲ့ထဲ အလိုအလျောက်သိမ်း)</label>' +
     '<select id="bot-groupauto"><option value="0"' + (bs.group_auto ? "" : " selected") +
     '>ပိတ်</option><option value="1"' + (bs.group_auto ? " selected" : "") + '>ဖွင့်</option></select></div>' +
-    '</div><div class="row" style="margin-top:8px">' +
+    '<div class="field"><label>Error Alert (Bot error ပိုင်ရှင်ဆီ အသိပေး)</label>' +
+    '<select id="bot-error-alert"><option value="0"' + (bs.error_alert ? "" : " selected") +
+    '>ပိတ်</option><option value="1"' + (bs.error_alert ? " selected" : "") + '>ဖွင့်</option></select></div>' +
+    '</div>' +
+    '<p class="muted tiny" style="margin:6px 0 0">' +
+    'ERROR/CRITICAL ဖြစ်ရင် ပိုင်ရှင် Telegram ဆီ အသိပေးမယ် — ၁၀ မိနစ်မှာ တစ်ကြိမ်ထက်မပို။' +
+    (bs.error_alert_last ? ' နောက်ဆုံးပို့ — ' + esc(fmtTime(bs.error_alert_last)) : '') +
+    '</p><div class="row" style="margin-top:8px">' +
     '<div class="field"><label>အလိုအလျောက်ဖျက် မိနစ် (0 = ပိတ်)</label>' +
     '<input id="bot-autodelete" type="number" min="0" value="' +
     esc(bs.autodelete_minutes == null ? 0 : bs.autodelete_minutes) + '"></div>' +
@@ -1803,6 +1810,7 @@ function renderSettings(d) {
       post("api/bot-settings", {
         maintenance: document.getElementById("bot-maintenance").value === "1",
         group_auto: document.getElementById("bot-groupauto").value === "1",
+        error_alert: document.getElementById("bot-error-alert").value === "1",
         autodelete_minutes: document.getElementById("bot-autodelete").value,
         trial_days: document.getElementById("bot-trial").value,
         invite_bonus: document.getElementById("bot-invite").value,

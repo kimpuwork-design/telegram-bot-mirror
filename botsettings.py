@@ -21,7 +21,7 @@ def _nonneg(value: object, default: int) -> int:
 
 
 class BotSettings:
-    """Maintenance, group auto, autodelete delay, trial days and invite bonus."""
+    """Maintenance, group auto, autodelete delay, trial, invite and error alerts."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -32,6 +32,8 @@ class BotSettings:
         self._autodelete_minutes = 0
         self._trial_days = TRIAL_DAYS
         self._invite_bonus = BONUS_PER_INVITE
+        self._error_alert = False
+        self._error_alert_last = ""
         self._apply()
 
     def _load(self) -> dict:
@@ -56,6 +58,8 @@ class BotSettings:
         self._autodelete_minutes = _nonneg(self._data.get("autodelete_minutes"), 0)
         self._trial_days = _nonneg(self._data.get("trial_days"), TRIAL_DAYS)
         self._invite_bonus = _nonneg(self._data.get("invite_bonus"), BONUS_PER_INVITE)
+        self._error_alert = self._data.get("error_alert") is True
+        self._error_alert_last = str(self._data.get("error_alert_last", "") or "")
 
     def as_dict(self) -> dict:
         with self._lock:
@@ -65,6 +69,8 @@ class BotSettings:
                 "autodelete_minutes": self._autodelete_minutes,
                 "trial_days": self._trial_days,
                 "invite_bonus": self._invite_bonus,
+                "error_alert": self._error_alert,
+                "error_alert_last": self._error_alert_last,
             }
 
     def _store(self, name: str, value: object) -> None:
@@ -98,6 +104,16 @@ class BotSettings:
         with self._lock:
             return self._invite_bonus
 
+    @property
+    def error_alert(self) -> bool:
+        with self._lock:
+            return self._error_alert
+
+    @property
+    def error_alert_last(self) -> str:
+        with self._lock:
+            return self._error_alert_last
+
     def set_maintenance(self, on: bool) -> None:
         self._store("maintenance", bool(on))
 
@@ -113,10 +129,16 @@ class BotSettings:
     def set_invite_bonus(self, count: int) -> None:
         self._store("invite_bonus", max(0, count))
 
+    def set_error_alert(self, on: bool) -> None:
+        self._store("error_alert", bool(on))
+
+    def set_error_alert_last(self, when: str) -> None:
+        self._store("error_alert_last", str(when or ""))
+
     def update(self, **changes: object) -> dict:
-        """Change any of the five settings, save them and return them all."""
+        """Change any of the settings, save them and return them all."""
         with self._lock:
-            for name in ("maintenance", "group_auto"):
+            for name in ("maintenance", "group_auto", "error_alert"):
                 if name in changes:
                     value = bool(changes[name])
                     setattr(self, "_" + name, value)
@@ -133,4 +155,6 @@ class BotSettings:
                 "autodelete_minutes": self._autodelete_minutes,
                 "trial_days": self._trial_days,
                 "invite_bonus": self._invite_bonus,
+                "error_alert": self._error_alert,
+                "error_alert_last": self._error_alert_last,
             }

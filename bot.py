@@ -249,6 +249,11 @@ _trim_waiting: dict[tuple[int, int], tuple[str, str, float]] = {}
 _autodelete_minutes = 0
 _group_auto = False
 _maintenance = False
+_error_alert = False
+_error_alert_seen = 0
+_error_alert_pending = 0
+_error_alert_latest: dict | None = None
+_error_alert_retry_after = 0.0
 _accounts: telegram_user.SessionStore | None = None
 _gallery: gallery.Gallery | None = None
 _login_state: dict[int, dict[str, str]] = {}
@@ -263,12 +268,23 @@ _tgchat_media: dict[str, list[tuple[str, telegram_user.MediaItem]]] = {}
 
 def apply_bot_settings() -> None:
     """Copy the saved panel settings into the live switches."""
-    global _maintenance, _group_auto, _autodelete_minutes
+    global _maintenance, _group_auto, _autodelete_minutes, _error_alert
     if _bot_settings is None:
         return
     _maintenance = _bot_settings.maintenance
     _group_auto = _bot_settings.group_auto
     _autodelete_minutes = _bot_settings.autodelete_minutes
+    _error_alert = _bot_settings.error_alert
+
+
+def reset_error_alert_state() -> None:
+    """Start error alert tracking fresh from the latest logged error."""
+    global _error_alert_seen, _error_alert_pending, _error_alert_latest
+    global _error_alert_retry_after
+    _error_alert_seen = _log_buffer.last_error_seq() if _log_buffer is not None else 0
+    _error_alert_pending = 0
+    _error_alert_latest = None
+    _error_alert_retry_after = 0.0
 
 
 def save_maintenance(on: bool) -> None:
@@ -10085,6 +10101,10 @@ def web_admin_state() -> dict:
             "autodelete_minutes": _autodelete_minutes,
             "trial_days": trial_days(),
             "invite_bonus": invite_bonus(),
+            "error_alert": _error_alert,
+            "error_alert_last": (
+                _bot_settings.error_alert_last if _bot_settings is not None else ""
+            ),
         },
         "referral_rewards": _milestones.rewards() if _milestones is not None else [],
         "menu_buttons": {name: menu_enabled(name) for name in MENU_ITEMS},
@@ -10722,7 +10742,7 @@ async def web_set_bot_settings(changes: dict) -> tuple[bool, str]:
     if _bot_settings is None:
         return False, "Bot settings are not loaded"
     updates: dict[str, object] = {}
-    for name in ("maintenance", "group_auto"):
+    for name in ("maintenance", "group_auto", "error_alert"):
         if name in changes:
             value = changes[name]
             if not isinstance(value, bool):
@@ -10742,8 +10762,11 @@ async def web_set_bot_settings(changes: dict) -> tuple[bool, str]:
             updates[name] = number
     if not updates:
         return False, "Nothing to change"
+    was_error_alert = _error_alert
     _bot_settings.update(**updates)
     apply_bot_settings()
+    if "error_alert" in updates and updates["error_alert"] != was_error_alert:
+        reset_error_alert_state()
     return True, "Bot settings saved"
 
 
@@ -11157,6 +11180,106 @@ async def _schedule_loop(bot: Bot) -> None:
         await asyncio.sleep(SCHEDULE_CHECK_SECONDS)
 
 
+ERROR_ALERT_CHECK_SECONDS = 2
+ERROR_ALERT_COOLDOWN_SECONDS = 10 * 60
+ERROR_ALERT_RETRY_SECONDS = 60
+
+
+def short_error_text(text: object, limit: int = 300) -> str:
+    """One error message shortened to a single small line for the alert."""
+    cleaned = " ".join(str(text or "").split())
+    if len(cleaned) > limit:
+        return cleaned[: limit - 1] + "…"
+    return cleaned
+
+
+async def check_error_alerts(bot: Bot) -> bool:
+    """Send the owner one alert for new ERROR/CRITICAL logs, at most every 10 min."""
+    global _error_alert_seen, _error_alert_pending, _error_alert_latest
+    global _error_alert_retry_after
+    if _log_buffer is None or _bot_settings is None:
+        return False
+    errors, latest_seq = _log_buffer.errors_since(_error_alert_seen)
+    if latest_seq < _error_alert_seen:
+        _error_alert_seen = latest_seq
+    if errors:
+        _error_alert_seen = latest_seq
+        if _error_alert:
+            _error_alert_pending += len(errors)
+            _error_alert_latest = errors[-1]
+        else:
+            _error_alert_pending = 0
+            _error_alert_latest = None
+    elif not _error_alert:
+        _error_alert_pending = 0
+        _error_alert_latest = None
+    if (
+        not _error_alert
+        or _error_alert_pending <= 0
+        or _error_alert_latest is None
+        or _owner_id is None
+    ):
+        return False
+    now = time.time()
+    last_sent = 0.0
+    if _bot_settings.error_alert_last:
+        try:
+            moment = datetime.fromisoformat(_bot_settings.error_alert_last)
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=timezone.utc)
+            last_sent = moment.timestamp()
+        except ValueError:
+            last_sent = 0.0
+    if last_sent and now - last_sent < ERROR_ALERT_COOLDOWN_SECONDS:
+        return False
+    if _error_alert_retry_after and now < _error_alert_retry_after:
+        return False
+    error = _error_alert_latest
+    count = _error_alert_pending
+    lang = user_lang(_owner_id)
+    lines = [
+        i18n.t(lang, "error_alert_title"),
+        i18n.t(
+            lang,
+            "error_alert_line",
+            time=payment_time_text(error.get("at", "")),
+            logger=html.escape(str(error.get("logger", ""))[:80]),
+            message=html.escape(short_error_text(error.get("message", ""))),
+        ),
+    ]
+    if count > 1:
+        lines.append(i18n.t(lang, "error_alert_more", count=count))
+    try:
+        await send_with_flood_wait(
+            bot.send_message,
+            _owner_id,
+            "\n".join(lines),
+            disable_web_page_preview=True,
+        )
+    except TelegramAPIError:
+        _error_alert_retry_after = now + ERROR_ALERT_RETRY_SECONDS
+        return False
+    _bot_settings.set_error_alert_last(
+        datetime.now(timezone.utc).isoformat(timespec="seconds")
+    )
+    _error_alert_pending = 0
+    _error_alert_latest = None
+    _error_alert_retry_after = 0.0
+    return True
+
+
+async def _error_alert_loop(bot: Bot) -> None:
+    """Check the log every few seconds and alert the owner about new errors."""
+    while True:
+        try:
+            await check_error_alerts(bot)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("error alert check failed")
+        await asyncio.sleep(ERROR_ALERT_CHECK_SECONDS)
+
+
 async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides, _subs
     global _quota_notices
@@ -11381,6 +11504,9 @@ async def main() -> None:
     schedule_task = asyncio.create_task(_schedule_loop(bot))
     _background_tasks.add(schedule_task)
     schedule_task.add_done_callback(_background_tasks.discard)
+    alert_task = asyncio.create_task(_error_alert_loop(bot))
+    _background_tasks.add(alert_task)
+    alert_task.add_done_callback(_background_tasks.discard)
     await dispatcher.start_polling(
         bot, allowed_updates=["message", "callback_query", "inline_query"]
     )

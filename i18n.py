@@ -1597,6 +1597,18 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "✅ <b>{plan}</b> သက်တမ်းကို {days} ရက် တိုးပြီးပါပြီ — {until} အထိ။",
         "en": "✅ Your <b>{plan}</b> subscription was extended by {days} days — until {until}.",
     },
+    "error_alert_title": {
+        "my": "🚨 <b>Bot Error အသိပေးချက်</b>",
+        "en": "🚨 <b>Bot Error Alert</b>",
+    },
+    "error_alert_line": {
+        "my": "⏰ {time}\n🧩 {logger}\n📝 {message}",
+        "en": "⏰ {time}\n🧩 {logger}\n📝 {message}",
+    },
+    "error_alert_more": {
+        "my": "🔁 ဒီအချိန်အတွင်း အမှား {count} ခု ဖြစ်ခဲ့သည်။",
+        "en": "🔁 {count} errors occurred in this window.",
+    },
     "remsub_usage": {
         "my": "📊 အသုံးပြုနည်း — /remsub &lt;user_id&gt;",
         "en": "📊 Usage — /remsub &lt;user_id&gt;",

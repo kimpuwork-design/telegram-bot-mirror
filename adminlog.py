@@ -19,6 +19,7 @@ class LogBuffer(logging.Handler):
         self.capacity = capacity
         self._lock = threading.Lock()
         self._entries: list[dict] = []
+        self._error_seq = 0
 
     def emit(self, record: logging.LogRecord) -> None:
         dispatcher = record.name == "aiogram.dispatcher"
@@ -62,6 +63,26 @@ class LogBuffer(logging.Handler):
             self._entries.append(entry)
             if len(self._entries) > self.capacity:
                 del self._entries[:-self.capacity]
+            if entry["level"] in ("ERROR", "CRITICAL"):
+                self._error_seq += 1
+                entry["seq"] = self._error_seq
+
+    def last_error_seq(self) -> int:
+        """The newest ERROR/CRITICAL sequence number seen so far."""
+        with self._lock:
+            return self._error_seq
+
+    def errors_since(self, seq: int = 0) -> tuple[list[dict], int]:
+        """ERROR/CRITICAL entries newer than seq, oldest first, and the newest seq."""
+        with self._lock:
+            latest = self._error_seq
+            items = [
+                dict(item)
+                for item in self._entries
+                if item.get("level") in ("ERROR", "CRITICAL")
+                and int(item.get("seq", 0) or 0) > seq
+            ]
+        return items, latest
 
     def entries(self, limit: int = 100) -> list[dict]:
         """The newest entries first."""
