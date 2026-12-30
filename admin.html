@@ -356,7 +356,8 @@ function readFileText(file) {
 function money(ks, usdt) {
   const parts = [];
   if (ks) parts.push(Number(ks).toLocaleString() + " Ks");
-  if (usdt) parts.push(Number(usdt) + " USDT");
+  const cleanUsdt = Math.round(Number(usdt || 0) * 100) / 100;
+  if (cleanUsdt) parts.push(cleanUsdt + " USDT");
   return parts.length ? parts.join(" + ") : "0 Ks";
 }
 
