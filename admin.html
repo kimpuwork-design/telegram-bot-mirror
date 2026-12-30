@@ -245,7 +245,7 @@
 <div id="toast"></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
-const app = { data: null, user: null, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "", textDrafts: {}, textServer: {}, railwayBusy: false, payReasons: {}, settingsTouched: false, promoDraft: { code: "", percent: "10", uses: "", days: "" }, promoEdits: {} };
+const app = { data: null, user: null, userSearch: null, userDrafts: {}, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "", textDrafts: {}, textServer: {}, railwayBusy: false, payReasons: {}, settingsTouched: false, promoDraft: { code: "", percent: "10", uses: "", days: "" }, promoEdits: {} };
 let reloadTimer = null;
 
 const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
@@ -787,10 +787,12 @@ function renderPayments(d) {
 // -------------------------------------------------------------------- users
 function renderUsers(d) {
   const bans = d.bans || [];
+  const drafts = app.userDrafts || {};
+  const searchValue = app.userSearch != null ? app.userSearch : (app.user ? app.user.user_id : "");
   let html = '<div class="card"><h2>🔎 သုံးစွဲသူ ရှာရန်</h2>' +
     '<div class="row"><div class="field"><label>Telegram user ID</label>' +
     '<input id="user-id" type="number" inputmode="numeric" placeholder="123456789" value="' +
-    (app.user ? esc(app.user.user_id) : "") + '"></div>' +
+    esc(searchValue) + '"></div>' +
     '<button class="btn primary" id="user-lookup">ရှာမည်</button></div>';
   if (app.user) {
     const u = app.user;
@@ -800,6 +802,9 @@ function renderUsers(d) {
     const lang = u.language === "en" ? "en" : "my";
     const quality = u.quality || "best";
     const bitrate = Number(u.bitrate) || 192;
+    const langSel = drafts.language != null ? String(drafts.language) : lang;
+    const qualitySel = drafts.quality != null ? String(drafts.quality) : quality;
+    const bitrateSel = drafts.bitrate != null ? String(drafts.bitrate) : String(bitrate);
     const platformNames = {
       youtube: "YouTube", tiktok: "TikTok", facebook: "Facebook",
       instagram: "Instagram", x: "X", pinterest: "Pinterest",
@@ -821,12 +826,12 @@ function renderUsers(d) {
     let qualitySelect = "";
     for (const [value, label] of qualityOptions) {
       qualitySelect += '<option value="' + value + '"' +
-        (quality === value ? " selected" : "") + '>' + label + '</option>';
+        (qualitySel === value ? " selected" : "") + '>' + label + '</option>';
     }
     let bitrateSelect = "";
     for (const value of [128, 192, 320]) {
       bitrateSelect += '<option value="' + value + '"' +
-        (bitrate === value ? " selected" : "") + '>' + value + ' kbps</option>';
+        (bitrateSel === String(value) ? " selected" : "") + '>' + value + ' kbps</option>';
     }
     html += '<div class="user-box">' +
       '<div class="kv"><span>User ID</span><b>' + esc(u.user_id) + '</b></div>' +
@@ -848,7 +853,8 @@ function renderUsers(d) {
       '<div class="row" style="margin-top:10px">' +
       '<div class="field"><label>အစီအစဉ်</label><select id="grant-plan">' +
       grantSelect + '</select></div>' +
-      '<div class="field"><label>ရက်</label><input id="grant-days" type="number" min="1" value="30"></div>' +
+      '<div class="field"><label>ရက်</label><input id="grant-days" type="number" min="1" value="' +
+      esc(drafts.grantDays != null ? drafts.grantDays : "30") + '"></div>' +
       '<button class="btn primary" id="grant-btn">🎁 ပေးမည်</button>' +
       '</div><div class="row" style="margin-top:8px">' +
       '<button class="btn" id="remove-sub">Sub ဖျက်</button>' +
@@ -857,8 +863,8 @@ function renderUsers(d) {
         : '<button class="btn danger" id="ban-btn">ပိတ်မည်</button>') +
       '</div><div class="row" style="margin-top:8px">' +
       '<div class="field"><label>ဘာသာစကား</label><select id="user-lang">' +
-      '<option value="my"' + (lang === "my" ? " selected" : "") + '>မြန်မာ</option>' +
-      '<option value="en"' + (lang === "en" ? " selected" : "") + '>English</option></select></div>' +
+      '<option value="my"' + (langSel === "my" ? " selected" : "") + '>မြန်မာ</option>' +
+      '<option value="en"' + (langSel === "en" ? " selected" : "") + '>English</option></select></div>' +
       '<div class="field"><label>မူလအရည်အသွေး</label><select id="user-quality">' +
       qualitySelect + '</select></div>' +
       '<div class="field"><label>MP3 bitrate</label><select id="user-bitrate">' +
@@ -867,7 +873,7 @@ function renderUsers(d) {
       '<div class="row" style="margin-top:8px">' +
       '<div class="field"><label>သီးသန့် quota override (ခု)</label>' +
       '<input id="user-quota" type="number" min="1" placeholder="50" value="' +
-      (hasOverride ? esc(u.quota_override) : "") + '"></div>' +
+      esc(drafts.quota != null ? drafts.quota : (hasOverride ? u.quota_override : "")) + '"></div>' +
       '<button class="btn" id="user-quota-save">သတ်မှတ်</button>' +
       (hasOverride ? '<button class="btn danger" id="user-quota-del">ဖျက်</button>' : '') +
       '</div><div class="row" style="margin-top:8px">' +
@@ -888,7 +894,24 @@ function renderUsers(d) {
     html += '</div><p class="muted tiny" style="margin:8px 0 0">နှိပ်ရင် ပြန်ဖွင့်ပေးမယ်</p>';
   }
   html += '</div>';
-  document.getElementById("users").innerHTML = html;
+  const usersBox = document.getElementById("users");
+  usersBox.innerHTML = html;
+  const remember = (ev) => {
+    const el = ev.target;
+    if (!el || !el.id) return;
+    if (el.id === "user-id") {
+      app.userSearch = el.value;
+      return;
+    }
+    if (!app.user) return;
+    if (el.id === "grant-days") app.userDrafts.grantDays = el.value;
+    else if (el.id === "user-quota") app.userDrafts.quota = el.value;
+    else if (el.id === "user-lang") app.userDrafts.language = el.value;
+    else if (el.id === "user-quality") app.userDrafts.quality = el.value;
+    else if (el.id === "user-bitrate") app.userDrafts.bitrate = el.value;
+  };
+  usersBox.oninput = remember;
+  usersBox.onchange = remember;
 
   const lookup = document.getElementById("user-lookup");
   if (lookup) {
@@ -903,6 +926,8 @@ function renderUsers(d) {
         const data = await res.json();
         if (!data.ok) {
           app.user = null;
+          app.userDrafts = {};
+          app.userSearch = value;
           render();
           const box = document.getElementById("user-id");
           if (box) box.value = value;
@@ -910,6 +935,8 @@ function renderUsers(d) {
           return;
         }
         app.user = data.data;
+        app.userDrafts = {};
+        app.userSearch = String(data.data.user_id);
         render();
       } catch (err) { toast("Network error", true); }
     };
@@ -937,7 +964,10 @@ function renderUsers(d) {
           plan: document.getElementById("grant-plan").value,
           days: document.getElementById("grant-days").value,
         });
-        if (res.ok) await refreshUser();
+        if (res.ok) {
+          delete app.userDrafts.grantDays;
+          await refreshUser();
+        }
       };
     }
     const removeSub = document.getElementById("remove-sub");
@@ -970,7 +1000,12 @@ function renderUsers(d) {
           quality: document.getElementById("user-quality").value,
           bitrate: document.getElementById("user-bitrate").value,
         });
-        if (res.ok) await refreshUser();
+        if (res.ok) {
+          delete app.userDrafts.language;
+          delete app.userDrafts.quality;
+          delete app.userDrafts.bitrate;
+          await refreshUser();
+        }
       };
     }
     const quotaSave = document.getElementById("user-quota-save");
@@ -980,14 +1015,20 @@ function renderUsers(d) {
           user_id: id,
           count: document.getElementById("user-quota").value,
         });
-        if (res.ok) await refreshUser();
+        if (res.ok) {
+          delete app.userDrafts.quota;
+          await refreshUser();
+        }
       };
     }
     const quotaDel = document.getElementById("user-quota-del");
     if (quotaDel) {
       quotaDel.onclick = async () => {
         const res = await post("api/user/quota", { user_id: id, count: "" });
-        if (res.ok) await refreshUser();
+        if (res.ok) {
+          delete app.userDrafts.quota;
+          await refreshUser();
+        }
       };
     }
     const resetUsage = document.getElementById("user-reset-usage");
@@ -1880,6 +1921,8 @@ document.getElementById("refresh").onclick = () => {
   haptic("light");
   app.settingsTouched = false;
   app.textDrafts = {};
+  app.userSearch = null;
+  app.userDrafts = {};
   load(true);
   loadLive();
   refreshRailway();
