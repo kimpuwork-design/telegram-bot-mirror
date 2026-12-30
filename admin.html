@@ -309,6 +309,12 @@ function toast(text, isError) {
   haptic(isError ? "error" : "success");
 }
 
+const SETTINGS_POSTS = new Set([
+  "api/free", "api/plan", "api/plan/add", "api/plan/del", "api/platforms",
+  "api/payment-account", "api/qr", "api/qr/delete", "api/cookies",
+  "api/cookies/delete", "api/bot-settings", "api/menu-buttons",
+]);
+
 async function post(path, body) {
   try {
     const res = await fetch(path, {
@@ -318,7 +324,10 @@ async function post(path, body) {
     });
     const data = await res.json();
     toast(data.message || (data.ok ? "saved" : "failed"), !data.ok);
-    if (data.ok) load(true);
+    if (data.ok) {
+      if (SETTINGS_POSTS.has(String(path))) app.settingsTouched = false;
+      load(true);
+    }
     return data;
   } catch (err) {
     toast("Network error", true);
@@ -1793,7 +1802,6 @@ async function load(force) {
     const json = await res.json();
     app.data = json.data;
     document.getElementById("loading").style.display = "none";
-    if (force) app.settingsTouched = false;
     const active = document.activeElement;
     const typing = active && ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName) &&
       active.closest("main");
@@ -1824,6 +1832,7 @@ document.getElementById("tabs").addEventListener("click", ev => {
 
 document.getElementById("refresh").onclick = () => {
   haptic("light");
+  app.settingsTouched = false;
   load(true);
   loadLive();
   refreshRailway();
