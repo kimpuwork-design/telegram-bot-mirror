@@ -438,6 +438,16 @@ async function post(path, body) {
   }
 }
 
+async function clickPost(btn, path, body) {
+  if (btn && btn.disabled) return { ok: false };
+  if (btn) btn.disabled = true;
+  try {
+    return await post(path, body);
+  } finally {
+    if (btn && btn.isConnected) btn.disabled = false;
+  }
+}
+
 function readFileData(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -852,7 +862,7 @@ function renderPayments(d) {
           return;
         }
       }
-      const res = await post("api/payments/decide", body);
+      const res = await clickPost(btn, "api/payments/decide", body);
       if (res.ok) delete app.payReasons[token];
     };
   });
@@ -1076,7 +1086,7 @@ function renderUsers(d) {
     const grant = document.getElementById("grant-btn");
     if (grant) {
       grant.onclick = async () => {
-        const res = await post("api/user/grant", {
+        const res = await clickPost(grant, "api/user/grant", {
           user_id: id,
           plan: document.getElementById("grant-plan").value,
           days: document.getElementById("grant-days").value,
@@ -1421,7 +1431,7 @@ function renderPromos(d) {
   const addBtn = document.getElementById("promo-add");
   if (addBtn) {
     addBtn.onclick = async () => {
-      const res = await post("api/promos/add", {
+      const res = await clickPost(addBtn, "api/promos/add", {
         code: document.getElementById("promo-code").value,
         percent: document.getElementById("promo-percent").value,
         uses: document.getElementById("promo-uses").value,
@@ -1436,7 +1446,7 @@ function renderPromos(d) {
       const rem = card ? card.querySelector("[data-rem]") : null;
       const exp = card ? card.querySelector("[data-exp]") : null;
       const code = btn.dataset.save;
-      const res = await post("api/promos/edit", {
+      const res = await clickPost(btn, "api/promos/edit", {
         code: code,
         remaining: rem ? rem.value : "",
         expires: exp ? exp.value : "",
@@ -1447,7 +1457,7 @@ function renderPromos(d) {
   document.querySelectorAll("[data-del]").forEach(btn => {
     btn.onclick = async () => {
       const code = btn.dataset.del;
-      const res = await post("api/promos/del", { code: code });
+      const res = await clickPost(btn, "api/promos/del", { code: code });
       if (res.ok) delete app.promoEdits[code];
     };
   });
@@ -1478,7 +1488,7 @@ function renderPromos(d) {
   const giftAdd = document.getElementById("gift-add");
   if (giftAdd) {
     giftAdd.onclick = async () => {
-      const res = await post("api/gifts/add", {
+      const res = await clickPost(giftAdd, "api/gifts/add", {
         code: document.getElementById("gift-code").value,
         days: document.getElementById("gift-days").value,
         plan: document.getElementById("gift-plan").value,
@@ -1498,7 +1508,7 @@ function renderPromos(d) {
       const rem = card ? card.querySelector("[data-gift-rem]") : null;
       const exp = card ? card.querySelector("[data-gift-exp]") : null;
       const code = btn.dataset.giftSave;
-      const res = await post("api/gifts/edit", {
+      const res = await clickPost(btn, "api/gifts/edit", {
         code: code,
         plan: plan ? plan.value : "premium",
         days: days ? days.value : "",
@@ -1511,7 +1521,7 @@ function renderPromos(d) {
   document.querySelectorAll("[data-gift-del]").forEach(btn => {
     btn.onclick = async () => {
       const code = btn.dataset.giftDel;
-      const res = await post("api/gifts/del", { code: code });
+      const res = await clickPost(btn, "api/gifts/del", { code: code });
       if (res.ok) delete app.giftEdits[code];
     };
   });
@@ -1888,7 +1898,7 @@ function renderSettings(d) {
   });
   const planAdd = document.getElementById("plan-add");
   if (planAdd) {
-    planAdd.onclick = () => post("api/plan/add", {
+    planAdd.onclick = () => clickPost(planAdd, "api/plan/add", {
       key: document.getElementById("plan-key").value,
       name: document.getElementById("plan-name").value,
       price_ks: document.getElementById("plan-price-ks").value,
@@ -1982,7 +1992,7 @@ function renderSettings(d) {
   }
   const rewardAdd = document.getElementById("reward-add");
   if (rewardAdd) {
-    rewardAdd.onclick = () => post("api/milestones/add", {
+    rewardAdd.onclick = () => clickPost(rewardAdd, "api/milestones/add", {
       invites: document.getElementById("reward-invites").value,
       days: document.getElementById("reward-days").value,
       plan: document.getElementById("reward-plan").value,
@@ -1993,17 +2003,17 @@ function renderSettings(d) {
     replyAdd.onclick = () => {
       const nameEl = document.getElementById("reply-name");
       const textEl = document.getElementById("reply-text");
-      post("api/templates/add", {
+      clickPost(replyAdd, "api/templates/add", {
         name: nameEl ? nameEl.value : "",
         text: textEl ? textEl.value : "",
       });
     };
   }
   document.querySelectorAll("[data-reply-del]").forEach(btn => {
-    btn.onclick = () => post("api/templates/del", { id: btn.dataset.replyDel });
+    btn.onclick = () => clickPost(btn, "api/templates/del", { id: btn.dataset.replyDel });
   });
   document.querySelectorAll("[data-reward-del]").forEach(btn => {
-    btn.onclick = () => post("api/milestones/del", { invites: btn.dataset.rewardDel });
+    btn.onclick = () => clickPost(btn, "api/milestones/del", { invites: btn.dataset.rewardDel });
   });
   const menuSave = document.getElementById("menu-save");
   if (menuSave) {
