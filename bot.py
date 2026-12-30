@@ -1178,12 +1178,21 @@ async def send_forward_file(
 def parse_forward_target(text: str) -> int | str:
     """Read @username, t.me/username or a numeric chat id from what was typed."""
     target = text.strip()
-    if "t.me/" in target:
-        piece = target.split("t.me/", 1)[1].split("?")[0].strip("/")
+    for host in ("t.me/", "telegram.me/", "telegram.dog/"):
+        if host not in target:
+            continue
+        piece = target.split(host, 1)[1].split("?")[0].strip("/")
         if piece.startswith("c/"):
+            parts = piece.split("/")
+            private = parts[1] if len(parts) > 1 else ""
+            if private.isdigit():
+                return int("-100" + private)
+            if private.startswith("-") and private[1:].isdigit():
+                return int(private)
             target = piece
         elif piece:
             target = "@" + piece.split("/")[0]
+        break
     if target.lstrip("-").isdigit():
         return int(target)
     if not target.startswith("@"):
