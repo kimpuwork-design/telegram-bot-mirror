@@ -5996,7 +5996,7 @@ async def on_message(message: Message, bot: Bot) -> None:
             expires = ""
             if days is not None:
                 expires = (
-                    datetime.now(timezone.utc).date() + timedelta(days=days)
+                    myanmar_now().date() + timedelta(days=days)
                 ).isoformat()
             code = _promos.set(pieces[2], percent, max_uses, expires)
             if code is None:
@@ -9871,7 +9871,7 @@ async def web_promo_add(
         return False, "Uses and days must be 0 or more"
     expires = ""
     if days:
-        expires = (datetime.now(timezone.utc).date() + timedelta(days=days)).isoformat()
+        expires = (myanmar_now().date() + timedelta(days=days)).isoformat()
     saved = _promos.set(code, percent, uses or None, expires)
     if saved is None:
         return False, "Code or percent is invalid"
