@@ -175,7 +175,7 @@ router = Router()
 _pending: dict[str, str] = {}
 _inline_ok = False
 _forward_files: dict[str, tuple[str, str, str]] = {}
-_forward_pending: dict[int, str] = {}
+_forward_pending: dict[int, tuple[str, float]] = {}
 _forward_targets: dict[int, list[str]] = {}
 _searches: dict[str, list[PlaylistEntry]] = {}
 _search_queries: dict[str, str] = {}
@@ -204,7 +204,7 @@ _payments: PaymentLog | None = None
 _promos: PromoCodes | None = None
 _trials: TrialClaims | None = None
 _promo_waiting: dict[int, float] = {}
-_reject_waiting: dict[int, str] = {}
+_reject_waiting: dict[int, tuple[str, float]] = {}
 _promo_codes: dict[int, str] = {}
 _premium_pending: dict[int, dict[str, object]] = {}
 _premium_requests: PendingRequests = PendingRequests()
@@ -236,7 +236,7 @@ _upload_limit = 49 * 1024 * 1024
 _media_download_limit = CLOUD_MEDIA_DOWNLOAD_LIMIT
 _cookies_path = Path(DEFAULT_COOKIES_FILE)
 _announce_pending: dict[int, float] = {}
-_trim_waiting: dict[tuple[int, int], tuple[str, str]] = {}
+_trim_waiting: dict[tuple[int, int], tuple[str, str, float]] = {}
 _autodelete_minutes = 0
 _group_auto = False
 _maintenance = False
@@ -2773,7 +2773,7 @@ async def on_premium_decide(callback: CallbackQuery, bot: Bot) -> None:
         await callback.answer(i18n.t(lang, "premium_expired"), show_alert=True)
         return
     if action == "no":
-        _reject_waiting[callback.from_user.id] = token
+        _reject_waiting[callback.from_user.id] = (token, time.time())
         await callback.answer()
         await callback.message.answer(i18n.t(lang, "premium_reject_reason_ask"))
         return
@@ -5642,6 +5642,9 @@ async def _send_follow_entries(
 PAYMENT_PROMPT_TTL = 24 * 60 * 60
 PROMO_PROMPT_TTL = 60 * 60
 ANNOUNCE_PROMPT_TTL = 10 * 60
+FORWARD_PROMPT_TTL = 15 * 60
+REJECT_PROMPT_TTL = 60 * 60
+TRIM_PROMPT_TTL = 30 * 60
 
 
 def announce_pending_fresh(user_id: int) -> bool:
@@ -5679,6 +5682,42 @@ def promo_waiting_fresh(user_id: int) -> bool:
         _promo_waiting.pop(user_id, None)
         return False
     return True
+
+
+def forward_pending_fresh(user_id: int) -> str | None:
+    """The forward token waiting for a chat name here, if it has not expired."""
+    pending = _forward_pending.get(user_id)
+    if pending is None:
+        return None
+    token, since = pending
+    if time.time() - since > FORWARD_PROMPT_TTL:
+        _forward_pending.pop(user_id, None)
+        return None
+    return token
+
+
+def reject_waiting_fresh(user_id: int) -> str | None:
+    """The payment request waiting for a reject reason here, if it has not expired."""
+    pending = _reject_waiting.get(user_id)
+    if pending is None:
+        return None
+    token, since = pending
+    if time.time() - since > REJECT_PROMPT_TTL:
+        _reject_waiting.pop(user_id, None)
+        return None
+    return token
+
+
+def trim_waiting_fresh(chat_id: int, user_id: int) -> tuple[str, str] | None:
+    """The pending trim request waiting for its time range, if it has not expired."""
+    pending = _trim_waiting.get((chat_id, user_id))
+    if pending is None:
+        return None
+    url, title, since = pending
+    if time.time() - since > TRIM_PROMPT_TTL:
+        _trim_waiting.pop((chat_id, user_id), None)
+        return None
+    return url, title
 
 
 def clear_pending_prompts(command: str, chat_id: int, user_id: int) -> None:
@@ -5796,29 +5835,25 @@ async def on_message(message: Message, bot: Bot) -> None:
             await continue_login(message, text, user_lang(message.from_user.id))
             return
 
-    if (
-        message.from_user is not None
-        and message.from_user.id in _forward_pending
-        and not text.startswith("/")
-    ):
-        token = _forward_pending.pop(message.from_user.id)
-        if not looks_like_download_link(text):
-            await finish_forward(bot, message, message.from_user.id, token, text)
-            return
+    if message.from_user is not None and not text.startswith("/"):
+        token = forward_pending_fresh(message.from_user.id)
+        if token is not None:
+            _forward_pending.pop(message.from_user.id, None)
+            if not looks_like_download_link(text):
+                await finish_forward(bot, message, message.from_user.id, token, text)
+                return
 
-    if (
-        message.from_user is not None
-        and message.from_user.id in _reject_waiting
-        and not text.startswith("/")
-    ):
-        token = _reject_waiting.pop(message.from_user.id)
-        lang = user_lang(message.from_user.id)
-        kind, _until = await apply_payment_decision(bot, token, "no", text.strip())
-        if kind == "expired":
-            await message.reply(i18n.t(lang, "premium_expired"))
+    if message.from_user is not None and not text.startswith("/"):
+        token = reject_waiting_fresh(message.from_user.id)
+        if token is not None:
+            _reject_waiting.pop(message.from_user.id, None)
+            lang = user_lang(message.from_user.id)
+            kind, _until = await apply_payment_decision(bot, token, "no", text.strip())
+            if kind == "expired":
+                await message.reply(i18n.t(lang, "premium_expired"))
+                return
+            await message.reply(i18n.t(lang, "premium_reject_reason_done"))
             return
-        await message.reply(i18n.t(lang, "premium_reject_reason_done"))
-        return
 
     if (
         message.from_user is not None
@@ -6574,24 +6609,21 @@ async def on_message(message: Message, bot: Bot) -> None:
         )
         return
 
-    if (
-        message.from_user is not None
-        and not text.startswith("/")
-        and (message.chat.id, message.from_user.id) in _trim_waiting
-    ):
-        trim_url, trim_title = _trim_waiting.pop(
-            (message.chat.id, message.from_user.id)
-        )
-        if not extract_urls(text):
-            await handle_trim(
-                bot,
-                message,
-                trim_url,
-                trim_title,
-                text,
-                user_lang(message.from_user.id),
-            )
-            return
+    if message.from_user is not None and not text.startswith("/"):
+        trim_pending = trim_waiting_fresh(message.chat.id, message.from_user.id)
+        if trim_pending is not None:
+            _trim_waiting.pop((message.chat.id, message.from_user.id), None)
+            trim_url, trim_title = trim_pending
+            if not extract_urls(text):
+                await handle_trim(
+                    bot,
+                    message,
+                    trim_url,
+                    trim_title,
+                    text,
+                    user_lang(message.from_user.id),
+                )
+                return
 
     if command == "/save":
         lang = user_lang(message.from_user.id)
@@ -6956,7 +6988,7 @@ async def on_forward(callback: CallbackQuery, bot: Bot) -> None:
         await callback.answer(i18n.t(lang, "forward_expired"), show_alert=True)
         return
     await callback.answer()
-    _forward_pending[callback.from_user.id] = token
+    _forward_pending[callback.from_user.id] = (token, time.time())
     rows: list[list[InlineKeyboardButton]] = []
     for index, target in enumerate(_forward_targets.get(callback.from_user.id) or []):
         rows.append([button(f"📤 {target}", f"fq:{token}:{index}", "success")])
@@ -7426,7 +7458,7 @@ async def on_trim(callback: CallbackQuery, bot: Bot) -> None:
         )
         if part
     )
-    _trim_waiting[(status.chat.id, callback.from_user.id)] = (url, title)
+    _trim_waiting[(status.chat.id, callback.from_user.id)] = (url, title, time.time())
     if status.text is not None:
         with contextlib.suppress(TelegramAPIError):
             await status.edit_text(prompt, reply_markup=None)
