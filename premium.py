@@ -400,7 +400,7 @@ class PremiumSettings:
             if base is None:
                 return None
             days = changes.get("days", base.days)
-            if not isinstance(days, int) or days <= 0:
+            if not isinstance(days, int) or days <= 0 or days > 3650:
                 return None
             limit = changes.get("month_limit", base.month_limit)
             if limit is not None:
@@ -455,6 +455,7 @@ class PremiumSettings:
             or not cleaned_name
             or cleaned_key in PLANS
             or days <= 0
+            or days > 3650
             or price_ks <= 0
             or (month_limit is not None and month_limit < 0)
             or usdt is None

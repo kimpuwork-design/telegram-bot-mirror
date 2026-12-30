@@ -107,6 +107,7 @@ from downloader import (
     PLAYLIST_PREVIEW,
     SUBTITLE_LANGS,
     USER_AGENT,
+    VIDEO_EXT,
     Downloader,
     MediaInfo,
     PlaylistEntry,
@@ -669,6 +670,7 @@ def keyboard(
     audio: bool = True,
     qualities: bool = False,
     subs: list[str] | None = None,
+    video_label: str | None = None,
 ) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     if video and qualities:
@@ -707,7 +709,7 @@ def keyboard(
         rows.append(
             [
                 button(
-                    i18n.t(lang, "button_video"),
+                    video_label or i18n.t(lang, "button_video"),
                     f"dl:video:best:none:{url_key}",
                     "success",
                 )
@@ -2228,7 +2230,7 @@ def substats_text(lang: str, payments: PaymentLog) -> str:
                 i18n.t(
                     lang,
                     "substats_line",
-                    name=row["name"],
+                    name=html.escape(str(row["name"])),
                     count=row["count"],
                     money=money_text(row["Ks"], row["USDT"]),
                 )
@@ -2816,6 +2818,7 @@ async def apply_payment_decision(
     rejection is logged with its reason and grants nothing. The request's quoted
     days and price are used even if the plan was edited while it was waiting.
     """
+    reason = str(reason or "").strip()[:500]
     request = _premium_requests.get(token)
     plan = PLANS.get(str(request.get("plan", ""))) if request is not None else None
     if request is None or action not in ("ok", "no") or _subs is None or plan is None:
@@ -2881,7 +2884,7 @@ async def apply_payment_decision(
                 i18n.t(
                     request["lang"],
                     "premium_activated",
-                    plan=plan_name,
+                    plan=html.escape(plan_name),
                     until=myanmar_date_text(until),
                 ),
             )
@@ -5342,14 +5345,17 @@ async def show_link_choice(
     direct = info.is_direct_file
     name = (info.title if direct else filename_from_url(url)).lower()
     direct_audio = direct and name.endswith(tuple(AUDIO_EXT))
+    direct_video = direct and name.endswith(tuple(VIDEO_EXT))
+    direct_file = direct and not direct_audio and not direct_video
 
     markup = keyboard(
         remember(info.webpage_url or url, info.thumbnail),
         lang=lang,
-        video=not direct or not direct_audio,
-        audio=not direct or direct_audio,
+        video=not direct_audio,
+        audio=not direct or direct_audio or direct_video,
         qualities=not direct,
         subs=info.subtitle_langs,
+        video_label=i18n.t(lang, "button_file") if direct_file else None,
     )
     caption = "\n".join(lines)
 
@@ -10150,8 +10156,8 @@ async def web_plan_add(
         return False, "A plan with this key already exists"
     if not clean_plan_name(name):
         return False, "Name must be 1-32 plain characters"
-    if days <= 0:
-        return False, "Days must be 1 or more"
+    if days <= 0 or days > 3650:
+        return False, "Days must be between 1 and 3650"
     if month_limit is not None and month_limit < 0:
         return False, "Monthly limit must be 0 or more"
     if price_ks <= 0:

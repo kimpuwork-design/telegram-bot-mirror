@@ -600,7 +600,10 @@ def burn_subtitles(
     if not ffmpeg:
         raise Unsupported("ffmpeg is not installed.")
 
-    sub_copy = workdir / "burn_in.srt"
+    suffix = subtitle.suffix.lower()
+    if suffix not in SUBTITLE_EXT:
+        suffix = ".srt"
+    sub_copy = workdir / f"burn_in{suffix}"
     shutil.copyfile(subtitle, sub_copy)
     output = workdir / f"{video.stem}.burned.mp4"
     output.unlink(missing_ok=True)

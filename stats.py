@@ -15,6 +15,24 @@ GROWTH_KEEP_DAYS = 60
 MYANMAR_TZ = timezone(timedelta(hours=6, minutes=30))
 
 
+def _safe_int(value: object, default: int = 0) -> int:
+    if isinstance(value, bool):
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_float(value: object, default: float = 0.0) -> float:
+    if isinstance(value, bool):
+        return default
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
 @dataclass(frozen=True)
 class Stats:
     downloads: int
@@ -37,13 +55,14 @@ class StatsStore:
             raw = {}
         users = raw.get("users") if isinstance(raw.get("users"), list) else []
         return {
-            "downloads": int(raw.get("downloads", 0) or 0),
-            "failed_links": int(raw.get("failed_links", 0) or 0),
+            "downloads": _safe_int(raw.get("downloads"), 0),
+            "failed_links": _safe_int(raw.get("failed_links"), 0),
             "users": [str(user) for user in users],
         }
 
     def _save(self) -> None:
         try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(self.path.suffix + ".tmp")
             tmp.write_text(json.dumps(self._data), encoding="utf-8")
             tmp.replace(self.path)
@@ -164,10 +183,10 @@ class DailyGrowth:
             if not isinstance(entry, dict):
                 continue
             cleaned[str(day)] = {
-                "downloads": int(entry.get("downloads", 0) or 0),
-                "users": int(entry.get("users", 0) or 0),
-                "Ks": int(entry.get("Ks", 0) or 0),
-                "USDT": float(entry.get("USDT", 0) or 0),
+                "downloads": _safe_int(entry.get("downloads"), 0),
+                "users": _safe_int(entry.get("users"), 0),
+                "Ks": _safe_int(entry.get("Ks"), 0),
+                "USDT": _safe_float(entry.get("USDT"), 0.0),
             }
         return {"days": cleaned}
 

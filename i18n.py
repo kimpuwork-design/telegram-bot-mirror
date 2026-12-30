@@ -144,6 +144,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "🎬 ဗီဒီယို ဒေါင်းလုဒ်",
         "en": "🎬 Download video",
     },
+    "button_file": {
+        "my": "📄 ဖိုင် ဒေါင်းလုဒ်",
+        "en": "📄 Download file",
+    },
     "button_audio": {
         "my": "🎵 MP3 သာ (အသံ)",
         "en": "🎵 MP3 (audio only)",

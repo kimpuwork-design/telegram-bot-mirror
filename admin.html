@@ -150,10 +150,11 @@
     display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px;
     border-radius: 999px; border: 1px solid var(--line); background: var(--bg-soft);
     font-size: 12px; cursor: pointer; user-select: none;
+    max-width: 100%; overflow-wrap: anywhere;
   }
   .chip.on { border-color: var(--accent); color: var(--accent); background: rgba(59, 130, 246, .1); }
   .chip input { display: none; }
-  .user-box { border: 1px dashed var(--line); border-radius: 14px; padding: 12px; margin-top: 10px; }
+  .user-box { border: 1px dashed var(--line); border-radius: 14px; padding: 12px; margin-top: 10px; overflow-wrap: anywhere; }
   .fb-text { white-space: pre-wrap; word-break: break-word; margin: 8px 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .fb-text.open { display: block; -webkit-line-clamp: initial; }
   .slip-img { display: block; max-width: 100%; max-height: 220px; margin-top: 8px; border-radius: 12px; border: 1px solid var(--line); object-fit: contain; background: var(--bg-soft); }
@@ -174,6 +175,16 @@
   #toast.err { background: #991b1b; }
   .chart svg { width: 100%; height: 150px; display: block; }
   .loading { text-align: center; color: var(--muted); padding: 40px 0; }
+  .sub-action { display: flex; align-items: center; gap: 6px; }
+  .sub-days { width: 70px; padding: 6px 8px; }
+  .sub-extend { padding: 6px 10px; font-size: 12px; }
+  @media (max-width: 520px) {
+    .row.stack-mobile > .field { flex-basis: 100%; }
+    .row.stack-mobile > .btn { width: 100%; }
+    .sub-action { width: 68px; flex-direction: column; align-items: stretch; gap: 4px; }
+    .sub-action .sub-days, .sub-action .sub-extend { width: 100%; padding: 6px 4px; }
+    #sub-table th, #sub-table td { padding: 8px 3px; }
+  }
 </style>
 </head>
 <body>
@@ -824,9 +835,20 @@ function renderUsers(d) {
     ).map(k => (platformNames[k] || k) + " " + (pq[k] === "best" ? "⭐ Best" : pq[k] + "p"));
     const pqText = pqParts.length ? pqParts.join(", ") : "မသတ်မှတ်";
     const hasOverride = u.quota_override != null;
+    const planList = d.plans || [];
+    const planKeys = planList.map(gp => gp.key);
+    let grantPlan = drafts.grantPlan;
+    if (grantPlan == null || !planKeys.includes(String(grantPlan))) {
+      grantPlan = planKeys.includes(String(u.plan || "")) ? String(u.plan) : "";
+      if (!grantPlan) {
+        const firstEnabled = planList.find(gp => gp.enabled);
+        grantPlan = firstEnabled ? firstEnabled.key : (planKeys[0] || "");
+      }
+    }
     let grantSelect = "";
-    for (const gp of (d.plans || [])) {
-      grantSelect += '<option value="' + esc(gp.key) + '">' + esc(gp.name) +
+    for (const gp of planList) {
+      grantSelect += '<option value="' + esc(gp.key) + '"' +
+        (gp.key === grantPlan ? " selected" : "") + '>' + esc(gp.name) +
         (gp.enabled ? "" : " (ပိတ်ထား)") + '</option>';
     }
     const qualityOptions = [["best", "⭐ Best"], ["1080", "1080p"], ["720", "720p"], ["360", "360p"]];
@@ -862,7 +884,8 @@ function renderUsers(d) {
       grantSelect + '</select></div>' +
       '<div class="field"><label>ရက်</label><input id="grant-days" type="number" min="1" value="' +
       esc(drafts.grantDays != null ? drafts.grantDays : "30") + '"></div>' +
-      '<button class="btn primary" id="grant-btn">🎁 ပေးမည်</button>' +
+      '<button class="btn primary" id="grant-btn"' +
+      (planList.length ? "" : " disabled") + '>🎁 ပေးမည်</button>' +
       '</div><div class="row" style="margin-top:8px">' +
       '<button class="btn" id="remove-sub">Sub ဖျက်</button>' +
       (u.banned
@@ -911,7 +934,8 @@ function renderUsers(d) {
       return;
     }
     if (!app.user) return;
-    if (el.id === "grant-days") app.userDrafts.grantDays = el.value;
+    if (el.id === "grant-plan") app.userDrafts.grantPlan = el.value;
+    else if (el.id === "grant-days") app.userDrafts.grantDays = el.value;
     else if (el.id === "user-quota") app.userDrafts.quota = el.value;
     else if (el.id === "user-lang") app.userDrafts.language = el.value;
     else if (el.id === "user-quality") app.userDrafts.quality = el.value;
@@ -972,6 +996,7 @@ function renderUsers(d) {
           days: document.getElementById("grant-days").value,
         });
         if (res.ok) {
+          delete app.userDrafts.grantPlan;
           delete app.userDrafts.grantDays;
           await refreshUser();
         }
@@ -1098,14 +1123,15 @@ function renderSubs(d) {
       const uid = String(r.user_id);
       const dayValue = Object.prototype.hasOwnProperty.call(drafts, uid)
         ? drafts[uid] : String(planDays);
+      const untilHtml = esc(fmtTime(r.until)).replace(/-/g, "&#8209;");
       html += '<tr data-sub="' + esc(hay) + '"' + (match ? "" : ' style="display:none"') +
         '><td>' + esc(r.user_id) + '</td><td>' + esc(r.plan_name) +
-        '</td><td>' + esc(fmtTime(r.until)) + '</td>' +
-        '<td style="white-space:nowrap">' +
-        '<input type="number" min="1" max="3650" data-sub-days="' + esc(uid) + '" value="' +
-        esc(dayValue) + '" style="width:70px;padding:6px 8px"> ' +
-        '<button class="btn primary" data-sub-extend="' + esc(uid) +
-        '" style="padding:6px 10px;font-size:12px">တိုးမည်</button></td></tr>';
+        '</td><td>' + untilHtml + '</td>' +
+        '<td><div class="sub-action">' +
+        '<input class="sub-days" type="number" min="1" max="3650" data-sub-days="' + esc(uid) +
+        '" value="' + esc(dayValue) + '">' +
+        '<button class="btn primary sub-extend" data-sub-extend="' + esc(uid) +
+        '">တိုးမည်</button></div></td></tr>';
     }
     html += '<tr id="sub-nomatch"' + (visible ? ' style="display:none"' : '') +
       '><td colspan="4" class="empty" style="text-align:center">ကိုက်ညီတာ မတွေ့ပါ။</td></tr>';
@@ -1185,7 +1211,6 @@ function renderPromos(d) {
   if (!codes.length) {
     html += '<p class="empty">မရှိသေးပါ။</p>';
   } else {
-    html += '<table><tr><th>ကုဒ်</th><th>%</th><th>အသုံးပြု</th><th>ကျန်ရှိ</th><th>သက်တမ်း</th><th></th></tr>';
     for (const c of codes) {
       const edit = edits[c.code];
       const rem = edit ? edit.rem : (c.remaining == null ? '' : String(c.remaining));
@@ -1194,16 +1219,20 @@ function renderPromos(d) {
         ? esc(c.used)
         : esc(c.used) + ' / ' + esc(c.max_uses);
       const over = c.active ? '' : ' <span class="badge">ကုန်သွားပြီ</span>';
-      html += '<tr><td><b>' + esc(c.code) + '</b>' + over + '</td><td>' + esc(c.percent) +
-        '%</td><td>' + used + '</td>' +
-        '<td><input type="number" min="0" data-rem="' + esc(c.code) + '" value="' + esc(rem) +
-        '" placeholder="မကန့်သတ်" style="width:88px"></td>' +
-        '<td><input type="date" data-exp="' + esc(c.code) + '" value="' + esc(exp) + '"></td>' +
-        '<td style="text-align:right; white-space:nowrap">' +
-        '<button class="btn" data-save="' + esc(c.code) + '">သိမ်း</button> ' +
-        '<button class="btn danger" data-del="' + esc(c.code) + '">ဖျက်</button></td></tr>';
+      html += '<div class="user-box" style="margin-top:8px">' +
+        '<div class="row" style="justify-content:space-between;align-items:center">' +
+        '<b>' + esc(c.code) + '</b>' + over +
+        '<span class="muted tiny">' + esc(c.percent) + '% · အသုံးပြု ' + used + '</span></div>' +
+        '<div class="row" style="margin-top:8px">' +
+        '<div class="field"><label>ကျန်ရှိ</label>' +
+        '<input type="number" min="0" data-rem="' + esc(c.code) + '" value="' + esc(rem) +
+        '" placeholder="မကန့်သတ်"></div>' +
+        '<div class="field"><label>သက်တမ်းကုန်ရက်</label>' +
+        '<input type="date" data-exp="' + esc(c.code) + '" value="' + esc(exp) + '"></div>' +
+        '<button class="btn" data-save="' + esc(c.code) + '">သိမ်း</button>' +
+        '<button class="btn danger" data-del="' + esc(c.code) + '">ဖျက်</button>' +
+        '</div></div>';
     }
-    html += '</table>';
   }
   html += '</div>';
   html += '<div class="card"><h2>🎁 လက်ဆောင် Premium ကုဒ်များ</h2>' +
@@ -1226,7 +1255,6 @@ function renderPromos(d) {
   if (!gifts.length) {
     html += '<p class="empty">မရှိသေးပါ။</p>';
   } else {
-    html += '<table><tr><th>ကုဒ်</th><th>အစီအစဉ်</th><th>ရက်</th><th>အသုံးပြု</th><th>ကျန်ရှိ</th><th>သက်တမ်းကုန်</th><th></th></tr>';
     for (const g of gifts) {
       const edit = giftEdits[g.code];
       const planVal = edit ? edit.plan : String(g.plan || "premium");
@@ -1239,21 +1267,25 @@ function renderPromos(d) {
       let over = '';
       if (g.exhausted) over += ' <span class="badge">သုံးပြီး</span>';
       if (g.expired) over += ' <span class="badge warn">သက်တမ်းကုန်</span>';
-      html += '<tr><td><b>' + esc(g.code) + '</b>' + over + '</td>' +
-        '<td><select data-gift-plan="' + esc(g.code) + '">' +
+      html += '<div class="user-box" style="margin-top:8px">' +
+        '<div class="row" style="justify-content:space-between;align-items:center">' +
+        '<b>' + esc(g.code) + '</b>' + over +
+        '<span class="muted tiny">အသုံးပြု ' + used + '</span></div>' +
+        '<div class="row" style="margin-top:8px">' +
+        '<div class="field"><label>အစီအစဉ်</label><select data-gift-plan="' + esc(g.code) + '">' +
         '<option value="premium"' + (planVal === "vip" ? "" : " selected") + '>Premium</option>' +
-        '<option value="vip"' + (planVal === "vip" ? " selected" : "") + '>VIP</option></select></td>' +
-        '<td><input type="number" min="1" max="3650" data-gift-days="' + esc(g.code) +
-        '" value="' + esc(daysVal) + '" style="width:76px"></td>' +
-        '<td>' + used + '</td>' +
-        '<td><input type="number" min="0" data-gift-rem="' + esc(g.code) + '" value="' +
-        esc(remVal) + '" placeholder="မကန့်သတ်" style="width:88px"></td>' +
-        '<td><input type="date" data-gift-exp="' + esc(g.code) + '" value="' + esc(expVal) + '"></td>' +
-        '<td style="text-align:right; white-space:nowrap">' +
-        '<button class="btn" data-gift-save="' + esc(g.code) + '">သိမ်း</button> ' +
-        '<button class="btn danger" data-gift-del="' + esc(g.code) + '">ဖျက်</button></td></tr>';
+        '<option value="vip"' + (planVal === "vip" ? " selected" : "") + '>VIP</option></select></div>' +
+        '<div class="field"><label>ရက်</label><input type="number" min="1" max="3650" data-gift-days="' +
+        esc(g.code) + '" value="' + esc(daysVal) + '"></div>' +
+        '<div class="field"><label>ကျန်ရှိ</label><input type="number" min="0" data-gift-rem="' +
+        esc(g.code) + '" value="' + esc(remVal) + '" placeholder="မကန့်သတ်"></div>' +
+        '<div class="field"><label>သက်တမ်းကုန်ရက်</label><input type="date" data-gift-exp="' +
+        esc(g.code) + '" value="' + esc(expVal) + '"></div>' +
+        '</div><div class="row" style="margin-top:8px">' +
+        '<button class="btn" data-gift-save="' + esc(g.code) + '">သိမ်း</button>' +
+        '<button class="btn danger" data-gift-del="' + esc(g.code) + '">ဖျက်</button>' +
+        '</div></div>';
     }
-    html += '</table>';
   }
   html += '</div>';
   html += '<div class="card"><h2>အသုံးပြုမှု</h2>';
@@ -1593,7 +1625,7 @@ function renderSettings(d) {
       '<div class="field"><label>ဈေးနှုန်း (USDT)</label><input data-plan="' + esc(p.key) +
       '" data-field="price_usdt" type="text" value="' + esc(p.price_usdt) + '"></div>' +
       '<div class="field"><label>ရက်</label><input data-plan="' + esc(p.key) +
-      '" data-field="days" type="number" min="1" value="' + esc(p.days) + '"></div>' +
+      '" data-field="days" type="number" min="1" max="3650" value="' + esc(p.days) + '"></div>' +
       '<div class="field"><label>တစ်လ ဒေါင်းလုဒ် (0 = မကန့်သတ်)</label><input data-plan="' +
       esc(p.key) + '" data-field="month_limit" type="number" min="0" value="' +
       esc(p.month_limit == null ? 0 : p.month_limit) + '"></div>' +
@@ -1609,7 +1641,7 @@ function renderSettings(d) {
     '<div class="field"><label>အမည်</label><input id="plan-name" type="text" placeholder="Gold"></div>' +
     '<div class="field"><label>ဈေးနှုန်း (Ks)</label><input id="plan-price-ks" type="number" min="1" value="5000"></div>' +
     '<div class="field"><label>ဈေးနှုန်း (USDT)</label><input id="plan-price-usdt" type="text" value="3"></div>' +
-    '<div class="field"><label>ရက်</label><input id="plan-days" type="number" min="1" value="30"></div>' +
+    '<div class="field"><label>ရက်</label><input id="plan-days" type="number" min="1" max="3650" value="30"></div>' +
     '<div class="field"><label>တစ်လ ဒေါင်းလုဒ် (0 = မကန့်သတ်)</label><input id="plan-limit" type="number" min="0" value="100"></div>' +
     '<button class="btn primary" id="plan-add">ထည့်</button></div>' +
     '<p class="muted tiny" style="margin:8px 0 0">Platform များကို Plan ဖန်တီးပြီးမှ အပေါ်က Plan ကတ်ထဲမှာ ရွေးနိုင်ပါတယ်။</p></div>';
@@ -1740,7 +1772,7 @@ function renderSettings(d) {
         '<button class="btn danger tiny" data-reply-del="' + esc(t.id) + '">ဖျက်</button></div></div>';
     }
   }
-  templateHtml += '<div class="row" style="margin-top:8px">' +
+  templateHtml += '<div class="row stack-mobile" style="margin-top:8px">' +
     '<div class="field"><label>ပုံစံ အမည်</label>' +
     '<input id="reply-name" type="text" maxlength="60" placeholder="ဥပမာ — ကျေးဇူးတင်စကား"></div>' +
     '<div class="field"><label>ပြန်စာ စာသား</label>' +

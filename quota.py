@@ -145,6 +145,7 @@ class QuotaOverrides:
 
     def _save(self) -> None:
         try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(self.path.suffix + ".tmp")
             tmp.write_text(json.dumps(self._data), encoding="utf-8")
             tmp.replace(self.path)
