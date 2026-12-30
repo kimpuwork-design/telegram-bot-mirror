@@ -5744,12 +5744,12 @@ async def on_message(message: Message, bot: Bot) -> None:
                     i18n.t(user_lang(message.from_user.id), "tglogin_error_expired")
                 )
                 return
-        elif not text.startswith("/"):
-            await continue_login(message, text, user_lang(message.from_user.id))
-            return
-        else:
+        elif text.startswith("/") or extract_urls(text):
             _login_state.pop(message.from_user.id, None)
             await telegram_user.cancel(message.from_user.id)
+        else:
+            await continue_login(message, text, user_lang(message.from_user.id))
+            return
 
     if (
         message.from_user is not None
