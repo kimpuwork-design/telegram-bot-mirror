@@ -5583,6 +5583,60 @@ def clear_pending_prompts(command: str, chat_id: int, user_id: int) -> None:
         _forward_pending.pop(user_id, None)
 
 
+async def handle_retry(bot: Bot, message: Message, lang: str) -> None:
+    """Try this user's failed links again, keeping them when blocked first."""
+    if message.from_user is None:
+        return
+    user_id = message.from_user.id
+    if _maintenance:
+        await message.reply(i18n.t(lang, "maintenance_text"))
+        return
+    if _bans is not None and _bans.is_banned(user_id):
+        await message.reply(i18n.t(lang, "banned_text"))
+        return
+    urls = list(_failed_links.get(user_id) or [])
+    if not urls:
+        await message.reply(i18n.t(lang, "retry_empty"))
+        return
+    blocked = urls_blocked_message(user_id, lang, urls)
+    if blocked:
+        await message.reply(blocked)
+        return
+    posts = [parse_telegram_post_link(url) for url in urls]
+    if all(post is not None for post in posts):
+        _failed_links.pop(user_id, None)
+        await handle_telegram_posts(
+            bot,
+            message,
+            lang,
+            urls,
+            [post for post in posts if post is not None],
+        )
+        return
+    blocked = quota_exhausted(user_id, lang)
+    if blocked:
+        await message.reply(blocked)
+        return
+    _failed_links.pop(user_id, None)
+    status = await message.reply(
+        progress_text(
+            Progress(label=i18n.t(lang, "progress_label_initial", total=len(urls))),
+            lang,
+        ),
+        reply_markup=stop_keyboard(lang),
+    )
+    asyncio.create_task(
+        _queue_flow(
+            bot=bot,
+            chat_id=status.chat.id,
+            status_id=status.message_id,
+            user_id=user_id,
+            lang=lang,
+            urls=urls,
+        )
+    )
+
+
 @router.message(F.text)
 async def on_message(message: Message, bot: Bot) -> None:
     global _autodelete_minutes, _group_auto, _maintenance
@@ -5870,53 +5924,7 @@ async def on_message(message: Message, bot: Bot) -> None:
         return
 
     if command == "/retry":
-        lang = user_lang(message.from_user.id)
-        if _maintenance:
-            await message.reply(i18n.t(lang, "maintenance_text"))
-            return
-        if _bans is not None and _bans.is_banned(message.from_user.id):
-            await message.reply(i18n.t(lang, "banned_text"))
-            return
-        urls = list(_failed_links.get(message.from_user.id) or [])
-        if not urls:
-            await message.reply(i18n.t(lang, "retry_empty"))
-            return
-        _failed_links.pop(message.from_user.id, None)
-        blocked = urls_blocked_message(message.from_user.id, lang, urls)
-        if blocked:
-            await message.reply(blocked)
-            return
-        posts = [parse_telegram_post_link(url) for url in urls]
-        if all(post is not None for post in posts):
-            await handle_telegram_posts(
-                bot,
-                message,
-                lang,
-                urls,
-                [post for post in posts if post is not None],
-            )
-            return
-        blocked = quota_exhausted(message.from_user.id, lang)
-        if blocked:
-            await message.reply(blocked)
-            return
-        status = await message.reply(
-            progress_text(
-                Progress(label=i18n.t(lang, "progress_label_initial", total=len(urls))),
-                lang,
-            ),
-            reply_markup=stop_keyboard(lang),
-        )
-        asyncio.create_task(
-            _queue_flow(
-                bot=bot,
-                chat_id=status.chat.id,
-                status_id=status.message_id,
-                user_id=message.from_user.id,
-                lang=lang,
-                urls=urls,
-            )
-        )
+        await handle_retry(bot, message, user_lang(message.from_user.id))
         return
 
     if command == "/promocode":
