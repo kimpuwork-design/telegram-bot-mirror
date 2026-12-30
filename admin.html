@@ -888,33 +888,53 @@ function renderUsers(d) {
       } catch (err) { toast("Network error", true); }
     };
   }
+  const refreshUser = async () => {
+    if (!app.user) return;
+    const uid = app.user.user_id;
+    try {
+      const res = await fetch("api/user/lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: uid }),
+      });
+      const data = await res.json();
+      if (data.ok) { app.user = data.data; render(); }
+    } catch (err) {}
+  };
   if (app.user) {
     const id = app.user.user_id;
-    const refreshUser = async () => {
-      try {
-        const res = await fetch("api/user/lookup", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ user_id: id }),
-        });
-        const data = await res.json();
-        if (data.ok) { app.user = data.data; render(); }
-      } catch (err) {}
-    };
     const grant = document.getElementById("grant-btn");
     if (grant) {
-      grant.onclick = () => post("api/user/grant", {
-        user_id: id,
-        plan: document.getElementById("grant-plan").value,
-        days: document.getElementById("grant-days").value,
-      });
+      grant.onclick = async () => {
+        const res = await post("api/user/grant", {
+          user_id: id,
+          plan: document.getElementById("grant-plan").value,
+          days: document.getElementById("grant-days").value,
+        });
+        if (res.ok) await refreshUser();
+      };
     }
     const removeSub = document.getElementById("remove-sub");
-    if (removeSub) removeSub.onclick = () => post("api/user/remove_sub", { user_id: id });
+    if (removeSub) {
+      removeSub.onclick = async () => {
+        const res = await post("api/user/remove_sub", { user_id: id });
+        if (res.ok) await refreshUser();
+      };
+    }
     const banBtn = document.getElementById("ban-btn");
-    if (banBtn) banBtn.onclick = () => post("api/user/ban", { user_id: id });
+    if (banBtn) {
+      banBtn.onclick = async () => {
+        const res = await post("api/user/ban", { user_id: id });
+        if (res.ok) await refreshUser();
+      };
+    }
     const unbanBtn = document.getElementById("unban-btn");
-    if (unbanBtn) unbanBtn.onclick = () => post("api/user/unban", { user_id: id });
+    if (unbanBtn) {
+      unbanBtn.onclick = async () => {
+        const res = await post("api/user/unban", { user_id: id });
+        if (res.ok) await refreshUser();
+      };
+    }
     const prefsSave = document.getElementById("user-prefs-save");
     if (prefsSave) {
       prefsSave.onclick = async () => {
@@ -967,7 +987,13 @@ function renderUsers(d) {
     }
   }
   document.querySelectorAll("[data-unban]").forEach(btn => {
-    btn.onclick = () => post("api/user/unban", { user_id: btn.dataset.unban });
+    btn.onclick = async () => {
+      const target = btn.dataset.unban;
+      const res = await post("api/user/unban", { user_id: target });
+      if (res.ok && app.user && String(app.user.user_id) === String(target)) {
+        await refreshUser();
+      }
+    };
   });
 }
 
