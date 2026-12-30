@@ -260,7 +260,7 @@
 <div id="toast"></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
-const app = { data: null, user: null, userSearch: null, userDrafts: {}, payFilter: "", subFilter: "", subDays: {}, announce: null, schedule: null, textFilter: "", textDrafts: {}, textServer: {}, railwayBusy: false, payReasons: {}, settingsTouched: false, promoDraft: { code: "", percent: "10", uses: "", days: "" }, promoEdits: {}, giftDraft: { code: "", days: "30", plan: "premium", uses: "", expires: "" }, giftEdits: {}, feedbackFilter: "all", feedbackSearch: "", feedbackDrafts: {}, feedbackOpen: {} };
+const app = { data: null, user: null, userSearch: null, userDrafts: {}, payFilter: "", subFilter: "", subDays: {}, announce: null, schedule: null, textFilter: "", textDrafts: {}, textServer: {}, railwayBusy: false, payReasons: {}, settingsTouched: false, settingsDrafts: {}, promoDraft: { code: "", percent: "10", uses: "", days: "" }, promoEdits: {}, giftDraft: { code: "", days: "30", plan: "premium", uses: "", expires: "" }, giftEdits: {}, feedbackFilter: "all", feedbackSearch: "", feedbackDrafts: {}, feedbackOpen: {} };
 let reloadTimer = null;
 
 const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
@@ -332,6 +332,89 @@ const SETTINGS_POSTS = new Set([
   "api/templates/add", "api/templates/del",
 ]);
 
+function settingsKey(el) {
+  if (!el || !el.closest || !el.closest("#settings") || el.type === "file") return "";
+  const planChips = el.closest("[data-plan-chips]");
+  if (planChips) return "pchip:" + planChips.dataset.planChips + ":" + el.value;
+  const menuChips = el.closest("[data-menu-chips]");
+  if (menuChips) return "menu:" + el.value;
+  if (el.dataset.plan) return "plan:" + el.dataset.plan + ":" + (el.dataset.field || "");
+  if (el.dataset.method) return "method:" + el.dataset.method;
+  if (el.id) return "id:" + el.id;
+  return "";
+}
+
+function rememberSetting(el) {
+  const key = settingsKey(el);
+  if (!key) return;
+  if (!app.settingsDrafts) app.settingsDrafts = {};
+  app.settingsDrafts[key] = el.type === "checkbox" ? !!el.checked : el.value;
+}
+
+function applySettingsDrafts() {
+  const drafts = app.settingsDrafts || {};
+  const box = document.getElementById("settings");
+  if (!box) return;
+  box.querySelectorAll("input, select, textarea").forEach(el => {
+    const key = settingsKey(el);
+    if (!key || !Object.prototype.hasOwnProperty.call(drafts, key)) return;
+    if (el.type === "checkbox") {
+      el.checked = !!drafts[key];
+      const chip = el.closest(".chip");
+      if (chip) chip.classList.toggle("on", el.checked);
+    } else {
+      el.value = drafts[key];
+    }
+  });
+}
+
+function clearSettingDrafts(path, body) {
+  const drafts = app.settingsDrafts;
+  if (!drafts) return;
+  const drop = key => { delete drafts[key]; };
+  const dropPrefix = prefix => {
+    for (const key of Object.keys(drafts)) {
+      if (key.startsWith(prefix)) delete drafts[key];
+    }
+  };
+  const dropId = name => drop("id:" + name);
+  const data = body || {};
+  switch (String(path)) {
+    case "api/free":
+      dropId("free-limit");
+      break;
+    case "api/plan":
+      if ("days" in data || "month_limit" in data || "price_ks" in data || "price_usdt" in data) {
+        dropPrefix("plan:" + String(data.key || "") + ":");
+      }
+      break;
+    case "api/plan/add":
+      dropPrefix("id:plan-");
+      break;
+    case "api/plan/del":
+      dropPrefix("plan:" + String(data.key || "") + ":");
+      break;
+    case "api/platforms":
+      dropPrefix("pchip:" + String(data.key || "") + ":");
+      break;
+    case "api/payment-account":
+      drop("method:" + String(data.key || ""));
+      break;
+    case "api/bot-settings":
+      for (const name of ["bot-maintenance", "bot-groupauto", "bot-error-alert", "bot-autodelete", "bot-trial", "bot-invite"]) dropId(name);
+      break;
+    case "api/menu-buttons":
+      dropPrefix("menu:");
+      break;
+    case "api/milestones/add":
+      for (const name of ["reward-invites", "reward-days", "reward-plan"]) dropId(name);
+      break;
+    case "api/templates/add":
+      for (const name of ["reply-name", "reply-text"]) dropId(name);
+      break;
+  }
+}
+
 async function post(path, body) {
   try {
     const res = await fetch(path, {
@@ -342,7 +425,10 @@ async function post(path, body) {
     const data = await res.json();
     toast(data.message || (data.ok ? "saved" : "failed"), !data.ok);
     if (data.ok) {
-      if (SETTINGS_POSTS.has(String(path))) app.settingsTouched = false;
+      if (SETTINGS_POSTS.has(String(path))) {
+        app.settingsTouched = false;
+        clearSettingDrafts(path, body);
+      }
       load(true);
     }
     return data;
@@ -1781,6 +1867,7 @@ function renderSettings(d) {
   html += templateHtml;
 
   document.getElementById("settings").innerHTML = html;
+  applySettingsDrafts();
   const freeBtn = document.getElementById("free-save");
   if (freeBtn) {
     freeBtn.onclick = () => post("api/free", {
@@ -2365,6 +2452,7 @@ document.getElementById("tabs").addEventListener("click", ev => {
 document.getElementById("refresh").onclick = () => {
   haptic("light");
   app.settingsTouched = false;
+  app.settingsDrafts = {};
   app.textDrafts = {};
   app.userSearch = null;
   app.userDrafts = {};
@@ -2375,8 +2463,8 @@ document.getElementById("refresh").onclick = () => {
   if (document.getElementById("texts").classList.contains("active")) loadTexts();
 };
 const settingsSection = document.getElementById("settings");
-settingsSection.addEventListener("input", () => { app.settingsTouched = true; });
-settingsSection.addEventListener("change", () => { app.settingsTouched = true; });
+settingsSection.addEventListener("input", ev => { app.settingsTouched = true; rememberSetting(ev.target); });
+settingsSection.addEventListener("change", ev => { app.settingsTouched = true; rememberSetting(ev.target); });
 settingsSection.addEventListener("click", ev => {
   if (ev.target && ev.target.closest && ev.target.closest(".chip")) {
     app.settingsTouched = true;
