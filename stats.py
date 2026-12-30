@@ -12,6 +12,7 @@ DEFAULT_PATH = Path("stats.json")
 PLATFORM_STATS_PATH = Path("platform_stats.json")
 GROWTH_PATH = Path("growth.json")
 GROWTH_KEEP_DAYS = 60
+MYANMAR_TZ = timezone(timedelta(hours=6, minutes=30))
 
 
 @dataclass(frozen=True)
@@ -147,7 +148,8 @@ class DailyGrowth:
 
     @staticmethod
     def _today() -> str:
-        return datetime.now(timezone.utc).date().isoformat()
+        """The Myanmar calendar day, the way the panel shows dates."""
+        return datetime.now(MYANMAR_TZ).date().isoformat()
 
     def _load(self) -> dict:
         try:
@@ -220,7 +222,7 @@ class DailyGrowth:
 
     def recent(self, days: int = 7) -> list[dict]:
         """The last days, oldest first, with days that have no record filled in."""
-        today = datetime.now(timezone.utc).date()
+        today = datetime.now(MYANMAR_TZ).date()
         keys = [
             (today - timedelta(days=offset)).isoformat()
             for offset in range(days - 1, -1, -1)

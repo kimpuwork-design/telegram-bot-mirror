@@ -17,6 +17,7 @@ REMIND_DAYS = 3
 MAX_PAYMENTS = 500
 FREE_DEFAULT_LIMIT = 10
 TRIAL_DAYS = 3
+MYANMAR_TZ = timezone(timedelta(hours=6, minutes=30))
 
 
 @dataclass(frozen=True)
@@ -105,8 +106,21 @@ def _nonneg_int(value: object) -> int | None:
     return number if number >= 0 else None
 
 
-def _utc_today() -> str:
-    return datetime.now(timezone.utc).date().isoformat()
+def _myanmar_today() -> str:
+    """The Myanmar calendar date, the way times are shown in the panel."""
+    return datetime.now(MYANMAR_TZ).date().isoformat()
+
+
+def _myanmar_day(raw: object) -> str:
+    """The Myanmar calendar date of a stored UTC timestamp."""
+    text = str(raw or "")
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        return text[:10]
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(MYANMAR_TZ).date().isoformat()
 
 
 def _clean_date(value: object) -> str:
@@ -749,10 +763,9 @@ class PaymentLog:
         """Counts and money totals of every approved payment.
 
         Totals are split by plan and by payment method, with today's and this
-        month's totals by the UTC time the log records.
+        month's totals by Myanmar calendar day, as the panel shows the time.
         """
-        now = datetime.now(timezone.utc)
-        today = now.date().isoformat()
+        today = _myanmar_today()
         month = today[:7]
 
         def blank() -> dict:
@@ -780,10 +793,10 @@ class PaymentLog:
             if entry.get("status") == "rejected":
                 continue
             add(total, entry)
-            at = str(entry.get("at", ""))
-            if at[:10] == today:
+            day = _myanmar_day(entry.get("at", ""))
+            if day == today:
                 add(today_bucket, entry)
-            if at[:7] == month:
+            if day[:7] == month:
                 add(month_bucket, entry)
             plan_name = str(entry.get("plan", ""))
             if plan_name:
@@ -953,7 +966,7 @@ class PromoCodes:
     def get(self, code: str) -> int | None:
         """The percent off this code gives; None when unknown, used up or expired."""
         cleaned = code.strip().upper()
-        today = _utc_today()
+        today = _myanmar_today()
         with self._lock:
             entry = self._data.get(cleaned)
             if entry is None:
@@ -1023,7 +1036,7 @@ class PromoCodes:
 
     def items(self) -> list[dict]:
         """Every code with its percent, uses and expiry, sorted by code."""
-        today = _utc_today()
+        today = _myanmar_today()
         with self._lock:
             return [
                 self._detail(code, entry, today)
