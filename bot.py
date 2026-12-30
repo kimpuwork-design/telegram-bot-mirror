@@ -5541,6 +5541,11 @@ async def _send_follow_entries(
         log.info("follow notice failed for %s: %s", user_id, exc)
         return
     for entry in entries:
+        blocked = url_blocked_message(user_id, lang, entry.url)
+        if blocked:
+            with contextlib.suppress(TelegramAPIError):
+                await send_with_flood_wait(bot.send_message, user_id, blocked)
+            return
         blocked = quota_exhausted(user_id, lang)
         if blocked:
             with contextlib.suppress(TelegramAPIError):
