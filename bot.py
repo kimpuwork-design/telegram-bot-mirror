@@ -203,7 +203,7 @@ _premium_settings: PremiumSettings | None = None
 _payments: PaymentLog | None = None
 _promos: PromoCodes | None = None
 _trials: TrialClaims | None = None
-_promo_waiting: set[int] = set()
+_promo_waiting: dict[int, float] = {}
 _reject_waiting: dict[int, str] = {}
 _promo_codes: dict[int, str] = {}
 _premium_pending: dict[int, dict[str, object]] = {}
@@ -2526,7 +2526,7 @@ async def on_premium_promo(callback: CallbackQuery) -> None:
     assert callback.message is not None
     lang = user_lang(callback.from_user.id)
     await callback.answer()
-    _promo_waiting.add(callback.from_user.id)
+    _promo_waiting[callback.from_user.id] = time.time()
     await callback.message.answer(i18n.t(lang, "premium_promo_prompt"))
 
 
@@ -2624,6 +2624,7 @@ async def on_premium_pay(callback: CallbackQuery) -> None:
         "method": parts[3],
         "promo": promo[0] if promo else "",
         "percent": str(percent) if percent else "",
+        "at": time.time(),
         **quote,
     }
     instructions = i18n.t(
@@ -5638,12 +5639,42 @@ async def _send_follow_entries(
         )
 
 
+PAYMENT_PROMPT_TTL = 24 * 60 * 60
+PROMO_PROMPT_TTL = 60 * 60
+
+
+def premium_pending_fresh(user_id: int) -> dict[str, object] | None:
+    """The payment prompt waiting for this user's receipt, if it has not expired."""
+    pending = _premium_pending.get(user_id)
+    if pending is None:
+        return None
+    try:
+        since = float(pending.get("at", 0) or 0)
+    except (TypeError, ValueError):
+        since = 0.0
+    if time.time() - since > PAYMENT_PROMPT_TTL:
+        _premium_pending.pop(user_id, None)
+        return None
+    return pending
+
+
+def promo_waiting_fresh(user_id: int) -> bool:
+    """Whether this user is still expected to type a promo code."""
+    since = _promo_waiting.get(user_id)
+    if since is None:
+        return False
+    if time.time() - since > PROMO_PROMPT_TTL:
+        _promo_waiting.pop(user_id, None)
+        return False
+    return True
+
+
 def clear_pending_prompts(command: str, chat_id: int, user_id: int) -> None:
     """Drop half-finished prompts so a later message is not taken for an answer."""
     _reject_waiting.pop(user_id, None)
     _trim_waiting.pop((chat_id, user_id), None)
     if command != "/cancel":
-        _promo_waiting.discard(user_id)
+        _promo_waiting.pop(user_id, None)
         _premium_pending.pop(user_id, None)
         _forward_pending.pop(user_id, None)
 
@@ -5777,10 +5808,10 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if (
         message.from_user is not None
-        and message.from_user.id in _promo_waiting
         and not text.startswith("/")
+        and promo_waiting_fresh(message.from_user.id)
     ):
-        _promo_waiting.discard(message.from_user.id)
+        _promo_waiting.pop(message.from_user.id, None)
         if not extract_urls(text):
             lang = user_lang(message.from_user.id)
             code = text.strip().upper()
@@ -5806,8 +5837,8 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if (
         message.from_user is not None
-        and message.from_user.id in _premium_pending
         and not text.startswith("/")
+        and premium_pending_fresh(message.from_user.id) is not None
     ):
         if extract_urls(text):
             _premium_pending.pop(message.from_user.id, None)
@@ -5817,7 +5848,7 @@ async def on_message(message: Message, bot: Bot) -> None:
 
     if command == "/cancel":
         lang = user_lang(message.from_user.id)
-        _promo_waiting.discard(message.from_user.id)
+        _promo_waiting.pop(message.from_user.id, None)
         if _forward_pending.pop(message.from_user.id, None) is not None:
             await message.reply(i18n.t(lang, "forward_cancelled"))
         if _premium_pending.pop(message.from_user.id, None) is not None:
@@ -6779,8 +6810,8 @@ async def on_media(message: Message, bot: Bot) -> None:
         return
     if (
         message.from_user is not None
-        and message.from_user.id in _premium_pending
         and not caption_command.startswith("/")
+        and premium_pending_fresh(message.from_user.id) is not None
     ):
         await handle_premium_receipt(bot, message, user_lang(message.from_user.id))
         return
