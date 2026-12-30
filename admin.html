@@ -684,12 +684,13 @@ function renderPayments(d) {
     '<div class="row" style="margin-bottom:8px"><div class="field"><input id="pay-filter" type="text" ' +
     'placeholder="user id နဲ့ စစ်ထုတ်ရန်" value="' + esc(app.payFilter) + '"></div></div>';
   const filter = app.payFilter.trim();
-  const rows = pay.recent.filter(r => !filter || String(r.user_id).includes(filter));
-  if (!rows.length) {
+  const allRows = pay.recent || [];
+  if (!allRows.length) {
     html += '<p class="empty">မှတ်တမ်း မရှိပါ။</p>';
   } else {
+    let visible = 0;
     html += '<table id="pay-table"><tr><th>အချိန်</th><th>User</th><th>အစီအစဉ်</th><th>ငွေ</th><th>ပြေစာ</th></tr>';
-    for (const r of rows) {
+    for (const r of allRows) {
       const rejected = r.status === "rejected";
       const slipCell = r.slip
         ? '<a href="' + esc("api/slip?file=" + encodeURIComponent(r.slip)) +
@@ -698,7 +699,10 @@ function renderPayments(d) {
       const reasonLine = rejected && r.reason
         ? '<div class="tiny muted">↳ ' + esc(String(r.reason).slice(0, 120)) + '</div>'
         : "";
-      html += '<tr data-uid="' + esc(r.user_id) + '"><td>' + esc(fmtTime(r.at)) + '</td><td>' + esc(r.user_id) +
+      const match = !filter || String(r.user_id).includes(filter);
+      if (match) visible++;
+      html += '<tr data-uid="' + esc(r.user_id) + '"' + (match ? "" : ' style="display:none"') +
+        '><td>' + esc(fmtTime(r.at)) + '</td><td>' + esc(r.user_id) +
         '</td><td>' + esc(r.plan) + ' · ' + esc(r.method) +
         (rejected ? ' · <span class="badge danger">ပယ်ထားသည်</span>' : '') +
         (r.promo ? ' · <span class="badge">' + esc(r.promo) + '</span>' : '') +
@@ -708,6 +712,8 @@ function renderPayments(d) {
           : esc(r.amount + " " + r.currency)) +
         '</td><td>' + slipCell + '</td></tr>';
     }
+    html += '<tr id="pay-nomatch"' + (visible ? ' style="display:none"' : '') +
+      '><td colspan="5" class="empty" style="text-align:center">ကိုက်ညီတာ မတွေ့ပါ။</td></tr>';
     html += '</table>';
   }
   html += '</div>';
@@ -732,9 +738,14 @@ function renderPayments(d) {
     filterInput.oninput = () => {
       app.payFilter = filterInput.value;
       const needle = app.payFilter.trim();
+      let shown = 0;
       document.querySelectorAll("#pay-table tr[data-uid]").forEach(row => {
-        row.style.display = !needle || row.dataset.uid.includes(needle) ? "" : "none";
+        const match = !needle || row.dataset.uid.includes(needle);
+        row.style.display = match ? "" : "none";
+        if (match) shown++;
       });
+      const none = document.getElementById("pay-nomatch");
+      if (none) none.style.display = shown ? "none" : "";
     };
   }
   const csvBtn = document.getElementById("csv-btn");
@@ -963,24 +974,26 @@ function renderUsers(d) {
 // --------------------------------------------------------------------- subs
 function renderSubs(d) {
   const rows = d.subs || [];
-  const filter = app.subFilter.trim();
-  const shown = rows.filter(r => !filter || String(r.user_id).includes(filter) ||
-    (r.plan_name || "").toLowerCase().includes(filter.toLowerCase()));
+  const filter = app.subFilter.trim().toLowerCase();
   let html = '<div class="card"><h2>👑 လက်ရှိ Subscriber <small>' + rows.length + ' ယောက်</small></h2>' +
     '<div class="row" style="margin-bottom:8px"><div class="field">' +
     '<input id="sub-filter" type="text" placeholder="user id / အစီအစဉ်" value="' +
     esc(app.subFilter) + '"></div></div>';
   if (!rows.length) {
     html += '<p class="empty">မရှိသေးပါ။</p>';
-  } else if (!shown.length) {
-    html += '<p class="empty">ကိုက်ညီတာ မတွေ့ပါ။</p>';
   } else {
+    let visible = 0;
     html += '<table id="sub-table"><tr><th>User ID</th><th>အစီအစဉ်</th><th>ကုန်မည့်ရက်</th></tr>';
-    for (const r of shown) {
-      html += '<tr data-sub="' + esc(r.user_id) + " " + esc((r.plan_name || "").toLowerCase()) +
-        '"><td>' + esc(r.user_id) + '</td><td>' + esc(r.plan_name) +
+    for (const r of rows) {
+      const hay = String(r.user_id) + " " + (r.plan_name || "").toLowerCase();
+      const match = !filter || hay.includes(filter);
+      if (match) visible++;
+      html += '<tr data-sub="' + esc(hay) + '"' + (match ? "" : ' style="display:none"') +
+        '><td>' + esc(r.user_id) + '</td><td>' + esc(r.plan_name) +
         '</td><td>' + esc(fmtTime(r.until)) + '</td></tr>';
     }
+    html += '<tr id="sub-nomatch"' + (visible ? ' style="display:none"' : '') +
+      '><td colspan="3" class="empty" style="text-align:center">ကိုက်ညီတာ မတွေ့ပါ။</td></tr>';
     html += '</table>';
   }
   html += '</div>';
@@ -990,9 +1003,14 @@ function renderSubs(d) {
     input.oninput = () => {
       app.subFilter = input.value;
       const needle = app.subFilter.trim().toLowerCase();
+      let shown = 0;
       document.querySelectorAll("#sub-table tr[data-sub]").forEach(row => {
-        row.style.display = !needle || row.dataset.sub.includes(needle) ? "" : "none";
+        const match = !needle || row.dataset.sub.includes(needle);
+        row.style.display = match ? "" : "none";
+        if (match) shown++;
       });
+      const none = document.getElementById("sub-nomatch");
+      if (none) none.style.display = shown ? "none" : "";
     };
   }
 }
