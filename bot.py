@@ -10728,7 +10728,7 @@ async def _start_broadcast(
         failed=0,
         total=len(user_ids),
         kind=media_kind or "text",
-        at=time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()),
+        at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
     )
     asyncio.create_task(_web_announce_flow(user_ids, caption, media_kind, file_id))
     return True, f"Sending to {len(user_ids)} user(s)"
