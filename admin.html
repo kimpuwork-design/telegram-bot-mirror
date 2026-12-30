@@ -245,7 +245,7 @@
 <div id="toast"></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
-const app = { data: null, user: null, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "", railwayBusy: false, payReasons: {} };
+const app = { data: null, user: null, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "", railwayBusy: false, payReasons: {}, settingsTouched: false };
 let reloadTimer = null;
 
 const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
@@ -1728,7 +1728,7 @@ function render() {
   renderUsers(d);
   renderSubs(d);
   renderPromos(d);
-  renderSettings(d);
+  if (!app.settingsTouched) renderSettings(d);
   renderBroadcast(app.announce);
   renderSchedule();
   updateStatus(d.jobs, d.uptime_seconds);
@@ -1745,6 +1745,7 @@ async function load(force) {
     const json = await res.json();
     app.data = json.data;
     document.getElementById("loading").style.display = "none";
+    if (force) app.settingsTouched = false;
     const active = document.activeElement;
     const typing = active && ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName) &&
       active.closest("main");
@@ -1781,6 +1782,14 @@ document.getElementById("refresh").onclick = () => {
   if (document.getElementById("logs").classList.contains("active")) loadLogs();
   if (document.getElementById("texts").classList.contains("active")) loadTexts();
 };
+const settingsSection = document.getElementById("settings");
+settingsSection.addEventListener("input", () => { app.settingsTouched = true; });
+settingsSection.addEventListener("change", () => { app.settingsTouched = true; });
+settingsSection.addEventListener("click", ev => {
+  if (ev.target && ev.target.closest && ev.target.closest(".chip")) {
+    app.settingsTouched = true;
+  }
+});
 load(true);
 loadLive();
 setInterval(() => load(false), 15000);
