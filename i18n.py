@@ -296,12 +296,12 @@ _STRINGS: dict[str, dict[str, str]] = {
     },
     "quota_override_usage": {
         "my": (
-            "📊 အသုံးပြုနည်း — /setquota <user_id> <count>\n"
-            "ဖျက်ချင်ရင် /delquota <user_id>"
+            "📊 အသုံးပြုနည်း — /setquota &lt;user_id&gt; &lt;count&gt;\n"
+            "ဖျက်ချင်ရင် /delquota &lt;user_id&gt;"
         ),
         "en": (
-            "📊 Usage — /setquota <user_id> <count>\n"
-            "To remove — /delquota <user_id>"
+            "📊 Usage — /setquota &lt;user_id&gt; &lt;count&gt;\n"
+            "To remove — /delquota &lt;user_id&gt;"
         ),
     },
     "quota_override_set": {
@@ -665,11 +665,11 @@ _STRINGS: dict[str, dict[str, str]] = {
     "announce_prompt": {
         "my": (
             "📣 ပို့ချင်တဲ့ စာကို နောက်မက်ဆေ့ခ်ျအနေနဲ့ ပို့ပါ။\n"
-            "ဒါမှမဟုတ် /announce <စာ> လို့ တစ်ခါတည်း ရေးနိုင်တယ်။"
+            "ဒါမှမဟုတ် /announce &lt;စာ&gt; လို့ တစ်ခါတည်း ရေးနိုင်တယ်။"
         ),
         "en": (
             "📣 Send the message you want to broadcast next.\n"
-            "Or write /announce <text> in one go."
+            "Or write /announce &lt;text&gt; in one go."
         ),
     },
     "announce_progress": {
@@ -793,8 +793,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "⛔ <b>Your access is blocked</b>\nYou can no longer use this bot.",
     },
     "ban_usage": {
-        "my": "🚫 အသုံးပြုနည်း — /ban <user_id> သို့မဟုတ် /unban <user_id>",
-        "en": "🚫 Usage — /ban <user_id> or /unban <user_id>",
+        "my": "🚫 အသုံးပြုနည်း — /ban &lt;user_id&gt; သို့မဟုတ် /unban &lt;user_id&gt;",
+        "en": "🚫 Usage — /ban &lt;user_id&gt; or /unban &lt;user_id&gt;",
     },
     "ban_done": {
         "my": "🚫 <b>{user_id}</b> ကို ပိတ်လိုက်ပါပြီ။",
@@ -1252,16 +1252,16 @@ _STRINGS: dict[str, dict[str, str]] = {
         ),
     },
     "following_empty": {
-        "my": "🔔 စောင့်ကြည့်နေတာ မရှိသေးပါဘူး။\n/follow <လင့်> နဲ့ စလို့ရတယ်။",
-        "en": "🔔 You are not following anything yet.\nStart with /follow <link>.",
+        "my": "🔔 စောင့်ကြည့်နေတာ မရှိသေးပါဘူး။\n/follow &lt;လင့်&gt; နဲ့ စလို့ရတယ်။",
+        "en": "🔔 You are not following anything yet.\nStart with /follow &lt;link&gt;.",
     },
     "following_header": {
         "my": "🔔 စောင့်ကြည့်နေတဲ့ စာရင်း — {count} ခု",
         "en": "🔔 Following — {count}",
     },
     "following_hint": {
-        "my": "/unfollow <နံပါတ်> နဲ့ ဖျက်နိုင်တယ်။",
-        "en": "Remove one with /unfollow <number>.",
+        "my": "/unfollow &lt;နံပါတ်&gt; နဲ့ ဖျက်နိုင်တယ်။",
+        "en": "Remove one with /unfollow &lt;number&gt;.",
     },
     "following_missing": {
         "my": "🔔 အဲဒီနံပါတ် မတွေ့ပါဘူး။ /following နဲ့ စာရင်းကြည့်ပါ။",
@@ -1553,12 +1553,12 @@ _STRINGS: dict[str, dict[str, str]] = {
     },
     "grant_sub_usage": {
         "my": (
-            "📊 အသုံးပြုနည်း — /grantsub <user_id> <days> [premium|vip]\n"
-            "ဖျက်ချင်ရင် /remsub <user_id> · စာရင်းကြည့်ရန် /subs"
+            "📊 အသုံးပြုနည်း — /grantsub &lt;user_id&gt; &lt;days&gt; [premium|vip]\n"
+            "ဖျက်ချင်ရင် /remsub &lt;user_id&gt; · စာရင်းကြည့်ရန် /subs"
         ),
         "en": (
-            "📊 Usage — /grantsub <user_id> <days> [premium|vip]\n"
-            "To remove — /remsub <user_id> · To list — /subs"
+            "📊 Usage — /grantsub &lt;user_id&gt; &lt;days&gt; [premium|vip]\n"
+            "To remove — /remsub &lt;user_id&gt; · To list — /subs"
         ),
     },
     "grant_sub_done": {
@@ -1570,8 +1570,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "❌ Unknown plan — pick a plan from the list.",
     },
     "remsub_usage": {
-        "my": "📊 အသုံးပြုနည်း — /remsub <user_id>",
-        "en": "📊 Usage — /remsub <user_id>",
+        "my": "📊 အသုံးပြုနည်း — /remsub &lt;user_id&gt;",
+        "en": "📊 Usage — /remsub &lt;user_id&gt;",
     },
     "remsub_done": {
         "my": "✅ <code>{user_id}</code> ရဲ့ subscription ဖျက်ပြီးပါပြီ။",
@@ -1603,7 +1603,7 @@ _STRINGS: dict[str, dict[str, str]] = {
             "• /setpremium [premium|vip] limit [တစ်လ အရေအတွက်] (0 = ကန့်သတ်ချက် မရှိ)\n"
             "• /setpremium [free|premium|vip] platforms [youtube,tiktok,direct|all|none]\n"
             "• /setpremium pay kbzpay|wavepay|binance [အကောင့်/နံပါတ်]\n"
-            "• QR ဓာတ်ပုံ — caption မှာ /setpremium qr kbzpay|wavepay|binance (ဖျက်ရန် /setpremium qr <method> del)\n"
+            "• QR ဓာတ်ပုံ — caption မှာ /setpremium qr kbzpay|wavepay|binance (ဖျက်ရန် /setpremium qr &lt;method&gt; del)\n"
             "လက်ရှိ ကြည့်ရန် — /setpremium"
         ),
         "en": (
@@ -1615,7 +1615,7 @@ _STRINGS: dict[str, dict[str, str]] = {
             "• /setpremium [premium|vip] limit [count per month] (0 = unlimited)\n"
             "• /setpremium [free|premium|vip] platforms [youtube,tiktok,direct|all|none]\n"
             "• /setpremium pay kbzpay|wavepay|binance [account]\n"
-            "• QR photo — caption /setpremium qr kbzpay|wavepay|binance (remove with /setpremium qr <method> del)\n"
+            "• QR photo — caption /setpremium qr kbzpay|wavepay|binance (remove with /setpremium qr &lt;method&gt; del)\n"
             "To see the current settings — /setpremium"
         ),
     },
@@ -1640,11 +1640,11 @@ _STRINGS: dict[str, dict[str, str]] = {
     "setpremium_qr_usage": {
         "my": (
             "📷 QR ကုဒ် ဓာတ်ပုံကို caption မှာ /setpremium qr kbzpay|wavepay|binance "
-            "ရေးပြီး ပို့ပါ။\nဖျက်ရန် — /setpremium qr <method> del"
+            "ရေးပြီး ပို့ပါ။\nဖျက်ရန် — /setpremium qr &lt;method&gt; del"
         ),
         "en": (
             "📷 Send the QR code photo with the caption "
-            "/setpremium qr kbzpay|wavepay|binance\nTo remove — /setpremium qr <method> del"
+            "/setpremium qr kbzpay|wavepay|binance\nTo remove — /setpremium qr &lt;method&gt; del"
         ),
     },
     "setpremium_qr_done": {
@@ -1748,12 +1748,12 @@ _STRINGS: dict[str, dict[str, str]] = {
     "subhistory_usage": {
         "my": (
             "🧾 /subhistory — နောက်ဆုံး ၅၀ ခု\n"
-            "/subhistory <user_id> — တစ်ဦးချင်း စစ်ထုတ်ရန်\n"
+            "/subhistory &lt;user_id&gt; — တစ်ဦးချင်း စစ်ထုတ်ရန်\n"
             "/subhistory export — CSV ဖိုင်အနေနဲ့ ရယူရန်"
         ),
         "en": (
             "🧾 /subhistory — last 50 payments\n"
-            "/subhistory <user_id> — filter one user\n"
+            "/subhistory &lt;user_id&gt; — filter one user\n"
             "/subhistory export — get a CSV file"
         ),
     },
@@ -1772,17 +1772,17 @@ _STRINGS: dict[str, dict[str, str]] = {
     "promocode_usage": {
         "my": (
             "🎟 အသုံးပြုနည်း —\n"
-            "/promocode add <code> <percent> [အကြိမ်] [ရက်] — ကုဒ်အသစ်\n"
+            "/promocode add &lt;code&gt; &lt;percent&gt; [အကြိမ်] [ရက်] — ကုဒ်အသစ်\n"
             "/promocode list — စာရင်းကြည့်ရန်\n"
             "/promocode stats — အသုံးပြုမှု စာရင်း\n"
-            "/promocode del <code> — ဖျက်ရန် (percent = 1 မှ 99 · အကြိမ်/ရက် = 1 မှ အထက်)"
+            "/promocode del &lt;code&gt; — ဖျက်ရန် (percent = 1 မှ 99 · အကြိမ်/ရက် = 1 မှ အထက်)"
         ),
         "en": (
             "🎟 Usage —\n"
-            "/promocode add <code> <percent> [uses] [days] — new code\n"
+            "/promocode add &lt;code&gt; &lt;percent&gt; [uses] [days] — new code\n"
             "/promocode list — show codes\n"
             "/promocode stats — usage report\n"
-            "/promocode del <code> — remove a code (percent = 1 to 99 · uses/days = 1 or more)"
+            "/promocode del &lt;code&gt; — remove a code (percent = 1 to 99 · uses/days = 1 or more)"
         ),
     },
     "promostats_header": {
