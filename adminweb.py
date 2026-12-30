@@ -56,6 +56,8 @@ PROVIDER_METHODS = (
     "texts",
     "save_text",
     "reset_text",
+    "feedback_reply",
+    "feedback_delete",
     "logs",
     "jobs",
     "railway",
@@ -666,6 +668,29 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         ok, message = await provider.reset_text(key, str(body.get("lang", "")))
         return _result(ok, message)
 
+    async def feedback_reply(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        feedback_id = str(body.get("id", "")).strip()
+        if not feedback_id:
+            return _result(False, "id is required")
+        text = str(body.get("text", ""))
+        if not text.strip():
+            return _result(False, "Reply text is required")
+        ok, message = await provider.feedback_reply(feedback_id, text)
+        return _result(ok, message)
+
+    async def feedback_delete(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        feedback_id = str(body.get("id", "")).strip()
+        if not feedback_id:
+            return _result(False, "id is required")
+        ok, message = await provider.feedback_delete(feedback_id)
+        return _result(ok, message)
+
     app.router.add_get("/", index)
     app.router.add_get("/api/state", state)
     app.router.add_get("/api/logs", logs)
@@ -710,6 +735,8 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     app.router.add_get("/api/texts", texts)
     app.router.add_post("/api/texts/save", save_text)
     app.router.add_post("/api/texts/reset", reset_text)
+    app.router.add_post("/api/feedback/reply", feedback_reply)
+    app.router.add_post("/api/feedback/delete", feedback_delete)
     return app
 
 

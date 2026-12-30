@@ -61,6 +61,7 @@ from telegram_user import Account, AccountError, PasswordNeeded
 from bans import BanStore
 from botsettings import BotSettings
 from chatstore import MAX_FOLLOWS, ChatNotes
+from feedback import FeedbackStore
 from history import Entry
 from menustore import MENU_ITEMS, MenuStore
 from quota import MonthlyQuota, QuotaNotices, QuotaOverrides, Usage
@@ -199,6 +200,7 @@ _slots: DownloadSlots | None = None
 _downloader: Downloader | None = None
 _quota: MonthlyQuota | None = None
 _notes: ChatNotes | None = None
+_feedback: FeedbackStore | None = None
 _bans: BanStore | None = None
 _quota_overrides: QuotaOverrides | None = None
 _quota_notices: QuotaNotices | None = None
@@ -1070,6 +1072,7 @@ def backup_paths() -> list[Path]:
         "_bot_settings",
         "_texts",
         "_menus",
+        "_feedback",
         "_accounts",
         "_cookies_path",
     )
@@ -3039,6 +3042,8 @@ async def handle_feedback(
     sender = (
         f"@{user.username}" if user.username else (user.full_name or str(user.id))
     )
+    if _feedback is not None:
+        _feedback.add(user.id, sender, body)
     owner_lang = user_lang(_owner_id)
     try:
         await send_with_flood_wait(
@@ -10056,6 +10061,7 @@ def web_admin_state() -> dict:
         "subs": subs,
         "promos": promos,
         "gift_codes": _gifts.items() if _gifts is not None else [],
+        "feedback": _feedback.items() if _feedback is not None else [],
         "promo_usage": _payments.promo_stats() if _payments is not None else [],
         "plans": [
             {
@@ -10831,6 +10837,45 @@ def web_logs() -> dict:
     return {"entries": _log_buffer.entries(100), "counts": _log_buffer.counts()}
 
 
+async def web_feedback_reply(feedback_id: str, text: str) -> tuple[bool, str]:
+    """Send the owner's reply to the user who wrote one feedback message."""
+    if _feedback is None or _bot is None:
+        return False, "Feedback inbox is not ready"
+    entry = _feedback.get(feedback_id)
+    if entry is None:
+        return False, "Message not found"
+    body = str(text or "").strip()
+    if not body:
+        return False, "Reply text is required"
+    target = int(entry.get("user_id", 0) or 0)
+    if target <= 0:
+        return False, "Message has no user to answer"
+    try:
+        await send_with_flood_wait(
+            _bot.send_message,
+            target,
+            i18n.t(
+                user_lang(target),
+                "reply_to_user",
+                text=html.escape(body[:3000]),
+            ),
+        )
+    except TelegramAPIError:
+        return False, "Could not deliver — the user may have blocked the bot"
+    if not _feedback.mark_replied(feedback_id):
+        return False, "Message not found"
+    return True, "Reply sent"
+
+
+async def web_feedback_delete(feedback_id: str) -> tuple[bool, str]:
+    """Remove one feedback message from the inbox."""
+    if _feedback is None:
+        return False, "Feedback inbox is not loaded"
+    if not _feedback.remove(feedback_id):
+        return False, "Message not found"
+    return True, "Feedback message deleted"
+
+
 def web_jobs() -> dict:
     """The small payload the panel polls for live jobs and broadcast state."""
     return {
@@ -11083,6 +11128,7 @@ async def _schedule_loop(bot: Bot) -> None:
 async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides, _subs
     global _quota_notices
+    global _feedback
     global _referrals
     global _milestones
     global _premium_settings, _payments, _promos, _gifts, _trials
@@ -11127,6 +11173,7 @@ async def main() -> None:
     _downloader = Downloader(cfg)
     _quota = MonthlyQuota(Path(cfg.quota_file), cfg.daily_max_downloads)
     _notes = ChatNotes()
+    _feedback = FeedbackStore(state_dir / "feedback.json")
     _bans = BanStore(state_dir / "bans.json")
     _quota_overrides = QuotaOverrides(state_dir / "quota_overrides.json")
     _quota_notices = QuotaNotices(state_dir / "quota_notices.json")
@@ -11219,6 +11266,8 @@ async def main() -> None:
             texts=web_texts,
             save_text=web_save_text,
             reset_text=web_reset_text,
+            feedback_reply=web_feedback_reply,
+            feedback_delete=web_feedback_delete,
             logs=web_logs,
             jobs=web_jobs,
             railway=web_railway,

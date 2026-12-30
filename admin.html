@@ -154,6 +154,8 @@
   .chip.on { border-color: var(--accent); color: var(--accent); background: rgba(59, 130, 246, .1); }
   .chip input { display: none; }
   .user-box { border: 1px dashed var(--line); border-radius: 14px; padding: 12px; margin-top: 10px; }
+  .fb-text { white-space: pre-wrap; word-break: break-word; margin: 8px 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .fb-text.open { display: block; -webkit-line-clamp: initial; }
   .slip-img { display: block; max-width: 100%; max-height: 220px; margin-top: 8px; border-radius: 12px; border: 1px solid var(--line); object-fit: contain; background: var(--bg-soft); }
   .kv { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
   .kv:last-child { border-bottom: 0; }
@@ -196,6 +198,7 @@
   <button data-tab="subs">Subscriber</button>
   <button data-tab="promos">ပရိုမိုကုဒ်</button>
   <button data-tab="broadcast">ပို့စာ</button>
+  <button data-tab="feedback">Feedback</button>
   <button data-tab="texts">စာသား</button>
   <button data-tab="logs">Log<span class="count" id="log-count"></span></button>
   <button data-tab="settings">ဆက်တင်</button>
@@ -238,6 +241,7 @@
       <div id="schedule-info" style="margin-top:10px"></div>
     </div>
   </section>
+  <section id="feedback"></section>
   <section id="texts"></section>
   <section id="logs"></section>
   <section id="settings"></section>
@@ -245,7 +249,7 @@
 <div id="toast"></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
-const app = { data: null, user: null, userSearch: null, userDrafts: {}, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "", textDrafts: {}, textServer: {}, railwayBusy: false, payReasons: {}, settingsTouched: false, promoDraft: { code: "", percent: "10", uses: "", days: "" }, promoEdits: {}, giftDraft: { code: "", days: "30", plan: "premium", uses: "", expires: "" }, giftEdits: {} };
+const app = { data: null, user: null, userSearch: null, userDrafts: {}, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "", textDrafts: {}, textServer: {}, railwayBusy: false, payReasons: {}, settingsTouched: false, promoDraft: { code: "", percent: "10", uses: "", days: "" }, promoEdits: {}, giftDraft: { code: "", days: "30", plan: "premium", uses: "", expires: "" }, giftEdits: {}, feedbackFilter: "all", feedbackSearch: "", feedbackDrafts: {}, feedbackOpen: {} };
 let reloadTimer = null;
 
 const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
@@ -1359,6 +1363,141 @@ function renderPromos(d) {
   });
 }
 
+// ----------------------------------------------------------------- feedback
+function renderFeedback(d) {
+  const rows = d.feedback || [];
+  const filter = app.feedbackFilter || "all";
+  const search = (app.feedbackSearch || "").trim().toLowerCase();
+  const drafts = app.feedbackDrafts || {};
+  app.feedbackDrafts = drafts;
+  const open = app.feedbackOpen || {};
+  app.feedbackOpen = open;
+  const known = new Set(rows.map(f => f.id));
+  for (const key of Object.keys(drafts)) {
+    if (!known.has(key)) delete drafts[key];
+  }
+  for (const key of Object.keys(open)) {
+    if (!known.has(key)) delete open[key];
+  }
+  const newCount = rows.filter(f => !f.replied).length;
+  const repliedCount = rows.length - newCount;
+  let html = '<div class="card"><h2>📥 Feedback <small>' + rows.length + ' ခု</small></h2>' +
+    '<p class="muted tiny" style="margin:0 0 8px">' +
+    'သုံးစွဲသူ /feedback စာများ — အသစ်ဆုံးအရင်ပြထားတယ်။ ' +
+    'ရက် ၃၀ ကျော်ရင် အလိုအလျောက် ဖျက်ပါမယ်။</p>' +
+    '<div class="field"><input id="feedback-search" type="text" placeholder="user id / အမည် / စာသား ရှာရန်" value="' +
+    esc(app.feedbackSearch || "") + '"></div>' +
+    '<div class="chips" style="margin-top:8px">' +
+    '<button class="chip' + (filter === "all" ? " on" : "") + '" data-fb-filter="all">အားလုံး (' + rows.length + ')</button>' +
+    '<button class="chip' + (filter === "new" ? " on" : "") + '" data-fb-filter="new">မဖြေရသေး (' + newCount + ')</button>' +
+    '<button class="chip' + (filter === "replied" ? " on" : "") + '" data-fb-filter="replied">ဖြေပြီး (' + repliedCount + ')</button>' +
+    '</div></div>';
+  if (!rows.length) {
+    html += '<div class="card"><p class="empty">Feedback စာ မရှိသေးပါ။</p></div>';
+  } else {
+    let visible = 0;
+    for (const f of rows) {
+      const status = f.replied ? "replied" : "new";
+      const hay = (String(f.user_id) + " " + String(f.name || "") + " " + String(f.text || "")).toLowerCase();
+      const matchFilter = filter === "all" || filter === status;
+      const matchSearch = !search || hay.includes(search);
+      const match = matchFilter && matchSearch;
+      if (match) visible++;
+      const isOpen = !!open[f.id];
+      const draft = drafts[f.id] || "";
+      const badge = f.replied
+        ? '<span class="badge ok">ဖြေပြီး</span>'
+        : '<span class="badge warn">အသစ်</span>';
+      const text = String(f.text || "");
+      const longText = text.split("\n").length > 2 || text.length > 120;
+      html += '<div class="user-box fb-card" data-fb-row="' + esc(f.id) + '" data-fb-status="' + status +
+        '" data-fb-search="' + esc(hay) + '"' + (match ? "" : ' style="display:none"') + '>' +
+        '<div class="row" style="justify-content:space-between;align-items:flex-start;gap:6px">' +
+        '<div style="min-width:0"><b>' + esc(f.name || f.user_id) + '</b>' +
+        '<div class="muted tiny">ID ' + esc(f.user_id) + ' · ' + esc(fmtTime(f.at)) + '</div></div>' +
+        '<div style="text-align:right;white-space:nowrap">' + badge +
+        ' <button class="btn ghost tiny" data-fb-del="' + esc(f.id) + '">ဖျက်</button></div></div>' +
+        '<div class="fb-text' + (isOpen ? ' open' : '') + '" data-fb-text="' + esc(f.id) + '">' + esc(text) + '</div>' +
+        (longText
+          ? '<button class="btn ghost tiny" data-fb-toggle="' + esc(f.id) + '">' +
+            (isOpen ? 'ပိတ်မည်' : 'ပိုကြည့်') + '</button>'
+          : '') +
+        '<div class="field" style="margin-top:8px"><textarea data-fb-reply="' + esc(f.id) +
+        '" placeholder="ပြန်စာ ရိုက်ပါ…" style="min-height:64px">' + esc(draft) + '</textarea></div>' +
+        '<div class="row" style="margin-top:6px;align-items:center">' +
+        '<button class="btn primary" data-fb-send="' + esc(f.id) + '">ပြန်ပို့</button>' +
+        '</div></div>';
+    }
+    html += '<div class="card" id="fb-nomatch"' + (visible ? ' style="display:none"' : '') +
+      '><p class="empty">ကိုက်ညီတာ မတွေ့ပါ။</p></div>';
+  }
+  const box = document.getElementById("feedback");
+  box.innerHTML = html;
+  const applyFilters = () => {
+    const needle = (app.feedbackSearch || "").trim().toLowerCase();
+    const activeFilter = app.feedbackFilter || "all";
+    let shown = 0;
+    document.querySelectorAll("#feedback .fb-card").forEach(row => {
+      const statusOk = activeFilter === "all" || row.dataset.fbStatus === activeFilter;
+      const searchOk = !needle || row.dataset.fbSearch.includes(needle);
+      const show = statusOk && searchOk;
+      row.style.display = show ? "" : "none";
+      if (show) shown++;
+    });
+    const none = document.getElementById("fb-nomatch");
+    if (none) none.style.display = shown ? "none" : "";
+  };
+  const searchEl = document.getElementById("feedback-search");
+  if (searchEl) {
+    searchEl.oninput = () => { app.feedbackSearch = searchEl.value; applyFilters(); };
+  }
+  box.querySelectorAll("[data-fb-filter]").forEach(btn => {
+    btn.onclick = () => {
+      app.feedbackFilter = btn.dataset.fbFilter;
+      box.querySelectorAll("[data-fb-filter]").forEach(b => b.classList.toggle("on", b === btn));
+      applyFilters();
+    };
+  });
+  box.querySelectorAll("[data-fb-reply]").forEach(el => {
+    el.oninput = () => { app.feedbackDrafts[el.dataset.fbReply] = el.value; };
+  });
+  box.querySelectorAll("[data-fb-toggle]").forEach(btn => {
+    btn.onclick = () => {
+      const id = btn.dataset.fbToggle;
+      const openState = !app.feedbackOpen[id];
+      app.feedbackOpen[id] = openState;
+      const textEl = box.querySelector('[data-fb-text="' + id + '"]');
+      if (textEl) textEl.classList.toggle("open", openState);
+      btn.textContent = openState ? "ပိတ်မည်" : "ပိုကြည့်";
+    };
+  });
+  box.querySelectorAll("[data-fb-send]").forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.fbSend;
+      const replyEl = box.querySelector('[data-fb-reply="' + id + '"]');
+      const text = replyEl ? replyEl.value.trim() : (app.feedbackDrafts[id] || "").trim();
+      if (!text) {
+        toast("ပြန်စာ ရိုက်ထည့်ပါ", true);
+        return;
+      }
+      btn.disabled = true;
+      const res = await post("api/feedback/reply", { id: id, text: text });
+      btn.disabled = false;
+      if (res.ok) delete app.feedbackDrafts[id];
+    };
+  });
+  box.querySelectorAll("[data-fb-del]").forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.fbDel;
+      const res = await post("api/feedback/delete", { id: id });
+      if (res.ok) {
+        delete app.feedbackDrafts[id];
+        delete app.feedbackOpen[id];
+      }
+    };
+  });
+}
+
 // ----------------------------------------------------------------- settings
 function platformChips(planKey, chosen, catalog) {
   const set = new Set(chosen || []);
@@ -2044,6 +2183,7 @@ function render() {
   renderUsers(d);
   renderSubs(d);
   renderPromos(d);
+  renderFeedback(d);
   if (!app.settingsTouched) renderSettings(d);
   renderBroadcast(app.announce);
   renderSchedule();
