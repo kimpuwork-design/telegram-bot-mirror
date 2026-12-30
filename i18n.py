@@ -1593,6 +1593,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "❌ အစီအစဉ် မရှိပါ — စာရင်းထဲက အစီအစဉ်တစ်ခုကို ရွေးပါ။",
         "en": "❌ Unknown plan — pick a plan from the list.",
     },
+    "subscription_extended": {
+        "my": "✅ <b>{plan}</b> သက်တမ်းကို {days} ရက် တိုးပြီးပါပြီ — {until} အထိ။",
+        "en": "✅ Your <b>{plan}</b> subscription was extended by {days} days — until {until}.",
+    },
     "remsub_usage": {
         "my": "📊 အသုံးပြုနည်း — /remsub &lt;user_id&gt;",
         "en": "📊 Usage — /remsub &lt;user_id&gt;",

@@ -9981,6 +9981,7 @@ def web_admin_state() -> dict:
                     "user_id": user_id,
                     "plan": plan.key,
                     "plan_name": plan.name,
+                    "plan_days": plan.days,
                     "until": until,
                 }
             )
@@ -10458,6 +10459,37 @@ async def web_grant_sub(user_id: int, days: int, plan: str) -> tuple[bool, str]:
         return False, "Days must be between 1 and 3650"
     until = _subs.grant(user_id, plan, days)
     return True, f"{PLANS[plan].name} until {myanmar_date_text(until)}"
+
+
+async def web_extend_sub(user_id: int, days: int) -> tuple[bool, str]:
+    """Add days to an active subscriber's current plan and tell them."""
+    if _subs is None:
+        return False, "Subscriptions are not loaded"
+    if days <= 0 or days > 3650:
+        return False, "Days must be between 1 and 3650"
+    active = _subs.active(user_id)
+    if active is None:
+        return False, "This user has no active subscription"
+    plan, _remaining_until = active
+    until = _subs.grant(user_id, plan.key, days)
+    if _bot is not None:
+        try:
+            await send_with_flood_wait(
+                _bot.send_message,
+                user_id,
+                i18n.t(
+                    user_lang(user_id),
+                    "subscription_extended",
+                    plan=html.escape(plan.name),
+                    days=days,
+                    until=myanmar_date_text(until),
+                ),
+            )
+        except TelegramAPIError:
+            log.info("could not notify user %s about extended subscription", user_id)
+    return True, (
+        f"{plan.name} extended by {days} days — until {myanmar_date_text(until)}"
+    )
 
 
 async def web_remove_sub(user_id: int) -> tuple[bool, str]:
@@ -11245,6 +11277,7 @@ async def main() -> None:
             slip=web_payment_slip,
             user_info=web_user_info,
             grant_sub=web_grant_sub,
+            extend_sub=web_extend_sub,
             remove_sub=web_remove_sub,
             ban_user=web_ban_user,
             unban_user=web_unban_user,

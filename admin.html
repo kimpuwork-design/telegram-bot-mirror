@@ -249,7 +249,7 @@
 <div id="toast"></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
-const app = { data: null, user: null, userSearch: null, userDrafts: {}, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "", textDrafts: {}, textServer: {}, railwayBusy: false, payReasons: {}, settingsTouched: false, promoDraft: { code: "", percent: "10", uses: "", days: "" }, promoEdits: {}, giftDraft: { code: "", days: "30", plan: "premium", uses: "", expires: "" }, giftEdits: {}, feedbackFilter: "all", feedbackSearch: "", feedbackDrafts: {}, feedbackOpen: {} };
+const app = { data: null, user: null, userSearch: null, userDrafts: {}, payFilter: "", subFilter: "", subDays: {}, announce: null, schedule: null, textFilter: "", textDrafts: {}, textServer: {}, railwayBusy: false, payReasons: {}, settingsTouched: false, promoDraft: { code: "", percent: "10", uses: "", days: "" }, promoEdits: {}, giftDraft: { code: "", days: "30", plan: "premium", uses: "", expires: "" }, giftEdits: {}, feedbackFilter: "all", feedbackSearch: "", feedbackDrafts: {}, feedbackOpen: {} };
 let reloadTimer = null;
 
 const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
@@ -1074,6 +1074,12 @@ function renderUsers(d) {
 function renderSubs(d) {
   const rows = d.subs || [];
   const filter = app.subFilter.trim().toLowerCase();
+  const drafts = app.subDays || {};
+  app.subDays = drafts;
+  const known = new Set(rows.map(r => String(r.user_id)));
+  for (const key of Object.keys(drafts)) {
+    if (!known.has(key)) delete drafts[key];
+  }
   let html = '<div class="card"><h2>👑 လက်ရှိ Subscriber <small>' + rows.length + ' ယောက်</small></h2>' +
     '<div class="row" style="margin-bottom:8px"><div class="field">' +
     '<input id="sub-filter" type="text" placeholder="user id / အစီအစဉ်" value="' +
@@ -1082,18 +1088,27 @@ function renderSubs(d) {
     html += '<p class="empty">မရှိသေးပါ။</p>';
   } else {
     let visible = 0;
-    html += '<table id="sub-table"><tr><th>User ID</th><th>အစီအစဉ်</th><th>ကုန်မည့်ရက်</th></tr>';
+    html += '<div style="overflow-x:auto"><table id="sub-table"><tr><th>User ID</th><th>အစီအစဉ်</th><th>ကုန်မည့်ရက်</th><th>သက်တမ်းတိုး</th></tr>';
     for (const r of rows) {
       const hay = String(r.user_id) + " " + (r.plan_name || "").toLowerCase();
       const match = !filter || hay.includes(filter);
       if (match) visible++;
+      const planDays = Number(r.plan_days) > 0 ? Number(r.plan_days) : 30;
+      const uid = String(r.user_id);
+      const dayValue = Object.prototype.hasOwnProperty.call(drafts, uid)
+        ? drafts[uid] : String(planDays);
       html += '<tr data-sub="' + esc(hay) + '"' + (match ? "" : ' style="display:none"') +
         '><td>' + esc(r.user_id) + '</td><td>' + esc(r.plan_name) +
-        '</td><td>' + esc(fmtTime(r.until)) + '</td></tr>';
+        '</td><td>' + esc(fmtTime(r.until)) + '</td>' +
+        '<td style="white-space:nowrap">' +
+        '<input type="number" min="1" max="3650" data-sub-days="' + esc(uid) + '" value="' +
+        esc(dayValue) + '" style="width:70px;padding:6px 8px"> ' +
+        '<button class="btn primary" data-sub-extend="' + esc(uid) +
+        '" style="padding:6px 10px;font-size:12px">တိုးမည်</button></td></tr>';
     }
     html += '<tr id="sub-nomatch"' + (visible ? ' style="display:none"' : '') +
-      '><td colspan="3" class="empty" style="text-align:center">ကိုက်ညီတာ မတွေ့ပါ။</td></tr>';
-    html += '</table>';
+      '><td colspan="4" class="empty" style="text-align:center">ကိုက်ညီတာ မတွေ့ပါ။</td></tr>';
+    html += '</table></div>';
   }
   html += '</div>';
   document.getElementById("subs").innerHTML = html;
@@ -1112,6 +1127,26 @@ function renderSubs(d) {
       if (none) none.style.display = shown ? "none" : "";
     };
   }
+  document.querySelectorAll("[data-sub-days]").forEach(el => {
+    el.oninput = () => { app.subDays[el.dataset.subDays] = el.value; };
+  });
+  document.querySelectorAll("[data-sub-extend]").forEach(btn => {
+    btn.onclick = async () => {
+      const userId = btn.dataset.subExtend;
+      const row = btn.closest("tr");
+      const daysEl = row ? row.querySelector("[data-sub-days]") : null;
+      const raw = daysEl ? daysEl.value.trim() : (app.subDays[userId] || "");
+      const days = Number(raw);
+      if (!Number.isInteger(days) || days < 1 || days > 3650) {
+        toast("ရက် ၁ မှ ၃၆၅၀ အတွင်း ထည့်ပါ", true);
+        return;
+      }
+      btn.disabled = true;
+      const res = await post("api/user/extend_sub", { user_id: userId, days: days });
+      btn.disabled = false;
+      if (res.ok) delete app.subDays[userId];
+    };
+  });
 }
 
 // ------------------------------------------------------------------- promos

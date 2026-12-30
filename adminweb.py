@@ -35,6 +35,7 @@ PROVIDER_METHODS = (
     "slip",
     "user_info",
     "grant_sub",
+    "extend_sub",
     "remove_sub",
     "ban_user",
     "unban_user",
@@ -463,6 +464,19 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         ok, message = await provider.grant_sub(user_id, days, plan)
         return _result(ok, message)
 
+    async def extend_sub(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        user_id = _whole(body, "user_id")
+        days = _whole(body, "days")
+        if user_id is None or user_id <= 0:
+            return _result(False, "user_id must be a whole number")
+        if days is None or days <= 0:
+            return _result(False, "days must be a whole number")
+        ok, message = await provider.extend_sub(user_id, days)
+        return _result(ok, message)
+
     async def remove_sub(request: web.Request) -> web.StreamResponse:
         body = await _read_json(request)
         if body is None:
@@ -714,6 +728,7 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     app.router.add_post("/api/payments/decide", decide_payment)
     app.router.add_post("/api/user/lookup", user_lookup)
     app.router.add_post("/api/user/grant", grant_sub)
+    app.router.add_post("/api/user/extend_sub", extend_sub)
     app.router.add_post("/api/user/remove_sub", remove_sub)
     app.router.add_post("/api/user/ban", ban_user)
     app.router.add_post("/api/user/unban", unban_user)
