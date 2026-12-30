@@ -245,7 +245,7 @@
 <div id="toast"></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
-const app = { data: null, user: null, userSearch: null, userDrafts: {}, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "", textDrafts: {}, textServer: {}, railwayBusy: false, payReasons: {}, settingsTouched: false, promoDraft: { code: "", percent: "10", uses: "", days: "" }, promoEdits: {} };
+const app = { data: null, user: null, userSearch: null, userDrafts: {}, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "", textDrafts: {}, textServer: {}, railwayBusy: false, payReasons: {}, settingsTouched: false, promoDraft: { code: "", percent: "10", uses: "", days: "" }, promoEdits: {}, giftDraft: { code: "", days: "30", plan: "premium", uses: "", expires: "" }, giftEdits: {} };
 let reloadTimer = null;
 
 const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
@@ -1122,6 +1122,15 @@ function renderPromos(d) {
   for (const key of Object.keys(edits)) {
     if (!knownCodes.has(key)) delete edits[key];
   }
+  const gifts = d.gift_codes || [];
+  const giftDraft = app.giftDraft || { code: "", days: "30", plan: "premium", uses: "", expires: "" };
+  app.giftDraft = giftDraft;
+  const giftEdits = app.giftEdits || {};
+  app.giftEdits = giftEdits;
+  const knownGifts = new Set(gifts.map(g => g.code));
+  for (const key of Object.keys(giftEdits)) {
+    if (!knownGifts.has(key)) delete giftEdits[key];
+  }
   let html = '<div class="card"><h2>🎟 ပရိုမိုကုဒ် အသစ်</h2><div class="row">' +
     '<div class="field"><label>ကုဒ်</label><input id="promo-code" type="text" placeholder="SAVE10" value="' +
     esc(draft.code) + '"></div>' +
@@ -1157,6 +1166,56 @@ function renderPromos(d) {
     html += '</table>';
   }
   html += '</div>';
+  html += '<div class="card"><h2>🎁 လက်ဆောင် Premium ကုဒ်များ</h2>' +
+    '<p class="muted tiny" style="margin:0 0 8px">' +
+    'သုံးစွဲသူက /redeem &lt;ကုဒ်&gt; ပို့ရင် ရက်တွေ ဆက်ပေါင်းထည့်ပေးပါမယ်။</p>' +
+    '<div class="row">' +
+    '<div class="field"><label>ကုဒ်</label><input id="gift-code" type="text" placeholder="GIFT30" value="' +
+    esc(giftDraft.code) + '"></div>' +
+    '<div class="field"><label>ရက်</label><input id="gift-days" type="number" min="1" max="3650" value="' +
+    esc(giftDraft.days) + '"></div>' +
+    '<div class="field"><label>အစီအစဉ်</label><select id="gift-plan">' +
+    '<option value="premium"' + (giftDraft.plan === "vip" ? "" : " selected") + '>Premium</option>' +
+    '<option value="vip"' + (giftDraft.plan === "vip" ? " selected" : "") + '>VIP</option></select></div>' +
+    '<div class="field"><label>အကြိမ်</label><input id="gift-uses" type="number" min="1" placeholder="မကန့်သတ်" value="' +
+    esc(giftDraft.uses) + '"></div>' +
+    '<div class="field"><label>သက်တမ်းကုန်ရက်</label><input id="gift-expires" type="date" value="' +
+    esc(giftDraft.expires) + '"></div>' +
+    '<button class="btn primary" id="gift-add">ထည့်</button></div></div>';
+  html += '<div class="card"><h2>လက်ဆောင် ကုဒ်များ <small>' + gifts.length + ' ခု</small></h2>';
+  if (!gifts.length) {
+    html += '<p class="empty">မရှိသေးပါ။</p>';
+  } else {
+    html += '<table><tr><th>ကုဒ်</th><th>အစီအစဉ်</th><th>ရက်</th><th>အသုံးပြု</th><th>ကျန်ရှိ</th><th>သက်တမ်းကုန်</th><th></th></tr>';
+    for (const g of gifts) {
+      const edit = giftEdits[g.code];
+      const planVal = edit ? edit.plan : String(g.plan || "premium");
+      const daysVal = edit ? edit.days : String(g.days);
+      const remVal = edit ? edit.rem : (g.remaining == null ? "" : String(g.remaining));
+      const expVal = edit ? edit.exp : String(g.expires || "");
+      const used = g.max_uses == null
+        ? esc(g.used)
+        : esc(g.used) + ' / ' + esc(g.max_uses);
+      let over = '';
+      if (g.exhausted) over += ' <span class="badge">သုံးပြီး</span>';
+      if (g.expired) over += ' <span class="badge warn">သက်တမ်းကုန်</span>';
+      html += '<tr><td><b>' + esc(g.code) + '</b>' + over + '</td>' +
+        '<td><select data-gift-plan="' + esc(g.code) + '">' +
+        '<option value="premium"' + (planVal === "vip" ? "" : " selected") + '>Premium</option>' +
+        '<option value="vip"' + (planVal === "vip" ? " selected" : "") + '>VIP</option></select></td>' +
+        '<td><input type="number" min="1" max="3650" data-gift-days="' + esc(g.code) +
+        '" value="' + esc(daysVal) + '" style="width:76px"></td>' +
+        '<td>' + used + '</td>' +
+        '<td><input type="number" min="0" data-gift-rem="' + esc(g.code) + '" value="' +
+        esc(remVal) + '" placeholder="မကန့်သတ်" style="width:88px"></td>' +
+        '<td><input type="date" data-gift-exp="' + esc(g.code) + '" value="' + esc(expVal) + '"></td>' +
+        '<td style="text-align:right; white-space:nowrap">' +
+        '<button class="btn" data-gift-save="' + esc(g.code) + '">သိမ်း</button> ' +
+        '<button class="btn danger" data-gift-del="' + esc(g.code) + '">ဖျက်</button></td></tr>';
+    }
+    html += '</table>';
+  }
+  html += '</div>';
   html += '<div class="card"><h2>အသုံးပြုမှု</h2>';
   if (!usage.length) {
     html += '<p class="empty">မသုံးရသေးပါ။</p>';
@@ -1170,15 +1229,21 @@ function renderPromos(d) {
   }
   html += '</div>';
   document.getElementById("promos").innerHTML = html;
-  const bindDraft = (id, key) => {
+  const bindDraft = (id, key, draft) => {
     const el = document.getElementById(id);
     if (!el) return;
-    el.oninput = () => { app.promoDraft[key] = el.value; };
+    el.oninput = () => { (draft || app.promoDraft)[key] = el.value; };
   };
   bindDraft("promo-code", "code");
   bindDraft("promo-percent", "percent");
   bindDraft("promo-uses", "uses");
   bindDraft("promo-days", "days");
+  bindDraft("gift-code", "code", giftDraft);
+  bindDraft("gift-days", "days", giftDraft);
+  bindDraft("gift-uses", "uses", giftDraft);
+  bindDraft("gift-expires", "expires", giftDraft);
+  const giftPlan = document.getElementById("gift-plan");
+  if (giftPlan) giftPlan.onchange = () => { giftDraft.plan = giftPlan.value; };
   const rowDraft = code => {
     const current = codes.find(c => c.code === code);
     if (!app.promoEdits[code]) {
@@ -1226,6 +1291,70 @@ function renderPromos(d) {
       const code = btn.dataset.del;
       const res = await post("api/promos/del", { code: code });
       if (res.ok) delete app.promoEdits[code];
+    };
+  });
+  const giftRowDraft = code => {
+    const current = gifts.find(g => g.code === code);
+    if (!app.giftEdits[code]) {
+      app.giftEdits[code] = {
+        plan: current ? String(current.plan || "premium") : "premium",
+        days: current ? String(current.days) : "30",
+        rem: current && current.remaining != null ? String(current.remaining) : "",
+        exp: current ? String(current.expires || "") : "",
+      };
+    }
+    return app.giftEdits[code];
+  };
+  document.querySelectorAll("[data-gift-plan]").forEach(sel => {
+    sel.onchange = () => { giftRowDraft(sel.dataset.giftPlan).plan = sel.value; };
+  });
+  document.querySelectorAll("[data-gift-days]").forEach(input => {
+    input.oninput = () => { giftRowDraft(input.dataset.giftDays).days = input.value; };
+  });
+  document.querySelectorAll("[data-gift-rem]").forEach(input => {
+    input.oninput = () => { giftRowDraft(input.dataset.giftRem).rem = input.value; };
+  });
+  document.querySelectorAll("[data-gift-exp]").forEach(input => {
+    input.oninput = () => { giftRowDraft(input.dataset.giftExp).exp = input.value; };
+  });
+  const giftAdd = document.getElementById("gift-add");
+  if (giftAdd) {
+    giftAdd.onclick = async () => {
+      const res = await post("api/gifts/add", {
+        code: document.getElementById("gift-code").value,
+        days: document.getElementById("gift-days").value,
+        plan: document.getElementById("gift-plan").value,
+        uses: document.getElementById("gift-uses").value,
+        expires: document.getElementById("gift-expires").value,
+      });
+      if (res.ok) {
+        app.giftDraft = { code: "", days: "30", plan: "premium", uses: "", expires: "" };
+      }
+    };
+  }
+  document.querySelectorAll("[data-gift-save]").forEach(btn => {
+    btn.onclick = async () => {
+      const row = btn.closest("tr");
+      const plan = row ? row.querySelector("[data-gift-plan]") : null;
+      const days = row ? row.querySelector("[data-gift-days]") : null;
+      const rem = row ? row.querySelector("[data-gift-rem]") : null;
+      const exp = row ? row.querySelector("[data-gift-exp]") : null;
+      const code = btn.dataset.giftSave;
+      const res = await post("api/gifts/edit", {
+        code: code,
+        plan: plan ? plan.value : "premium",
+        days: days ? days.value : "",
+        remaining: rem ? rem.value : "",
+        expires: exp ? exp.value : "",
+      });
+      if (res.ok) delete app.giftEdits[code];
+    };
+  });
+  document.querySelectorAll("[data-gift-del]").forEach(btn => {
+    btn.onclick = async () => {
+      const code = btn.dataset.giftDel;
+      const res = await post("api/gifts/del", { code: code });
+      if (res.ok) delete app.giftEdits[code];
     };
   });
 }

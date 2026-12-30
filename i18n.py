@@ -17,6 +17,7 @@ _STRINGS: dict[str, dict[str, str]] = {
             "🎬 360p / 720p / 1080p / Best · 🎵 MP3 · 🎧 M4A · 🎼 FLAC · 📝 စာတန်းထိုး\n"
             "⚙️ /settings — platform အလိုက် မူလအရည်အသွေး\n"
             "👑 /premium — Premium/VIP · 🤝 /invite — မိတ်ဆက်လင့်\n"
+            "🎁 /redeem — လက်ဆောင် Premium/VIP ကုဒ်\n"
             "⚠️ ဖိုင်အများဆုံး {upload_limit} "
             "(ကြီးရင် အရည်အသွေး အလိုအလျောက် လျှော့မယ်)"
         ),
@@ -30,6 +31,7 @@ _STRINGS: dict[str, dict[str, str]] = {
             "🎬 360p / 720p / 1080p / Best · 🎵 MP3 · 🎧 M4A · 🎼 FLAC · 📝 Subtitles\n"
             "⚙️ /settings — default quality per platform\n"
             "👑 /premium — Premium/VIP · 🤝 /invite — invite link\n"
+            "🎁 /redeem — gift Premium/VIP code\n"
             "⚠️ Up to {upload_limit} per file "
             "(bigger files retry at a lower quality automatically)"
         ),
@@ -1927,6 +1929,30 @@ _STRINGS: dict[str, dict[str, str]] = {
         "my": "• ပရိုမိုကုဒ် — <code>{code}</code> ({percent}% လျှော့)",
         "en": "• Promo code — <code>{code}</code> ({percent}% off)",
     },
+    "redeem_usage": {
+        "my": "🎁 /redeem &lt;ကုဒ်&gt; ပို့ပြီး လက်ဆောင် Premium/VIP ကုဒ်ကို ရယူပါ။",
+        "en": "🎁 Send /redeem &lt;code&gt; to claim a gift Premium/VIP code.",
+    },
+    "redeem_invalid": {
+        "my": "❌ ဒီကုဒ်ကို မတွေ့ပါဘူး။ ကုဒ်မှန်အောင် ပြန်စစ်ပါ။",
+        "en": "❌ Code not found. Please check the code and try again.",
+    },
+    "redeem_used_up": {
+        "my": "⌛ ဒီကုဒ်ကို အသုံးပြုနိုင်စွမ်း ကုန်သွားပါပြီ။",
+        "en": "⌛ This code has reached its use limit.",
+    },
+    "redeem_expired": {
+        "my": "📅 ဒီကုဒ်ရဲ့ သက်တမ်း ကုန်သွားပါပြီ။",
+        "en": "📅 This code has expired.",
+    },
+    "redeem_bad_plan": {
+        "my": "⚠️ ဒီကုဒ်ရဲ့ အစီအစဉ်ကို မရနိုင်တော့ပါဘူး။",
+        "en": "⚠️ The plan for this code is no longer available.",
+    },
+    "redeem_success": {
+        "my": "🎁 <b>လက်ဆောင်ကုဒ် ရပါပြီ!</b>\n\n{plan} {days} ရက် — {until} အထိ ရသွားပါပြီ။",
+        "en": "🎁 <b>Gift code redeemed!</b>\n\n{plan} for {days} days — valid until {until}.",
+    },
     "clear_usage": {
         "my": (
             "🧹 /clear history • /clear follows • /clear all "
@@ -2161,6 +2187,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "Platforms you can download",
     },
     "cmd_premium": {"my": "👑 Premium ဝယ်ရန်", "en": "👑 Get Premium"},
+    "cmd_redeem": {"my": "🎁 လက်ဆောင်ကုဒ် ရယူရန်", "en": "🎁 Redeem a gift code"},
     "cmd_history": {"my": "မကြာသေးခင် လင့်တွေ", "en": "Recent links"},
     "cmd_invite": {
         "my": "မိတ်ဆက်လင့်နဲ့ အပိုဒေါင်းလုဒ်",

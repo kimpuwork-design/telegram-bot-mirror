@@ -27,6 +27,9 @@ PROVIDER_METHODS = (
     "promo_add",
     "promo_del",
     "promo_edit",
+    "gift_add",
+    "gift_edit",
+    "gift_del",
     "decide_payment",
     "payments_csv",
     "slip",
@@ -338,6 +341,68 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         ok, message = await provider.promo_del(str(body.get("code", "")))
         return _result(ok, message)
 
+    async def gift_add(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        days = _whole(body, "days")
+        if days is None or days < 1:
+            return _result(False, "days must be a whole number")
+        uses: int | None = None
+        if str(body.get("uses", "") or "").strip():
+            parsed = _whole(body, "uses")
+            if parsed is None or parsed < 1:
+                return _result(False, "uses must be a whole number")
+            uses = parsed
+        expires = str(body.get("expires", "") or "").strip()
+        if expires:
+            try:
+                date.fromisoformat(expires)
+            except ValueError:
+                return _result(False, "expires must be YYYY-MM-DD")
+        ok, message = await provider.gift_add(
+            str(body.get("code", "")),
+            days,
+            str(body.get("plan", "")),
+            uses,
+            expires,
+        )
+        return _result(ok, message)
+
+    async def gift_edit(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        code = str(body.get("code", "")).strip()
+        if not code:
+            return _result(False, "code is required")
+        days = _whole(body, "days")
+        if days is None or days < 1:
+            return _result(False, "days must be a whole number")
+        remaining: int | None = None
+        if str(body.get("remaining", "") or "").strip() != "":
+            parsed = _whole(body, "remaining")
+            if parsed is None or parsed < 0:
+                return _result(False, "remaining must be a whole number")
+            remaining = parsed
+        expires = str(body.get("expires", "") or "").strip()
+        if expires:
+            try:
+                date.fromisoformat(expires)
+            except ValueError:
+                return _result(False, "expires must be YYYY-MM-DD")
+        ok, message = await provider.gift_edit(
+            code, days, str(body.get("plan", "")), remaining, expires
+        )
+        return _result(ok, message)
+
+    async def gift_del(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        ok, message = await provider.gift_del(str(body.get("code", "")))
+        return _result(ok, message)
+
     async def decide_payment(request: web.Request) -> web.StreamResponse:
         body = await _read_json(request)
         if body is None:
@@ -618,6 +683,9 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     app.router.add_post("/api/promos/add", promo_add)
     app.router.add_post("/api/promos/edit", promo_edit)
     app.router.add_post("/api/promos/del", promo_del)
+    app.router.add_post("/api/gifts/add", gift_add)
+    app.router.add_post("/api/gifts/edit", gift_edit)
+    app.router.add_post("/api/gifts/del", gift_del)
     app.router.add_post("/api/payments/decide", decide_payment)
     app.router.add_post("/api/user/lookup", user_lookup)
     app.router.add_post("/api/user/grant", grant_sub)

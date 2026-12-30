@@ -65,12 +65,15 @@ from history import Entry
 from menustore import MENU_ITEMS, MenuStore
 from quota import MonthlyQuota, QuotaNotices, QuotaOverrides, Usage
 from premium import (
+    GIFT_PLAN_CHOICES,
+    MAX_GIFT_DAYS,
     PAYMENT_METHODS,
     PLAN_ORDER,
     PLAN_PLATFORMS,
     PLANS,
     PLATFORMS,
     TRIAL_DAYS,
+    GiftCodes,
     PaymentLog,
     PendingRequests,
     Plan,
@@ -78,6 +81,7 @@ from premium import (
     PromoCodes,
     SubscriptionStore,
     TrialClaims,
+    clean_gift_code,
     clean_plan_key,
     clean_plan_name,
     usdt_text,
@@ -204,6 +208,7 @@ _subs: SubscriptionStore | None = None
 _premium_settings: PremiumSettings | None = None
 _payments: PaymentLog | None = None
 _promos: PromoCodes | None = None
+_gifts: GiftCodes | None = None
 _trials: TrialClaims | None = None
 _promo_waiting: dict[int, float] = {}
 _reject_waiting: dict[int, tuple[str, float]] = {}
@@ -1056,6 +1061,7 @@ def backup_paths() -> list[Path]:
         "_premium_requests",
         "_payments",
         "_promos",
+        "_gifts",
         "_trials",
         "_platform_stats",
         "_growth",
@@ -2282,6 +2288,52 @@ def promocode_state_text(lang: str, entry: dict) -> str:
     if not entry.get("active", True):
         parts.append(i18n.t(lang, "promocode_over_part"))
     return "".join(parts)
+
+
+async def redeem_gift(message: Message, lang: str, raw_code: str) -> None:
+    """Redeem one gift subscription code for the user who sent /redeem."""
+    raw_code = raw_code.strip()
+    code = raw_code.split()[0] if raw_code else ""
+    if not code:
+        await message.reply(i18n.t(lang, "redeem_usage"))
+        return
+    if _gifts is None or _subs is None:
+        await message.reply(i18n.t(lang, "redeem_invalid"))
+        return
+    detail = _gifts.lookup(code)
+    if detail is None:
+        await message.reply(i18n.t(lang, "redeem_invalid"))
+        return
+    if detail["expired"]:
+        await message.reply(i18n.t(lang, "redeem_expired"))
+        return
+    if detail["exhausted"]:
+        await message.reply(i18n.t(lang, "redeem_used_up"))
+        return
+    plan = PLANS.get(detail["plan"])
+    if plan is None:
+        await message.reply(i18n.t(lang, "redeem_bad_plan"))
+        return
+    status, entry = _gifts.claim(code)
+    if status == "expired":
+        await message.reply(i18n.t(lang, "redeem_expired"))
+        return
+    if status == "used_up":
+        await message.reply(i18n.t(lang, "redeem_used_up"))
+        return
+    if status != "ok" or entry is None:
+        await message.reply(i18n.t(lang, "redeem_invalid"))
+        return
+    until = _subs.grant(message.from_user.id, plan.key, int(entry["days"]))
+    await message.reply(
+        i18n.t(
+            lang,
+            "redeem_success",
+            plan=html.escape(plan.name),
+            days=entry["days"],
+            until=myanmar_date_text(until),
+        )
+    )
 
 
 def setpremium_text(lang: str) -> str:
@@ -6127,6 +6179,13 @@ async def on_message(message: Message, bot: Bot) -> None:
         )
         return
 
+    if command == "/redeem":
+        lang = user_lang(message.from_user.id)
+        pieces = text.split(maxsplit=1)
+        raw_code = pieces[1].strip() if len(pieces) > 1 else ""
+        await redeem_gift(message, lang, raw_code)
+        return
+
     if command == "/usage":
         lang = user_lang(message.from_user.id)
         if not menu_enabled("usage"):
@@ -9806,6 +9865,7 @@ BOT_COMMANDS = (
     "queue",
     "usage",
     "premium",
+    "redeem",
     "platforms",
     "mypayments",
     "history",
@@ -9995,6 +10055,7 @@ def web_admin_state() -> dict:
         },
         "subs": subs,
         "promos": promos,
+        "gift_codes": _gifts.items() if _gifts is not None else [],
         "promo_usage": _payments.promo_stats() if _payments is not None else [],
         "plans": [
             {
@@ -10148,6 +10209,74 @@ async def web_promo_del(code: str) -> tuple[bool, str]:
     if not _promos.remove(code):
         return False, "Promo code not found"
     return True, "Promo code removed"
+
+
+async def web_gift_add(
+    code: str,
+    days: int,
+    plan: str,
+    uses: int | None = None,
+    expires: str = "",
+) -> tuple[bool, str]:
+    if _gifts is None:
+        return False, "Gift codes are not loaded"
+    cleaned = clean_gift_code(code)
+    if not cleaned:
+        return False, "Code must be 1-32 letters, numbers, _ or -"
+    plan_key = str(plan or "").strip().lower()
+    if plan_key not in GIFT_PLAN_CHOICES or plan_key not in PLANS:
+        return False, "Plan must be premium or vip"
+    if days < 1 or days > MAX_GIFT_DAYS:
+        return False, f"Days must be between 1 and {MAX_GIFT_DAYS}"
+    if uses is not None and uses < 1:
+        return False, "Uses must be 1 or more"
+    text = str(expires or "").strip()
+    if text:
+        try:
+            text = datetime.strptime(text[:10], "%Y-%m-%d").date().isoformat()
+        except ValueError:
+            return False, "Expiry date must be YYYY-MM-DD"
+    if _gifts.lookup(cleaned) is not None:
+        return False, "A gift code with this code already exists"
+    saved = _gifts.add(cleaned, days, plan_key, uses, text)
+    if saved is None:
+        return False, "Could not add the gift code"
+    return True, f"Gift code {saved} saved"
+
+
+async def web_gift_edit(
+    code: str,
+    days: int,
+    plan: str,
+    remaining: int | None,
+    expires: str,
+) -> tuple[bool, str]:
+    if _gifts is None:
+        return False, "Gift codes are not loaded"
+    if days < 1 or days > MAX_GIFT_DAYS:
+        return False, f"Days must be between 1 and {MAX_GIFT_DAYS}"
+    plan_key = str(plan or "").strip().lower()
+    if plan_key not in GIFT_PLAN_CHOICES or plan_key not in PLANS:
+        return False, "Plan must be premium or vip"
+    if remaining is not None and remaining < 0:
+        return False, "Remaining uses cannot be negative"
+    text = str(expires or "").strip()
+    if text:
+        try:
+            text = datetime.strptime(text[:10], "%Y-%m-%d").date().isoformat()
+        except ValueError:
+            return False, "Expiry date must be YYYY-MM-DD"
+    if not _gifts.edit(code, days, plan_key, remaining, text):
+        return False, "Gift code not found or invalid"
+    return True, f"Gift code {clean_gift_code(code)} updated"
+
+
+async def web_gift_del(code: str) -> tuple[bool, str]:
+    if _gifts is None:
+        return False, "Gift codes are not loaded"
+    if not _gifts.remove(code):
+        return False, "Gift code not found"
+    return True, "Gift code removed"
 
 
 async def web_decide_payment(
@@ -10956,7 +11085,7 @@ async def main() -> None:
     global _quota_notices
     global _referrals
     global _milestones
-    global _premium_settings, _payments, _promos, _trials
+    global _premium_settings, _payments, _promos, _gifts, _trials
     global _premium_requests
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
     global _platform_stats
@@ -11009,6 +11138,7 @@ async def main() -> None:
     _subs = SubscriptionStore(state_dir / "subscriptions.json")
     _payments = PaymentLog(state_dir / "payments.json")
     _promos = PromoCodes(state_dir / "promos.json")
+    _gifts = GiftCodes(state_dir / "gift_codes.json")
     _trials = TrialClaims(state_dir / "trials.json")
     _premium_requests = PendingRequests(state_dir / "payment_requests.json")
     _stats = StatsStore(state_dir / "stats.json")
@@ -11060,6 +11190,9 @@ async def main() -> None:
             promo_add=web_promo_add,
             promo_del=web_promo_del,
             promo_edit=web_promo_edit,
+            gift_add=web_gift_add,
+            gift_edit=web_gift_edit,
+            gift_del=web_gift_del,
             decide_payment=web_decide_payment,
             payments_csv=web_payments_csv,
             slip=web_payment_slip,

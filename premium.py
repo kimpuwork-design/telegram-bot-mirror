@@ -12,6 +12,7 @@ DEFAULT_PATH = Path("subscriptions.json")
 SETTINGS_PATH = Path("premium.json")
 PAYMENT_LOG_PATH = Path("payments.json")
 PROMO_PATH = Path("promos.json")
+GIFT_PATH = Path("gift_codes.json")
 TRIALS_PATH = Path("trials.json")
 PENDING_REQUESTS_PATH = Path("payment_requests.json")
 REMIND_DAYS = 3
@@ -19,6 +20,8 @@ MAX_PAYMENTS = 500
 MAX_PENDING_REQUESTS = 500
 FREE_DEFAULT_LIMIT = 10
 TRIAL_DAYS = 3
+GIFT_PLAN_CHOICES = ("premium", "vip")
+MAX_GIFT_DAYS = 3650
 MYANMAR_TZ = timezone(timedelta(hours=6, minutes=30))
 
 
@@ -161,6 +164,17 @@ def clean_plan_name(text: object) -> str:
     cleaned = "".join(char for char in cleaned if char not in "<>&")
     cleaned = " ".join(cleaned.split())
     if not cleaned or len(cleaned) > 32:
+        return ""
+    return cleaned
+
+
+def clean_gift_code(text: object) -> str:
+    """A gift code as it is kept: uppercase letters, digits, _ or - only."""
+    cleaned = str(text or "").strip().upper()
+    if not cleaned or len(cleaned) > 32:
+        return ""
+    allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
+    if any(char not in allowed for char in cleaned):
         return ""
     return cleaned
 
@@ -1116,6 +1130,216 @@ class PromoCodes:
                 for code, entry in sorted(self._data.items())
             ]
 
+
+
+class GiftCodes:
+    """Gift subscription codes the owner made, with uses limits and expiry dates."""
+
+    def __init__(self, path: Path = GIFT_PATH) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._data = self._load()
+
+    @staticmethod
+    def _load_entry(value: object) -> dict | None:
+        """One gift code cleaned up, or None when it cannot be used."""
+        if not isinstance(value, dict):
+            return None
+        days = _pos_int(value.get("days"))
+        plan = str(value.get("plan", "")).strip().lower()
+        if days is None or days > MAX_GIFT_DAYS or plan not in GIFT_PLAN_CHOICES:
+            return None
+        raw_max = value.get("max_uses")
+        max_uses: int | None = None
+        if raw_max not in (None, ""):
+            max_uses = _pos_int(raw_max)
+            if max_uses is None:
+                return None
+        used = _nonneg_int(value.get("used")) or 0
+        return {
+            "days": days,
+            "plan": plan,
+            "max_uses": max_uses,
+            "used": used,
+            "expires": _clean_date(value.get("expires")),
+        }
+
+    def _load(self) -> dict[str, dict]:
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        codes: dict[str, dict] = {}
+        for key, value in raw.items():
+            if not isinstance(key, str):
+                continue
+            cleaned = clean_gift_code(key)
+            if not cleaned:
+                continue
+            entry = self._load_entry(value)
+            if entry is not None:
+                codes[cleaned] = entry
+        return codes
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            tmp.write_text(json.dumps(self._data), encoding="utf-8")
+            tmp.replace(self.path)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _detail(code: str, entry: dict, today: str) -> dict:
+        max_uses = entry.get("max_uses")
+        used = int(entry.get("used", 0) or 0)
+        remaining = None if max_uses is None else max(0, max_uses - used)
+        expires = str(entry.get("expires", "") or "")
+        expired = bool(expires) and today > expires
+        exhausted = remaining is not None and remaining <= 0
+        return {
+            "code": code,
+            "days": int(entry.get("days", 0)),
+            "plan": str(entry.get("plan", "")),
+            "max_uses": max_uses,
+            "used": used,
+            "remaining": remaining,
+            "expires": expires,
+            "expired": expired,
+            "exhausted": exhausted,
+            "active": not expired and not exhausted,
+        }
+
+    def lookup(self, code: str) -> dict | None:
+        """One code with its used, remaining, expiry and active state."""
+        cleaned = clean_gift_code(code)
+        if not cleaned:
+            return None
+        today = _myanmar_today()
+        with self._lock:
+            entry = self._data.get(cleaned)
+            if entry is None:
+                return None
+            return self._detail(cleaned, entry, today)
+
+    def add(
+        self,
+        code: str,
+        days: int,
+        plan: str,
+        max_uses: int | None = None,
+        expires: str | None = None,
+    ) -> str | None:
+        """Add one new gift code, and return it written the way it is kept."""
+        cleaned = clean_gift_code(code)
+        plan_key = str(plan or "").strip().lower()
+        parsed_days = _pos_int(days)
+        if not cleaned or plan_key not in GIFT_PLAN_CHOICES:
+            return None
+        if parsed_days is None or parsed_days > MAX_GIFT_DAYS:
+            return None
+        parsed_max: int | None = None
+        if max_uses not in (None, ""):
+            parsed_max = _pos_int(max_uses)
+            if parsed_max is None:
+                return None
+        expires_text = str(expires or "").strip()
+        until = _clean_date(expires_text) if expires_text else ""
+        if expires_text and not until:
+            return None
+        with self._lock:
+            if cleaned in self._data:
+                return None
+            self._data[cleaned] = {
+                "days": parsed_days,
+                "plan": plan_key,
+                "max_uses": parsed_max,
+                "used": 0,
+                "expires": until,
+            }
+            self._save()
+        return cleaned
+
+    def edit(
+        self,
+        code: str,
+        days: int,
+        plan: str,
+        remaining: int | None,
+        expires: str,
+    ) -> bool:
+        """Change a gift code's days, plan, uses left (None = unlimited) and expiry."""
+        cleaned = clean_gift_code(code)
+        plan_key = str(plan or "").strip().lower()
+        parsed_days = _pos_int(days)
+        if not cleaned or plan_key not in GIFT_PLAN_CHOICES:
+            return False
+        if parsed_days is None or parsed_days > MAX_GIFT_DAYS:
+            return False
+        parsed_remaining: int | None = None
+        if remaining is not None:
+            parsed_remaining = _nonneg_int(remaining)
+            if parsed_remaining is None:
+                return False
+        expires_text = str(expires or "").strip()
+        until = _clean_date(expires_text) if expires_text else ""
+        if expires_text and not until:
+            return False
+        with self._lock:
+            entry = self._data.get(cleaned)
+            if entry is None:
+                return False
+            used = int(entry.get("used", 0) or 0)
+            entry["days"] = parsed_days
+            entry["plan"] = plan_key
+            entry["max_uses"] = (
+                None if parsed_remaining is None else used + parsed_remaining
+            )
+            entry["expires"] = until
+            self._save()
+            return True
+
+    def claim(self, code: str) -> tuple[str, dict | None]:
+        """Use one gift code once and return its details, or why it cannot be used."""
+        cleaned = clean_gift_code(code)
+        if not cleaned:
+            return "missing", None
+        today = _myanmar_today()
+        with self._lock:
+            entry = self._data.get(cleaned)
+            if entry is None:
+                return "missing", None
+            detail = self._detail(cleaned, entry, today)
+            if detail["expired"]:
+                return "expired", detail
+            if detail["exhausted"]:
+                return "used_up", detail
+            entry["used"] = int(entry.get("used", 0) or 0) + 1
+            self._save()
+            return "ok", self._detail(cleaned, entry, today)
+
+    def remove(self, code: str) -> bool:
+        cleaned = clean_gift_code(code)
+        if not cleaned:
+            return False
+        with self._lock:
+            if cleaned not in self._data:
+                return False
+            self._data.pop(cleaned, None)
+            self._save()
+            return True
+
+    def items(self) -> list[dict]:
+        """Every gift code with its fields and uses, sorted by code."""
+        today = _myanmar_today()
+        with self._lock:
+            return [
+                self._detail(code, entry, today)
+                for code, entry in sorted(self._data.items())
+            ]
 
 
 class TrialClaims:
