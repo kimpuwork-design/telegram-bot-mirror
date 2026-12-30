@@ -1294,7 +1294,7 @@ function renderPromos(d) {
     if (!knownGifts.has(key)) delete giftEdits[key];
   }
   let html = '<div class="card"><h2>🎟 ပရိုမိုကုဒ် အသစ်</h2><div class="row">' +
-    '<div class="field"><label>ကုဒ်</label><input id="promo-code" type="text" placeholder="SAVE10" value="' +
+    '<div class="field"><label>ကုဒ်</label><input id="promo-code" type="text" maxlength="32" placeholder="SAVE10" value="' +
     esc(draft.code) + '"></div>' +
     '<div class="field"><label>လျှော့ %</label><input id="promo-percent" type="number" min="1" max="99" value="' +
     esc(draft.percent) + '"></div>' +
@@ -1335,7 +1335,7 @@ function renderPromos(d) {
     '<p class="muted tiny" style="margin:0 0 8px">' +
     'သုံးစွဲသူက /redeem &lt;ကုဒ်&gt; ပို့ရင် ရက်တွေ ဆက်ပေါင်းထည့်ပေးပါမယ်။</p>' +
     '<div class="row">' +
-    '<div class="field"><label>ကုဒ်</label><input id="gift-code" type="text" placeholder="GIFT30" value="' +
+    '<div class="field"><label>ကုဒ်</label><input id="gift-code" type="text" maxlength="32" placeholder="GIFT30" value="' +
     esc(giftDraft.code) + '"></div>' +
     '<div class="field"><label>ရက်</label><input id="gift-days" type="number" min="1" max="3650" value="' +
     esc(giftDraft.days) + '"></div>' +
@@ -1594,7 +1594,7 @@ function renderFeedback(d) {
             '</div>'
           : '') +
         '<div class="field" style="margin-top:8px"><textarea data-fb-reply="' + esc(f.id) +
-        '" placeholder="ပြန်စာ ရိုက်ပါ…" style="min-height:64px">' + esc(draft) + '</textarea></div>' +
+        '" maxlength="3000" placeholder="ပြန်စာ ရိုက်ပါ…" style="min-height:64px">' + esc(draft) + '</textarea></div>' +
         '<div class="row" style="margin-top:6px;align-items:center">' +
         '<button class="btn primary" data-fb-send="' + esc(f.id) + '">ပြန်ပို့</button>' +
         '</div></div>';

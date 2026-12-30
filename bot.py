@@ -151,7 +151,7 @@ BARE_FILE_RE = re.compile(
 )
 URL_TRAILING = ".,;:!?)]}>\"'*`~။၊"
 TG_POST_RE = re.compile(
-    r"^https?://(?:www\.)?t(?:elegram)?\.me/"
+    r"^https?://(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)/"
     r"(?:c/(?P<private>-?\d+)|(?P<public>[A-Za-z][A-Za-z0-9_]{3,}))/"
     r"(?P<path>\d+(?:/\d+)?)/?(?:\?.*)?$",
     re.IGNORECASE,
@@ -10670,7 +10670,8 @@ async def web_set_qr(method_key: str, data_url: str) -> tuple[bool, str]:
     if len(data) > 5 * 1024 * 1024:
         return False, "Image is too large"
     try:
-        sent = await _bot.send_photo(
+        sent = await send_with_flood_wait(
+            _bot.send_photo,
             _owner_id,
             BufferedInputFile(data, filename="qr.png"),
             disable_notification=True,
@@ -11017,13 +11018,15 @@ async def _upload_announce_media(
         return False, "", "File is too large"
     try:
         if kind == "photo":
-            sent = await _bot.send_photo(
+            sent = await send_with_flood_wait(
+                _bot.send_photo,
                 _owner_id,
                 BufferedInputFile(data, filename="announce.jpg"),
                 disable_notification=True,
             )
         else:
-            sent = await _bot.send_video(
+            sent = await send_with_flood_wait(
+                _bot.send_video,
                 _owner_id,
                 BufferedInputFile(data, filename="announce.mp4"),
                 disable_notification=True,
