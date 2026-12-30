@@ -1346,9 +1346,9 @@ function renderPromos(d) {
   }
   document.querySelectorAll("[data-save]").forEach(btn => {
     btn.onclick = async () => {
-      const row = btn.closest("tr");
-      const rem = row ? row.querySelector("[data-rem]") : null;
-      const exp = row ? row.querySelector("[data-exp]") : null;
+      const card = btn.closest(".user-box");
+      const rem = card ? card.querySelector("[data-rem]") : null;
+      const exp = card ? card.querySelector("[data-exp]") : null;
       const code = btn.dataset.save;
       const res = await post("api/promos/edit", {
         code: code,
@@ -1406,11 +1406,11 @@ function renderPromos(d) {
   }
   document.querySelectorAll("[data-gift-save]").forEach(btn => {
     btn.onclick = async () => {
-      const row = btn.closest("tr");
-      const plan = row ? row.querySelector("[data-gift-plan]") : null;
-      const days = row ? row.querySelector("[data-gift-days]") : null;
-      const rem = row ? row.querySelector("[data-gift-rem]") : null;
-      const exp = row ? row.querySelector("[data-gift-exp]") : null;
+      const card = btn.closest(".user-box");
+      const plan = card ? card.querySelector("[data-gift-plan]") : null;
+      const days = card ? card.querySelector("[data-gift-days]") : null;
+      const rem = card ? card.querySelector("[data-gift-rem]") : null;
+      const exp = card ? card.querySelector("[data-gift-exp]") : null;
       const code = btn.dataset.giftSave;
       const res = await post("api/gifts/edit", {
         code: code,
