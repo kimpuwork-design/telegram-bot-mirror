@@ -3426,11 +3426,11 @@ class DownloadSlots:
                         await asyncio.wait_for(asyncio.shield(ticket), 1.0)
                         break
                     except asyncio.TimeoutError:
-                        if entry.stopped:
+                        if entry.stopped or (cancel is not None and cancel.is_set()):
                             raise Stopped("stopped by queue")
                         if ticket.done():
                             break
-                if entry.stopped:
+                if entry.stopped or (cancel is not None and cancel.is_set()):
                     raise Stopped("stopped by queue")
             except BaseException:
                 with contextlib.suppress(ValueError):
