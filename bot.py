@@ -1091,7 +1091,8 @@ async def send_backup(bot: Bot, message: Message, lang: str) -> None:
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
             for path in files:
                 bundle.write(path, arcname=path.name)
-        await bot.send_document(
+        await send_with_flood_wait(
+            bot.send_document,
             message.chat.id,
             FSInputFile(archive, filename="backup.zip"),
             caption=i18n.t(lang, "backup_caption", count=len(files)),
@@ -1366,7 +1367,8 @@ async def export_history(bot: Bot, message: Message, lang: str) -> None:
             )
             for index, entry in enumerate(entries, 1):
                 writer.writerow([index, entry.title, entry.url])
-        await bot.send_document(
+        await send_with_flood_wait(
+            bot.send_document,
             message.chat.id,
             FSInputFile(path, filename="history.csv"),
             caption=i18n.t(lang, "export_caption", count=len(entries)),
@@ -1465,8 +1467,10 @@ async def notify_low_quota(bot: Bot, chat_id: int, user_id: int, lang: str) -> N
     if not _quota_notices.should_notify(user_id):
         return
     with contextlib.suppress(TelegramAPIError):
-        await bot.send_message(
-            chat_id, i18n.t(lang, "quota_low_notice", remaining=remaining)
+        await send_with_flood_wait(
+            bot.send_message,
+            chat_id,
+            i18n.t(lang, "quota_low_notice", remaining=remaining),
         )
         _quota_notices.mark(user_id)
 
@@ -1945,7 +1949,8 @@ async def export_payments(bot: Bot, message: Message, lang: str) -> None:
                         entry.get("at", ""),
                     ]
                 )
-        await bot.send_document(
+        await send_with_flood_wait(
+            bot.send_document,
             message.chat.id,
             FSInputFile(path, filename="payments.csv"),
             caption=i18n.t(lang, "subhistory_export_caption", count=len(rows)),
@@ -3408,7 +3413,7 @@ async def start_progress(bot: Bot, status: Message, text: str) -> int:
             await status.edit_text(text, reply_markup=None)
         return status.message_id
 
-    sent = await bot.send_message(status.chat.id, text)
+    sent = await send_with_flood_wait(bot.send_message, status.chat.id, text)
     with contextlib.suppress(TelegramAPIError):
         await status.delete()
     return sent.message_id
@@ -3421,7 +3426,7 @@ async def replace_with_text(bot: Bot, message: Message, text: str) -> None:
             await message.edit_text(text, reply_markup=None)
         return
     with contextlib.suppress(TelegramAPIError):
-        await bot.send_message(message.chat.id, text)
+        await send_with_flood_wait(bot.send_message, message.chat.id, text)
         await message.delete()
 
 
@@ -3549,7 +3554,9 @@ async def _auto_delete(
         log.info("could not auto-delete message %s in chat %s", message_id, chat_id)
         return
     with contextlib.suppress(TelegramAPIError):
-        await bot.send_message(chat_id, i18n.t(lang, "autodelete_notice"))
+        await send_with_flood_wait(
+            bot.send_message, chat_id, i18n.t(lang, "autodelete_notice")
+        )
 
 
 async def start_media_announce(bot: Bot, request: Message, lang: str) -> None:
@@ -5125,7 +5132,8 @@ async def show_link_choice(
     thumbnail = info.thumbnail or ""
     if thumbnail.startswith("http") and len(caption) <= 1024:
         try:
-            await bot.send_photo(
+            await send_with_flood_wait(
+                bot.send_photo,
                 status.chat.id,
                 photo=thumbnail,
                 caption=caption,
@@ -5445,7 +5453,9 @@ async def send_weekly_report(bot: Bot) -> bool:
             sent_day = note_day
     if not report_due(now, sent_day):
         return False
-    await bot.send_message(_owner_id, weekly_report_text(user_lang(_owner_id)))
+    await send_with_flood_wait(
+        bot.send_message, _owner_id, weekly_report_text(user_lang(_owner_id))
+    )
     _report_state.mark(day)
     if _notes is not None:
         _notes.set_report_day(_owner_id, day)
@@ -9457,7 +9467,9 @@ async def report_error(bot: Bot, event: ErrorEvent) -> bool:
         return True
     lang = user_lang(user_id) if user_id is not None else i18n.DEFAULT
     with contextlib.suppress(TelegramAPIError):
-        await bot.send_message(chat_id, i18n.t(lang, "whoops_error"))
+        await send_with_flood_wait(
+            bot.send_message, chat_id, i18n.t(lang, "whoops_error")
+        )
     return True
 
 
