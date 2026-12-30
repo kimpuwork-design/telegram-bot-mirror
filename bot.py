@@ -4078,6 +4078,8 @@ async def _session_flow(
         final_text = i18n.t(lang, "stopped_text")
     except TooLarge as exc:
         remember_failed(user_id, url)
+        if _stats is not None:
+            _stats.add_failed_link()
         final_text = i18n.t(
             lang,
             "too_large",
@@ -4568,6 +4570,8 @@ async def _gallery_flow(
         final_text = i18n.t(lang, "stopped_text")
     except TooLarge as exc:
         remember_failed(user_id, url)
+        if _stats is not None:
+            _stats.add_failed_link()
         final_text = i18n.t(
             lang,
             "too_large",
@@ -8620,6 +8624,8 @@ async def _download_flow(
         final_text = i18n.t(lang, "stopped_text")
     except TooLarge as exc:
         remember_failed(user_id, url)
+        if _stats is not None:
+            _stats.add_failed_link()
         final_text = i18n.t(
             lang,
             "too_large",
@@ -8748,16 +8754,21 @@ async def _playlist_flow(
                 stopped_by_button = True
                 break
             except TooLarge:
+                if _stats is not None:
+                    _stats.add_failed_link()
+                remember_failed(user_id, url)
                 failures.append(i18n.t(lang, "fail_too_large", n=index, title=short))
             except Unsupported as exc:
                 log.info("playlist item unsupported %s: %s", url, exc)
                 if _stats is not None:
                     _stats.add_failed_link()
+                remember_failed(user_id, url)
                 failures.append(i18n.t(lang, "fail_unsupported", n=index, title=short))
             except Exception:
                 log.exception("playlist item failed: %s", url)
                 if _stats is not None:
                     _stats.add_failed_link()
+                remember_failed(user_id, url)
                 failures.append(i18n.t(lang, "fail_error", n=index, title=short))
             finally:
                 shutil.rmtree(workdir, ignore_errors=True)
@@ -9068,6 +9079,8 @@ async def _queue_flow(
 
             if info.is_playlist:
                 item_state["state"] = "failed"
+                if _stats is not None:
+                    _stats.add_failed_link()
                 remember_failed(user_id, url)
                 failed.append(
                     i18n.t(lang, "fail_unsupported", n=index, title=shown_url)
@@ -9076,6 +9089,8 @@ async def _queue_flow(
 
             if info.duration and info.duration > MAX_VIDEO_SECONDS:
                 item_state["state"] = "failed"
+                if _stats is not None:
+                    _stats.add_failed_link()
                 remember_failed(user_id, url)
                 failed.append(
                     i18n.t(
@@ -9133,6 +9148,8 @@ async def _queue_flow(
                 break
             except TooLarge:
                 item_state["state"] = "failed"
+                if _stats is not None:
+                    _stats.add_failed_link()
                 remember_failed(user_id, url)
                 failed.append(i18n.t(lang, "fail_too_large", n=index, title=short_title))
             except Unsupported as exc:
