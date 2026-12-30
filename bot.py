@@ -206,7 +206,7 @@ _trials: TrialClaims | None = None
 _promo_waiting: set[int] = set()
 _reject_waiting: dict[int, str] = {}
 _promo_codes: dict[int, str] = {}
-_premium_pending: dict[int, dict[str, str]] = {}
+_premium_pending: dict[int, dict[str, object]] = {}
 _premium_requests: PendingRequests = PendingRequests()
 _failed_links: dict[int, list[str]] = {}
 _stats: StatsStore | None = None
@@ -2321,6 +2321,43 @@ def premium_price(plan: Plan, method_key: str, percent: int | None = None) -> st
     return f"{ks} Ks"
 
 
+def quote_payment(
+    plan: Plan, method_key: str, percent: int | None
+) -> dict[str, object]:
+    """The days, shown price and logged amount a payment is agreed at."""
+    if method_key == "binance":
+        try:
+            base_usdt = float(plan.price_usdt)
+        except ValueError:
+            base_usdt = 0.0
+        amount: int | float = float(plan_prices(plan, percent)[1])
+        currency = "USDT"
+        discount: int | float = round(base_usdt - amount, 2)
+    else:
+        amount = discounted_ks(plan, percent) if percent else plan.price_ks
+        currency = "Ks"
+        discount = plan.price_ks - int(amount)
+    return {
+        "plan_name": plan.name,
+        "days": plan.days,
+        "price": premium_price(plan, method_key, percent),
+        "amount": amount,
+        "currency": currency,
+        "discount": discount if percent else 0,
+    }
+
+
+def agreed_quote(
+    request: dict, plan: Plan, percent: int | None
+) -> dict[str, object]:
+    """The payment terms stored on a request, or a fresh quote for older ones."""
+    quote = quote_payment(plan, str(request.get("method", "")), percent)
+    for name in ("plan_name", "days", "price", "amount", "currency", "discount"):
+        if name in request:
+            quote[name] = request[name]
+    return quote
+
+
 async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
     """Send a payment receipt to the owner for approval."""
     user_id = message.from_user.id if message.from_user else message.chat.id
@@ -2350,6 +2387,10 @@ async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
         slip = message.animation.file_id
     elif message.document:
         slip = message.document.file_id
+    quote = quote_payment(plan, method_key, percent or None)
+    for name in ("plan_name", "days", "price", "amount", "currency", "discount"):
+        if name in pending:
+            quote[name] = pending[name]
     token = secrets.token_hex(6)
     _premium_requests[token] = {
         "user_id": user_id,
@@ -2359,6 +2400,7 @@ async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
         "promo": promo_code,
         "percent": percent,
         "slip": slip,
+        **quote,
     }
     await message.reply(i18n.t(lang, "premium_receipt_sent"))
     if _owner_id is None:
@@ -2370,9 +2412,9 @@ async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
         "premium_request_caption",
         name=html.escape(name),
         user_id=user_id,
-        plan=plan.name,
+        plan=str(quote["plan_name"]),
         method=method["label"],
-        price=premium_price(plan, method_key, percent or None),
+        price=str(quote["price"]),
     )
     if promo_code:
         caption += "\n" + i18n.t(
@@ -2576,18 +2618,20 @@ async def on_premium_pay(callback: CallbackQuery) -> None:
     await callback.answer()
     promo = promo_percent(callback.from_user.id)
     percent = promo[1] if promo else None
+    quote = quote_payment(plan, parts[3], percent)
     _premium_pending[callback.from_user.id] = {
         "plan": plan.key,
         "method": parts[3],
         "promo": promo[0] if promo else "",
         "percent": str(percent) if percent else "",
+        **quote,
     }
     instructions = i18n.t(
         lang,
         "premium_pay_instructions",
-        plan=plan.name,
+        plan=str(quote["plan_name"]),
         method=method["label"],
-        price=premium_price(plan, parts[3], percent),
+        price=str(quote["price"]),
         account=html.escape(method["account"]),
     )
     qr_file = (
@@ -2611,43 +2655,61 @@ async def apply_payment_decision(
 
     Returns ("ok", until), ("no", "") or ("expired", ""). The buyer is told the
     result; an approved payment goes into the log and the day's totals, while a
-    rejection is logged with its reason and grants nothing.
+    rejection is logged with its reason and grants nothing. The request's quoted
+    days and price are used even if the plan was edited while it was waiting.
     """
     request = _premium_requests.get(token)
     plan = PLANS.get(str(request.get("plan", ""))) if request is not None else None
     if request is None or action not in ("ok", "no") or _subs is None or plan is None:
         return "expired", ""
     _premium_requests.pop(token, None)
+    method_key = str(request.get("method", ""))
+    method = PAYMENT_METHODS.get(method_key)
+    try:
+        percent = int(request.get("percent", 0) or 0)
+    except (TypeError, ValueError):
+        percent = 0
+    if percent <= 0:
+        percent = 0
+    quote = agreed_quote(request, plan, percent or None)
+    days = quote.get("days")
+    if isinstance(days, bool) or not isinstance(days, int) or days <= 0:
+        days = plan.days
+    plan_name = str(quote.get("plan_name") or plan.name)
+    amount = quote.get("amount")
+    currency = quote.get("currency")
+    if (
+        isinstance(amount, bool)
+        or not isinstance(amount, (int, float))
+        or amount <= 0
+    ):
+        fallback = quote_payment(plan, method_key, percent or None)
+        amount = fallback["amount"]
+        currency = fallback["currency"]
+    if currency not in ("Ks", "USDT"):
+        currency = "USDT" if method_key == "binance" else "Ks"
+    discount = quote.get("discount")
+    if (
+        isinstance(discount, bool)
+        or not isinstance(discount, (int, float))
+        or discount < 0
+        or not percent
+    ):
+        discount = 0
     if action == "ok":
-        until = _subs.activate(int(request["user_id"]), plan.key)
+        until = _subs.grant(int(request["user_id"]), plan.key, days)
         _promo_codes.pop(int(request["user_id"]), None)
         if _payments is not None:
-            method_key = str(request.get("method", ""))
-            method = PAYMENT_METHODS.get(method_key)
-            try:
-                percent = int(request.get("percent", 0) or 0)
-            except (TypeError, ValueError):
-                percent = 0
-            if method_key == "binance":
-                base_usdt = float(plan.price_usdt) if plan.price_usdt else 0.0
-                usdt = plan_prices(plan, percent or None)[1]
-                amount: int | float = float(usdt)
-                currency = "USDT"
-                discount: int | float = round(base_usdt - amount, 2)
-            else:
-                amount = discounted_ks(plan, percent) if percent else plan.price_ks
-                currency = "Ks"
-                discount = plan.price_ks - int(amount)
             promo_code = str(request.get("promo", ""))
             _payments.record(
                 int(request["user_id"]),
-                plan.name,
-                plan.days,
+                plan_name,
+                days,
                 method["label"] if method else method_key,
                 amount,
                 currency,
                 promo=promo_code,
-                discount=discount if percent else 0,
+                discount=discount,
                 slip=str(request.get("slip", "")),
             )
             if promo_code and percent and _promos is not None:
@@ -2661,34 +2723,23 @@ async def apply_payment_decision(
                 i18n.t(
                     request["lang"],
                     "premium_activated",
-                    plan=plan.name,
+                    plan=plan_name,
                     until=myanmar_date_text(until),
                 ),
             )
         await clear_request_markup(bot, request)
         return "ok", until
     if _payments is not None:
-        method_key = str(request.get("method", ""))
-        method = PAYMENT_METHODS.get(method_key)
-        try:
-            percent = int(request.get("percent", 0) or 0)
-        except (TypeError, ValueError):
-            percent = 0
-        if method_key == "binance":
-            amount = float(plan_prices(plan, percent or None)[1])
-            currency = "USDT"
-        else:
-            amount = discounted_ks(plan, percent) if percent else plan.price_ks
-            currency = "Ks"
         _payments.record_rejected(
             int(request["user_id"]),
-            plan.name,
-            plan.days,
+            plan_name,
+            days,
             method["label"] if method else method_key,
             reason,
             amount=amount,
             currency=currency,
             promo=str(request.get("promo", "")),
+            discount=discount,
             slip=str(request.get("slip", "")),
         )
     text = i18n.t(request["lang"], "premium_rejected")
@@ -9655,21 +9706,32 @@ def web_admin_state() -> dict:
             percent = int(request.get("percent", 0) or 0)
         except (TypeError, ValueError):
             percent = 0
+        if percent <= 0:
+            percent = 0
+        if plan is not None:
+            quote = agreed_quote(request, plan, percent or None)
+            plan_name = str(quote.get("plan_name") or plan.name)
+            days = quote.get("days")
+            if isinstance(days, bool) or not isinstance(days, int):
+                days = plan.days
+            price = str(quote.get("price") or "")
+            if not price:
+                price = premium_price(plan, method_key, percent or None)
+        else:
+            plan_name = str(request.get("plan", ""))
+            days = 0
+            price = str(request.get("price", ""))
         pending.append(
             {
                 "token": token,
                 "user_id": request.get("user_id"),
-                "plan": plan.name if plan is not None else str(request.get("plan", "")),
-                "days": plan.days if plan is not None else 0,
+                "plan": plan_name,
+                "days": days,
                 "method": method["label"] if method is not None else method_key,
                 "promo": str(request.get("promo", "")),
                 "percent": percent,
                 "slip": str(request.get("slip", "")),
-                "price": (
-                    premium_price(plan, method_key, percent or None)
-                    if plan is not None
-                    else ""
-                ),
+                "price": price,
             }
         )
     subs = []
