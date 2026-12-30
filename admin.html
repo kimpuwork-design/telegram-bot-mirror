@@ -318,6 +318,7 @@ const SETTINGS_POSTS = new Set([
   "api/payment-account", "api/qr", "api/qr/delete", "api/cookies",
   "api/cookies/delete", "api/bot-settings", "api/menu-buttons",
   "api/milestones/add", "api/milestones/del",
+  "api/templates/add", "api/templates/del",
 ]);
 
 async function post(path, body) {
@@ -1401,6 +1402,7 @@ function renderPromos(d) {
 // ----------------------------------------------------------------- feedback
 function renderFeedback(d) {
   const rows = d.feedback || [];
+  const templates = d.reply_templates || [];
   const filter = app.feedbackFilter || "all";
   const search = (app.feedbackSearch || "").trim().toLowerCase();
   const drafts = app.feedbackDrafts || {};
@@ -1457,6 +1459,12 @@ function renderFeedback(d) {
           ? '<button class="btn ghost tiny" data-fb-toggle="' + esc(f.id) + '">' +
             (isOpen ? 'ပိတ်မည်' : 'ပိုကြည့်') + '</button>'
           : '') +
+        (templates.length
+          ? '<div class="chips" style="margin-top:8px">' +
+            templates.map(t => '<button class="chip" data-fb-template="' + esc(t.id) +
+              '" data-fb-for="' + esc(f.id) + '">' + esc(t.name) + '</button>').join("") +
+            '</div>'
+          : '') +
         '<div class="field" style="margin-top:8px"><textarea data-fb-reply="' + esc(f.id) +
         '" placeholder="ပြန်စာ ရိုက်ပါ…" style="min-height:64px">' + esc(draft) + '</textarea></div>' +
         '<div class="row" style="margin-top:6px;align-items:center">' +
@@ -1495,6 +1503,19 @@ function renderFeedback(d) {
   });
   box.querySelectorAll("[data-fb-reply]").forEach(el => {
     el.oninput = () => { app.feedbackDrafts[el.dataset.fbReply] = el.value; };
+  });
+  box.querySelectorAll("[data-fb-template]").forEach(btn => {
+    btn.onclick = () => {
+      const template = templates.find(t => t.id === btn.dataset.fbTemplate);
+      if (!template) return;
+      const id = btn.dataset.fbFor;
+      const replyEl = box.querySelector('[data-fb-reply="' + id + '"]');
+      if (replyEl) {
+        replyEl.value = template.text;
+        replyEl.focus();
+      }
+      app.feedbackDrafts[id] = template.text;
+    };
   });
   box.querySelectorAll("[data-fb-toggle]").forEach(btn => {
     btn.onclick = () => {
@@ -1704,6 +1725,29 @@ function renderSettings(d) {
     menuChips +
     '<div class="row" style="margin-top:8px"><button class="btn primary" id="menu-save">သိမ်း</button></div></div>';
 
+  const templates = d.reply_templates || [];
+  let templateHtml = '<div class="card"><h2>⚡ အမြန်ပြန်စာ ပုံစံများ</h2>' +
+    '<p class="muted tiny" style="margin:0 0 8px">' +
+    'Feedback မှာ ပြန်စာရိုက်တဲ့အခါ ဒီပုံစံတွေကို နှိပ်ပြီး ပြန်စာ ထည့်နိုင်ပါမယ်။</p>';
+  if (!templates.length) {
+    templateHtml += '<p class="empty">ပုံစံ မသတ်မှတ်ရသေးပါ။</p>';
+  } else {
+    for (const t of templates) {
+      templateHtml += '<div class="user-box" style="margin-top:8px">' +
+        '<div class="row" style="justify-content:space-between;align-items:flex-start;gap:6px">' +
+        '<div style="min-width:0"><b>' + esc(t.name) + '</b>' +
+        '<div class="muted tiny" style="white-space:pre-wrap">' + esc(t.text) + '</div></div>' +
+        '<button class="btn danger tiny" data-reply-del="' + esc(t.id) + '">ဖျက်</button></div></div>';
+    }
+  }
+  templateHtml += '<div class="row" style="margin-top:8px">' +
+    '<div class="field"><label>ပုံစံ အမည်</label>' +
+    '<input id="reply-name" type="text" maxlength="60" placeholder="ဥပမာ — ကျေးဇူးတင်စကား"></div>' +
+    '<div class="field"><label>ပြန်စာ စာသား</label>' +
+    '<textarea id="reply-text" maxlength="1000" placeholder="ပြန်စာ စာသား…" style="min-height:64px"></textarea></div>' +
+    '<button class="btn primary" id="reply-add">ထည့်</button></div></div>';
+  html += templateHtml;
+
   document.getElementById("settings").innerHTML = html;
   const freeBtn = document.getElementById("free-save");
   if (freeBtn) {
@@ -1825,6 +1869,20 @@ function renderSettings(d) {
       plan: document.getElementById("reward-plan").value,
     });
   }
+  const replyAdd = document.getElementById("reply-add");
+  if (replyAdd) {
+    replyAdd.onclick = () => {
+      const nameEl = document.getElementById("reply-name");
+      const textEl = document.getElementById("reply-text");
+      post("api/templates/add", {
+        name: nameEl ? nameEl.value : "",
+        text: textEl ? textEl.value : "",
+      });
+    };
+  }
+  document.querySelectorAll("[data-reply-del]").forEach(btn => {
+    btn.onclick = () => post("api/templates/del", { id: btn.dataset.replyDel });
+  });
   document.querySelectorAll("[data-reward-del]").forEach(btn => {
     btn.onclick = () => post("api/milestones/del", { invites: btn.dataset.rewardDel });
   });

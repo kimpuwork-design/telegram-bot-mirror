@@ -62,6 +62,7 @@ from bans import BanStore
 from botsettings import BotSettings
 from chatstore import MAX_FOLLOWS, ChatNotes
 from feedback import FeedbackStore
+from quickreplies import ReplyTemplates
 from history import Entry
 from menustore import MENU_ITEMS, MenuStore
 from quota import MonthlyQuota, QuotaNotices, QuotaOverrides, Usage
@@ -201,6 +202,7 @@ _downloader: Downloader | None = None
 _quota: MonthlyQuota | None = None
 _notes: ChatNotes | None = None
 _feedback: FeedbackStore | None = None
+_reply_templates: ReplyTemplates | None = None
 _bans: BanStore | None = None
 _quota_overrides: QuotaOverrides | None = None
 _quota_notices: QuotaNotices | None = None
@@ -1089,6 +1091,7 @@ def backup_paths() -> list[Path]:
         "_texts",
         "_menus",
         "_feedback",
+        "_reply_templates",
         "_accounts",
         "_cookies_path",
     )
@@ -10079,6 +10082,9 @@ def web_admin_state() -> dict:
         "promos": promos,
         "gift_codes": _gifts.items() if _gifts is not None else [],
         "feedback": _feedback.items() if _feedback is not None else [],
+        "reply_templates": (
+            _reply_templates.items() if _reply_templates is not None else []
+        ),
         "promo_usage": _payments.promo_stats() if _payments is not None else [],
         "plans": [
             {
@@ -10931,6 +10937,30 @@ async def web_feedback_delete(feedback_id: str) -> tuple[bool, str]:
     return True, "Feedback message deleted"
 
 
+async def web_template_add(name: str, text: str) -> tuple[bool, str]:
+    """Save one quick reply template for answering feedback."""
+    if _reply_templates is None:
+        return False, "Quick replies are not loaded"
+    label = str(name or "").strip()
+    body = str(text or "").strip()
+    if not label:
+        return False, "Template name is required"
+    if not body:
+        return False, "Template text is required"
+    if _reply_templates.add(label, body) is None:
+        return False, "Quick reply list is full"
+    return True, "Quick reply template saved"
+
+
+async def web_template_del(template_id: str) -> tuple[bool, str]:
+    """Remove one quick reply template."""
+    if _reply_templates is None:
+        return False, "Quick replies are not loaded"
+    if not _reply_templates.remove(template_id):
+        return False, "Template not found"
+    return True, "Template deleted"
+
+
 def web_jobs() -> dict:
     """The small payload the panel polls for live jobs and broadcast state."""
     return {
@@ -11284,6 +11314,7 @@ async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides, _subs
     global _quota_notices
     global _feedback
+    global _reply_templates
     global _referrals
     global _milestones
     global _premium_settings, _payments, _promos, _gifts, _trials
@@ -11329,6 +11360,7 @@ async def main() -> None:
     _quota = MonthlyQuota(Path(cfg.quota_file), cfg.daily_max_downloads)
     _notes = ChatNotes()
     _feedback = FeedbackStore(state_dir / "feedback.json")
+    _reply_templates = ReplyTemplates(state_dir / "reply_templates.json")
     _bans = BanStore(state_dir / "bans.json")
     _quota_overrides = QuotaOverrides(state_dir / "quota_overrides.json")
     _quota_notices = QuotaNotices(state_dir / "quota_notices.json")
@@ -11424,6 +11456,8 @@ async def main() -> None:
             reset_text=web_reset_text,
             feedback_reply=web_feedback_reply,
             feedback_delete=web_feedback_delete,
+            template_add=web_template_add,
+            template_del=web_template_del,
             logs=web_logs,
             jobs=web_jobs,
             railway=web_railway,

@@ -59,6 +59,8 @@ PROVIDER_METHODS = (
     "reset_text",
     "feedback_reply",
     "feedback_delete",
+    "template_add",
+    "template_del",
     "logs",
     "jobs",
     "railway",
@@ -705,6 +707,29 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         ok, message = await provider.feedback_delete(feedback_id)
         return _result(ok, message)
 
+    async def template_add(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        name = str(body.get("name", "")).strip()
+        if not name:
+            return _result(False, "Template name is required")
+        text = str(body.get("text", ""))
+        if not text.strip():
+            return _result(False, "Template text is required")
+        ok, message = await provider.template_add(name, text)
+        return _result(ok, message)
+
+    async def template_del(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        template_id = str(body.get("id", "")).strip()
+        if not template_id:
+            return _result(False, "id is required")
+        ok, message = await provider.template_del(template_id)
+        return _result(ok, message)
+
     app.router.add_get("/", index)
     app.router.add_get("/api/state", state)
     app.router.add_get("/api/logs", logs)
@@ -752,6 +777,8 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     app.router.add_post("/api/texts/reset", reset_text)
     app.router.add_post("/api/feedback/reply", feedback_reply)
     app.router.add_post("/api/feedback/delete", feedback_delete)
+    app.router.add_post("/api/templates/add", template_add)
+    app.router.add_post("/api/templates/del", template_del)
     return app
 
 
