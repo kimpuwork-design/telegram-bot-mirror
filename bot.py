@@ -84,6 +84,7 @@ from premium import (
 )
 import railway_billing
 from referrals import BONUS_PER_INVITE, ReferralStore
+from milestones import PLAN_CHOICES, ReferralMilestones
 from schedule import ScheduleStore
 from stats import (
     DailyGrowth,
@@ -198,6 +199,7 @@ _bans: BanStore | None = None
 _quota_overrides: QuotaOverrides | None = None
 _quota_notices: QuotaNotices | None = None
 _referrals: ReferralStore | None = None
+_milestones: ReferralMilestones | None = None
 _subs: SubscriptionStore | None = None
 _premium_settings: PremiumSettings | None = None
 _payments: PaymentLog | None = None
@@ -1048,6 +1050,7 @@ def backup_paths() -> list[Path]:
         "_quota_overrides",
         "_quota_notices",
         "_referrals",
+        "_milestones",
         "_premium_settings",
         "_subs",
         "_premium_requests",
@@ -1534,6 +1537,73 @@ def invite_link(user_id: int) -> str:
     return f"https://t.me/kls_downloader_bot?start=ref_{user_id}"
 
 
+def referral_milestone_plan_name(plan_key: str) -> str:
+    plan = PLANS.get(plan_key)
+    return plan.name if plan is not None else plan_key.capitalize()
+
+
+def next_referral_milestone(user_id: int, count: int) -> tuple[dict, int] | None:
+    """The first unclaimed milestone still ahead of this user, with invites left."""
+    if _milestones is None:
+        return None
+    claimed = set(_milestones.claimed(user_id))
+    for reward in _milestones.rewards():
+        invites = int(reward["invites"])
+        if invites in claimed or invites <= count:
+            continue
+        return reward, invites - count
+    return None
+
+
+async def apply_referral_milestones(bot: Bot, user_id: int) -> None:
+    """Give every configured referral milestone this user has reached."""
+    if _referrals is None or _milestones is None or _subs is None:
+        return
+    count = _referrals.count(user_id)
+    if count <= 0:
+        return
+    claimed = set(_milestones.claimed(user_id))
+    for reward in _milestones.rewards():
+        invites = int(reward["invites"])
+        if invites in claimed or count < invites:
+            continue
+        plan_key = str(reward["plan"])
+        plan = PLANS.get(plan_key)
+        if plan is None:
+            continue
+        days = int(reward["days"])
+        if not _milestones.claim(user_id, invites):
+            continue
+        until = _subs.grant(user_id, plan_key, days)
+        if _notes is not None:
+            with contextlib.suppress(Exception):
+                await _notes.ensure(user_id)
+        lang = user_lang(user_id)
+        with contextlib.suppress(TelegramAPIError):
+            await send_with_flood_wait(
+                bot.send_message,
+                user_id,
+                i18n.t(
+                    lang,
+                    "referral_milestone_reached",
+                    invites=invites,
+                    plan=html.escape(plan.name),
+                    days=days,
+                    until=myanmar_date_text(until),
+                ),
+            )
+
+
+async def _apply_all_referral_milestones() -> None:
+    if _bot is None or _stats is None or _milestones is None:
+        return
+    for user_id in _stats.user_ids():
+        try:
+            await apply_referral_milestones(_bot, user_id)
+        except Exception:
+            log.exception("referral milestone check failed for %s", user_id)
+
+
 async def show_invite(
     message: Message, lang: str, user_id: int | None = None
 ) -> None:
@@ -1543,17 +1613,26 @@ async def show_invite(
     count = _referrals.count(user_id) if _referrals is not None else 0
     per = invite_bonus()
     bonus = _referrals.bonus(user_id, per=per) if _referrals is not None else 0
-    await message.answer(
-        i18n.t(
-            lang,
-            "invite_text",
-            link=invite_link(user_id),
-            count=count,
-            bonus=bonus,
-            per=per,
-        ),
-        disable_web_page_preview=True,
+    text = i18n.t(
+        lang,
+        "invite_text",
+        link=invite_link(user_id),
+        count=count,
+        bonus=bonus,
+        per=per,
     )
+    next_reward = next_referral_milestone(user_id, count)
+    if next_reward is not None:
+        reward, remaining = next_reward
+        text += "\n\n" + i18n.t(
+            lang,
+            "invite_next_milestone",
+            invites=reward["invites"],
+            plan=html.escape(referral_milestone_plan_name(str(reward["plan"]))),
+            days=reward["days"],
+            remaining=remaining,
+        )
+    await message.answer(text, disable_web_page_preview=True)
 
 
 async def handle_referral(
@@ -1586,6 +1665,10 @@ async def handle_referral(
             ),
         )
     await message.answer(i18n.t(i18n.DEFAULT, "invite_new_bonus", per=per))
+    try:
+        await apply_referral_milestones(bot, inviter_id)
+    except Exception:
+        log.exception("referral milestone grant failed for %s", inviter_id)
 
 
 def plan_limit_text(plan: Plan, lang: str) -> str:
@@ -6053,6 +6136,8 @@ async def on_message(message: Message, bot: Bot) -> None:
         return
 
     if command == "/invite":
+        with contextlib.suppress(Exception):
+            await apply_referral_milestones(bot, message.from_user.id)
         await show_invite(message, user_lang(message.from_user.id))
         return
 
@@ -9933,6 +10018,7 @@ def web_admin_state() -> dict:
             "trial_days": trial_days(),
             "invite_bonus": invite_bonus(),
         },
+        "referral_rewards": _milestones.rewards() if _milestones is not None else [],
         "menu_buttons": {name: menu_enabled(name) for name in MENU_ITEMS},
         "log_counts": (
             _log_buffer.counts()
@@ -10494,6 +10580,35 @@ async def web_set_bot_settings(changes: dict) -> tuple[bool, str]:
     return True, "Bot settings saved"
 
 
+async def web_milestone_add(invites: int, days: int, plan: str) -> tuple[bool, str]:
+    """Add one referral milestone reward."""
+    if _milestones is None:
+        return False, "Referral milestones are not loaded"
+    if invites < 1:
+        return False, "Invite count must be 1 or more"
+    if days < 1 or days > 3650:
+        return False, "Days must be between 1 and 3650"
+    plan_key = str(plan).strip().lower()
+    if plan_key not in PLAN_CHOICES or plan_key not in PLANS:
+        return False, "Plan must be premium or vip"
+    if not _milestones.add(invites, days, plan_key):
+        return False, "This invite count already has a reward"
+    if _bot is not None and _stats is not None:
+        asyncio.create_task(_apply_all_referral_milestones())
+    return True, f"Reward added for {invites} invites"
+
+
+async def web_milestone_del(invites: int) -> tuple[bool, str]:
+    """Remove one configured referral milestone reward."""
+    if _milestones is None:
+        return False, "Referral milestones are not loaded"
+    if invites < 1:
+        return False, "Invite count must be 1 or more"
+    if not _milestones.remove(invites):
+        return False, "No reward for this invite count"
+    return True, f"Reward for {invites} invites removed"
+
+
 async def web_set_menu_buttons(changes: dict) -> tuple[bool, str]:
     """Switch the user menu buttons (and their commands) on or off."""
     if _menus is None:
@@ -10840,6 +10955,7 @@ async def main() -> None:
     global _slots, _downloader, _quota, _notes, _bans, _quota_overrides, _subs
     global _quota_notices
     global _referrals
+    global _milestones
     global _premium_settings, _payments, _promos, _trials
     global _premium_requests
     global _stats, _owner_id, _upload_limit, _media_download_limit, _cookies_path
@@ -10886,6 +11002,7 @@ async def main() -> None:
     _quota_overrides = QuotaOverrides(state_dir / "quota_overrides.json")
     _quota_notices = QuotaNotices(state_dir / "quota_notices.json")
     _referrals = ReferralStore(state_dir / "referrals.json")
+    _milestones = ReferralMilestones(state_dir / "referral_milestones.json")
     _premium_settings = PremiumSettings(
         state_dir / "premium.json", cfg.daily_max_downloads
     )
@@ -10964,6 +11081,8 @@ async def main() -> None:
             set_platforms=web_set_platforms,
             set_bot_settings=web_set_bot_settings,
             set_menu_buttons=web_set_menu_buttons,
+            milestone_add=web_milestone_add,
+            milestone_del=web_milestone_del,
             texts=web_texts,
             save_text=web_save_text,
             reset_text=web_reset_text,

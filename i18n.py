@@ -604,6 +604,28 @@ _STRINGS: dict[str, dict[str, str]] = {
             "you got +{per} extra downloads this month."
         ),
     },
+    "invite_next_milestone": {
+        "my": (
+            "🎯 နောက် milestone — {invites} ဦး ဖိတ်ရင် "
+            "<b>{plan}</b> {days} ရက် (နောက်ထပ် {remaining} ဦး)"
+        ),
+        "en": (
+            "🎯 Next milestone — invite {invites} friends for "
+            "<b>{plan}</b> {days} days ({remaining} more to go)"
+        ),
+    },
+    "referral_milestone_reached": {
+        "my": (
+            "🎉 <b>မိတ်ဆက် milestone ရပြီ!</b>\n\n"
+            "သူငယ်ချင်း {invites} ဦး ဖိတ်ခဲ့လို့ "
+            "<b>{plan}</b> {days} ရက် — {until} အထိ ရပါပြီ။"
+        ),
+        "en": (
+            "🎉 <b>Referral milestone reached!</b>\n\n"
+            "You invited {invites} friend(s) and earned "
+            "<b>{plan}</b> for {days} days — valid until {until}."
+        ),
+    },
     "history_header": {
         "my": "🕘 <b>မှတ်တမ်း</b>\n\nပြန်ဒေါင်းလုဒ်လုပ်ချင်တာကို ရွေးပါ။",
         "en": "🕘 <b>Your history</b>\n\nPick one to download again.",

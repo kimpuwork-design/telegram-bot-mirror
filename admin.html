@@ -313,6 +313,7 @@ const SETTINGS_POSTS = new Set([
   "api/free", "api/plan", "api/plan/add", "api/plan/del", "api/platforms",
   "api/payment-account", "api/qr", "api/qr/delete", "api/cookies",
   "api/cookies/delete", "api/bot-settings", "api/menu-buttons",
+  "api/milestones/add", "api/milestones/del",
 ]);
 
 async function post(path, body) {
@@ -1342,6 +1343,36 @@ function renderSettings(d) {
     esc(bs.invite_bonus == null ? 0 : bs.invite_bonus) + '"></div>' +
     '<button class="btn primary" id="bot-settings-save">သိမ်း</button></div></div>';
 
+  const rewards = d.referral_rewards || [];
+  let rewardsHtml =
+    '<div class="card"><h2>🎯 မိတ်ဆက် Milestone ဆုများ</h2>' +
+    '<p class="muted tiny" style="margin:0 0 8px">' +
+    'ဖိတ်ခဲ့တဲ့ဦးရေ သတ်မှတ်ချက်နဲ့ ပြည့်တာနဲ့ သက်တမ်း အလိုအလျောက် ပေးပါမယ်။ ' +
+    'ဖျက်လိုက်လည်း ရပြီးသား ရက်တွေ မလျှော့ပါ။</p>';
+  if (!rewards.length) {
+    rewardsHtml += '<p class="empty">မသတ်မှတ်ရသေးပါ။</p>';
+  } else {
+    rewardsHtml += '<table><tr><th>ဖိတ်ဦးရေ</th><th>ဆု</th><th></th></tr>';
+    for (const r of rewards) {
+      const planLabel = r.plan === "vip" ? "VIP" : "Premium";
+      rewardsHtml += '<tr><td>' + esc(r.invites) + ' ဦး</td><td>' +
+        planLabel + ' ' + esc(r.days) + ' ရက်</td>' +
+        '<td style="text-align:right">' +
+        '<button class="btn danger" data-reward-del="' + esc(r.invites) + '">ဖျက်</button>' +
+        '</td></tr>';
+    }
+    rewardsHtml += '</table>';
+  }
+  rewardsHtml += '<div class="row" style="margin-top:8px">' +
+    '<div class="field"><label>ဖိတ်ဦးရေ</label>' +
+    '<input id="reward-invites" type="number" min="1" placeholder="3"></div>' +
+    '<div class="field"><label>ရက်</label>' +
+    '<input id="reward-days" type="number" min="1" max="3650" placeholder="3"></div>' +
+    '<div class="field"><label>အစီအစဉ်</label><select id="reward-plan">' +
+    '<option value="premium">Premium</option><option value="vip">VIP</option></select></div>' +
+    '<button class="btn primary" id="reward-add">ထည့်</button></div></div>';
+  html += rewardsHtml;
+
   const mb = d.menu_buttons || {};
   const menuItems = [
     ["settings", "⚙️ သတ်မှတ်ချက်"],
@@ -1475,6 +1506,17 @@ function renderSettings(d) {
       });
     };
   }
+  const rewardAdd = document.getElementById("reward-add");
+  if (rewardAdd) {
+    rewardAdd.onclick = () => post("api/milestones/add", {
+      invites: document.getElementById("reward-invites").value,
+      days: document.getElementById("reward-days").value,
+      plan: document.getElementById("reward-plan").value,
+    });
+  }
+  document.querySelectorAll("[data-reward-del]").forEach(btn => {
+    btn.onclick = () => post("api/milestones/del", { invites: btn.dataset.rewardDel });
+  });
   const menuSave = document.getElementById("menu-save");
   if (menuSave) {
     menuSave.onclick = () => {

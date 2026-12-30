@@ -48,6 +48,8 @@ PROVIDER_METHODS = (
     "set_platforms",
     "set_bot_settings",
     "set_menu_buttons",
+    "milestone_add",
+    "milestone_del",
     "texts",
     "save_text",
     "reset_text",
@@ -549,6 +551,31 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
         ok, message = await provider.set_menu_buttons(body)
         return _result(ok, message)
 
+    async def milestone_add(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        invites = _whole(body, "invites")
+        days = _whole(body, "days")
+        if invites is None or invites < 1:
+            return _result(False, "invites must be a whole number")
+        if days is None or days < 1:
+            return _result(False, "days must be a whole number")
+        ok, message = await provider.milestone_add(
+            invites, days, str(body.get("plan", ""))
+        )
+        return _result(ok, message)
+
+    async def milestone_del(request: web.Request) -> web.StreamResponse:
+        body = await _read_json(request)
+        if body is None:
+            return _result(False, "JSON body expected")
+        invites = _whole(body, "invites")
+        if invites is None or invites < 1:
+            return _result(False, "invites must be a whole number")
+        ok, message = await provider.milestone_del(invites)
+        return _result(ok, message)
+
     async def texts(request: web.Request) -> web.StreamResponse:
         return web.json_response({"ok": True, "data": provider.texts()})
 
@@ -610,6 +637,8 @@ def make_app(provider: AdminProvider, password: str) -> web.Application:
     app.router.add_post("/api/platforms", set_platforms)
     app.router.add_post("/api/bot-settings", set_bot_settings)
     app.router.add_post("/api/menu-buttons", set_menu_buttons)
+    app.router.add_post("/api/milestones/add", milestone_add)
+    app.router.add_post("/api/milestones/del", milestone_del)
     app.router.add_get("/api/texts", texts)
     app.router.add_post("/api/texts/save", save_text)
     app.router.add_post("/api/texts/reset", reset_text)
