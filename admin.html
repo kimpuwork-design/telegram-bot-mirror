@@ -245,7 +245,7 @@
 <div id="toast"></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
-const app = { data: null, user: null, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "", railwayBusy: false, payReasons: {}, settingsTouched: false };
+const app = { data: null, user: null, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "", railwayBusy: false, payReasons: {}, settingsTouched: false, promoDraft: { code: "", percent: "10", uses: "", days: "" }, promoEdits: {} };
 let reloadTimer = null;
 
 const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
@@ -1062,11 +1062,23 @@ function renderSubs(d) {
 function renderPromos(d) {
   const codes = d.promos || [];
   const usage = d.promo_usage || [];
+  const draft = app.promoDraft || { code: "", percent: "10", uses: "", days: "" };
+  app.promoDraft = draft;
+  const edits = app.promoEdits || {};
+  app.promoEdits = edits;
+  const knownCodes = new Set(codes.map(c => c.code));
+  for (const key of Object.keys(edits)) {
+    if (!knownCodes.has(key)) delete edits[key];
+  }
   let html = '<div class="card"><h2>🎟 ပရိုမိုကုဒ် အသစ်</h2><div class="row">' +
-    '<div class="field"><label>ကုဒ်</label><input id="promo-code" type="text" placeholder="SAVE10"></div>' +
-    '<div class="field"><label>လျှော့ %</label><input id="promo-percent" type="number" min="1" max="99" value="10"></div>' +
-    '<div class="field"><label>အကြိမ်</label><input id="promo-uses" type="number" min="1" placeholder="မကန့်သတ်"></div>' +
-    '<div class="field"><label>ရက်</label><input id="promo-days" type="number" min="1" placeholder="မကုန်"></div>' +
+    '<div class="field"><label>ကုဒ်</label><input id="promo-code" type="text" placeholder="SAVE10" value="' +
+    esc(draft.code) + '"></div>' +
+    '<div class="field"><label>လျှော့ %</label><input id="promo-percent" type="number" min="1" max="99" value="' +
+    esc(draft.percent) + '"></div>' +
+    '<div class="field"><label>အကြိမ်</label><input id="promo-uses" type="number" min="1" placeholder="မကန့်သတ်" value="' +
+    esc(draft.uses) + '"></div>' +
+    '<div class="field"><label>ရက်</label><input id="promo-days" type="number" min="1" placeholder="မကုန်" value="' +
+    esc(draft.days) + '"></div>' +
     '<button class="btn primary" id="promo-add">ထည့်</button></div></div>';
   html += '<div class="card"><h2>ကုဒ်များ <small>' + codes.length + ' ခု</small></h2>';
   if (!codes.length) {
@@ -1074,7 +1086,9 @@ function renderPromos(d) {
   } else {
     html += '<table><tr><th>ကုဒ်</th><th>%</th><th>အသုံးပြု</th><th>ကျန်ရှိ</th><th>သက်တမ်း</th><th></th></tr>';
     for (const c of codes) {
-      const rem = c.remaining == null ? '' : String(c.remaining);
+      const edit = edits[c.code];
+      const rem = edit ? edit.rem : (c.remaining == null ? '' : String(c.remaining));
+      const exp = edit ? edit.exp : String(c.expires || '');
       const used = c.max_uses == null
         ? esc(c.used)
         : esc(c.used) + ' / ' + esc(c.max_uses);
@@ -1083,7 +1097,7 @@ function renderPromos(d) {
         '%</td><td>' + used + '</td>' +
         '<td><input type="number" min="0" data-rem="' + esc(c.code) + '" value="' + esc(rem) +
         '" placeholder="မကန့်သတ်" style="width:88px"></td>' +
-        '<td><input type="date" data-exp="' + esc(c.code) + '" value="' + esc(c.expires || '') + '"></td>' +
+        '<td><input type="date" data-exp="' + esc(c.code) + '" value="' + esc(exp) + '"></td>' +
         '<td style="text-align:right; white-space:nowrap">' +
         '<button class="btn" data-save="' + esc(c.code) + '">သိမ်း</button> ' +
         '<button class="btn danger" data-del="' + esc(c.code) + '">ဖျက်</button></td></tr>';
@@ -1104,29 +1118,63 @@ function renderPromos(d) {
   }
   html += '</div>';
   document.getElementById("promos").innerHTML = html;
+  const bindDraft = (id, key) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.oninput = () => { app.promoDraft[key] = el.value; };
+  };
+  bindDraft("promo-code", "code");
+  bindDraft("promo-percent", "percent");
+  bindDraft("promo-uses", "uses");
+  bindDraft("promo-days", "days");
+  const rowDraft = code => {
+    const current = codes.find(c => c.code === code);
+    if (!app.promoEdits[code]) {
+      app.promoEdits[code] = {
+        rem: current && current.remaining != null ? String(current.remaining) : "",
+        exp: current ? String(current.expires || "") : "",
+      };
+    }
+    return app.promoEdits[code];
+  };
+  document.querySelectorAll("[data-rem]").forEach(input => {
+    input.oninput = () => { rowDraft(input.dataset.rem).rem = input.value; };
+  });
+  document.querySelectorAll("[data-exp]").forEach(input => {
+    input.oninput = () => { rowDraft(input.dataset.exp).exp = input.value; };
+  });
   const addBtn = document.getElementById("promo-add");
   if (addBtn) {
-    addBtn.onclick = () => post("api/promos/add", {
-      code: document.getElementById("promo-code").value,
-      percent: document.getElementById("promo-percent").value,
-      uses: document.getElementById("promo-uses").value,
-      days: document.getElementById("promo-days").value,
-    });
+    addBtn.onclick = async () => {
+      const res = await post("api/promos/add", {
+        code: document.getElementById("promo-code").value,
+        percent: document.getElementById("promo-percent").value,
+        uses: document.getElementById("promo-uses").value,
+        days: document.getElementById("promo-days").value,
+      });
+      if (res.ok) app.promoDraft = { code: "", percent: "10", uses: "", days: "" };
+    };
   }
   document.querySelectorAll("[data-save]").forEach(btn => {
-    btn.onclick = () => {
+    btn.onclick = async () => {
       const row = btn.closest("tr");
       const rem = row ? row.querySelector("[data-rem]") : null;
       const exp = row ? row.querySelector("[data-exp]") : null;
-      post("api/promos/edit", {
-        code: btn.dataset.save,
+      const code = btn.dataset.save;
+      const res = await post("api/promos/edit", {
+        code: code,
         remaining: rem ? rem.value : "",
         expires: exp ? exp.value : "",
       });
+      if (res.ok) delete app.promoEdits[code];
     };
   });
   document.querySelectorAll("[data-del]").forEach(btn => {
-    btn.onclick = () => post("api/promos/del", { code: btn.dataset.del });
+    btn.onclick = async () => {
+      const code = btn.dataset.del;
+      const res = await post("api/promos/del", { code: code });
+      if (res.ok) delete app.promoEdits[code];
+    };
   });
 }
 
