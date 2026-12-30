@@ -22,6 +22,8 @@ FREE_DEFAULT_LIMIT = 10
 TRIAL_DAYS = 3
 GIFT_PLAN_CHOICES = ("premium", "vip")
 MAX_GIFT_DAYS = 3650
+MAX_SUB_DAYS = 3650
+MAX_PROMO_DAYS = 3650
 MYANMAR_TZ = timezone(timedelta(hours=6, minutes=30))
 
 
@@ -573,6 +575,11 @@ class SubscriptionStore:
     def grant(self, user_id: int, plan_key: str, days: int) -> str:
         """Give this user the plan for a number of days, adding to days left."""
         plan = PLANS[plan_key]
+        try:
+            span = int(days)
+        except (TypeError, ValueError):
+            span = 1
+        span = max(1, min(span, MAX_SUB_DAYS))
         now = datetime.now(timezone.utc)
         start = now
         with self._lock:
@@ -587,7 +594,7 @@ class SubscriptionStore:
                     previous = previous.replace(tzinfo=timezone.utc)
                 if previous > now:
                     start = previous
-        until_text = (start + timedelta(days=days)).isoformat(timespec="seconds")
+        until_text = (start + timedelta(days=span)).isoformat(timespec="seconds")
         with self._lock:
             self._data[str(user_id)] = {
                 "plan": plan_key,

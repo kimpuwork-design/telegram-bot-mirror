@@ -1300,7 +1300,7 @@ function renderPromos(d) {
     esc(draft.percent) + '"></div>' +
     '<div class="field"><label>အကြိမ်</label><input id="promo-uses" type="number" min="1" placeholder="မကန့်သတ်" value="' +
     esc(draft.uses) + '"></div>' +
-    '<div class="field"><label>ရက်</label><input id="promo-days" type="number" min="1" placeholder="မကုန်" value="' +
+    '<div class="field"><label>ရက်</label><input id="promo-days" type="number" min="1" max="3650" placeholder="မကုန်" value="' +
     esc(draft.days) + '"></div>' +
     '<button class="btn primary" id="promo-add">ထည့်</button></div></div>';
   html += '<div class="card"><h2>ကုဒ်များ <small>' + codes.length + ' ခု</small></h2>';
@@ -1792,10 +1792,10 @@ function renderSettings(d) {
     (bs.error_alert_last ? ' နောက်ဆုံးပို့ — ' + esc(fmtTime(bs.error_alert_last)) : '') +
     '</p><div class="row" style="margin-top:8px">' +
     '<div class="field"><label>အလိုအလျောက်ဖျက် မိနစ် (0 = ပိတ်)</label>' +
-    '<input id="bot-autodelete" type="number" min="0" value="' +
+    '<input id="bot-autodelete" type="number" min="0" max="43200" value="' +
     esc(bs.autodelete_minutes == null ? 0 : bs.autodelete_minutes) + '"></div>' +
     '<div class="field"><label>အခမဲ့ trial ရက် (0 = ပိတ်)</label>' +
-    '<input id="bot-trial" type="number" min="0" value="' +
+    '<input id="bot-trial" type="number" min="0" max="3650" value="' +
     esc(bs.trial_days == null ? 0 : bs.trial_days) + '"></div>' +
     '<div class="field"><label>Invite အပိုဒေါင်းလုဒ်</label>' +
     '<input id="bot-invite" type="number" min="0" value="' +

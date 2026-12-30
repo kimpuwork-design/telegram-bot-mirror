@@ -9,6 +9,9 @@ from pathlib import Path
 from premium import TRIAL_DAYS
 from referrals import BONUS_PER_INVITE
 
+MAX_TRIAL_DAYS = 3650
+MAX_AUTODELETE_MINUTES = 30 * 24 * 60
+
 
 def _nonneg(value: object, default: int) -> int:
     if isinstance(value, bool):
@@ -55,8 +58,13 @@ class BotSettings:
     def _apply(self) -> None:
         self._maintenance = self._data.get("maintenance") is True
         self._group_auto = self._data.get("group_auto") is True
-        self._autodelete_minutes = _nonneg(self._data.get("autodelete_minutes"), 0)
-        self._trial_days = _nonneg(self._data.get("trial_days"), TRIAL_DAYS)
+        self._autodelete_minutes = min(
+            _nonneg(self._data.get("autodelete_minutes"), 0),
+            MAX_AUTODELETE_MINUTES,
+        )
+        self._trial_days = min(
+            _nonneg(self._data.get("trial_days"), TRIAL_DAYS), MAX_TRIAL_DAYS
+        )
         self._invite_bonus = _nonneg(self._data.get("invite_bonus"), BONUS_PER_INVITE)
         self._error_alert = self._data.get("error_alert") is True
         self._error_alert_last = str(self._data.get("error_alert_last", "") or "")
@@ -121,10 +129,12 @@ class BotSettings:
         self._store("group_auto", bool(on))
 
     def set_autodelete(self, minutes: int) -> None:
-        self._store("autodelete_minutes", max(0, minutes))
+        self._store(
+            "autodelete_minutes", min(max(0, minutes), MAX_AUTODELETE_MINUTES)
+        )
 
     def set_trial_days(self, days: int) -> None:
-        self._store("trial_days", max(0, days))
+        self._store("trial_days", min(max(0, days), MAX_TRIAL_DAYS))
 
     def set_invite_bonus(self, count: int) -> None:
         self._store("invite_bonus", max(0, count))
@@ -146,6 +156,10 @@ class BotSettings:
             for name in ("autodelete_minutes", "trial_days", "invite_bonus"):
                 if name in changes:
                     value = max(0, int(str(changes[name]).strip()))
+                    if name == "autodelete_minutes":
+                        value = min(value, MAX_AUTODELETE_MINUTES)
+                    elif name == "trial_days":
+                        value = min(value, MAX_TRIAL_DAYS)
                     setattr(self, "_" + name, value)
                     self._data[name] = value
             self._save()

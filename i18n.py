@@ -1589,6 +1589,10 @@ _STRINGS: dict[str, dict[str, str]] = {
             "To remove — /remsub &lt;user_id&gt; · To list — /subs"
         ),
     },
+    "grant_sub_bad_days": {
+        "my": "❌ ရက်က 1 မှ 3650 အတွင်း ဖြစ်ရမယ်။",
+        "en": "❌ Days must be between 1 and 3650.",
+    },
     "grant_sub_done": {
         "my": "✅ <code>{user_id}</code> — <b>{plan}</b> {days} ရက် ({until} အထိ) ပေးပြီးပါပြီ။",
         "en": "✅ <code>{user_id}</code> — <b>{plan}</b> for {days} days (until {until}).",
@@ -1870,8 +1874,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "❌ The percent must be between 1 and 99.",
     },
     "promocode_bad_limit": {
-        "my": "❌ အကြိမ်နဲ့ ရက်ကို 1 နဲ့အထက် ကိန်းဂဏန်းနဲ့ ထည့်ပါ။",
-        "en": "❌ Uses and days must be whole numbers of 1 or more.",
+        "my": "❌ အကြိမ်နဲ့ ရက်ကို 1 မှ 3650 အတွင်း ကိန်းဂဏန်းနဲ့ ထည့်ပါ။",
+        "en": "❌ Uses must be 1 or more and days must be between 1 and 3650.",
     },
     "promocode_uses_part": {
         "my": " · {remaining}/{max_uses} ကြိမ်",

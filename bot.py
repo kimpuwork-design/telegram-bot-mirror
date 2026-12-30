@@ -59,7 +59,7 @@ import i18n
 import telegram_user
 from telegram_user import Account, AccountError, PasswordNeeded
 from bans import BanStore
-from botsettings import BotSettings
+from botsettings import MAX_AUTODELETE_MINUTES, MAX_TRIAL_DAYS, BotSettings
 from chatstore import MAX_FOLLOWS, ChatNotes
 from feedback import FeedbackStore
 from quickreplies import ReplyTemplates
@@ -69,6 +69,8 @@ from quota import MonthlyQuota, QuotaNotices, QuotaOverrides, Usage
 from premium import (
     GIFT_PLAN_CHOICES,
     MAX_GIFT_DAYS,
+    MAX_PROMO_DAYS,
+    MAX_SUB_DAYS,
     PAYMENT_METHODS,
     PLAN_ORDER,
     PLAN_PLATFORMS,
@@ -6314,7 +6316,7 @@ async def on_message(message: Message, bot: Bot) -> None:
                     days = int(pieces[5])
                 except ValueError:
                     days = 0
-                if days < 1:
+                if days < 1 or days > MAX_PROMO_DAYS:
                     await message.reply(i18n.t(lang, "promocode_bad_limit"))
                     return
             expires = ""
@@ -6628,6 +6630,9 @@ async def on_message(message: Message, bot: Bot) -> None:
             if target_id <= 0 or days <= 0:
                 await message.reply(i18n.t(lang, "grant_sub_usage"))
                 return
+            if days > MAX_SUB_DAYS:
+                await message.reply(i18n.t(lang, "grant_sub_bad_days"))
+                return
             until = _subs.grant(target_id, plan_key, days)
             await message.reply(
                 i18n.t(
@@ -6846,7 +6851,7 @@ async def on_message(message: Message, bot: Bot) -> None:
             minutes = int(raw)
         except ValueError:
             minutes = -1
-        if minutes < 0:
+        if minutes < 0 or minutes > MAX_AUTODELETE_MINUTES:
             await message.reply(
                 i18n.t(lang, "autodelete_usage", minutes=_autodelete_minutes)
             )
@@ -10215,6 +10220,8 @@ async def web_promo_add(
         return False, "Promo codes are not loaded"
     if uses < 0 or days < 0:
         return False, "Uses and days must be 0 or more"
+    if days > MAX_PROMO_DAYS:
+        return False, f"Days must be between 0 and {MAX_PROMO_DAYS}"
     expires = ""
     if days:
         expires = (myanmar_now().date() + timedelta(days=days)).isoformat()
@@ -10772,6 +10779,13 @@ async def web_set_bot_settings(changes: dict) -> tuple[bool, str]:
                 return False, f"{name} must be a whole number"
             if number < 0:
                 return False, f"{name} must be 0 or more"
+            if name == "autodelete_minutes" and number > MAX_AUTODELETE_MINUTES:
+                return (
+                    False,
+                    f"{name} must be between 0 and {MAX_AUTODELETE_MINUTES}",
+                )
+            if name == "trial_days" and number > MAX_TRIAL_DAYS:
+                return False, f"{name} must be between 0 and {MAX_TRIAL_DAYS}"
             updates[name] = number
     if not updates:
         return False, "Nothing to change"
