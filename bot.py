@@ -1492,7 +1492,7 @@ async def show_usage(message: Message, lang: str, user_id: int | None = None) ->
             count=usage.count,
             used_mb=used_mb,
             plan=plan[0].name if plan is not None else i18n.t(lang, "free_plan_name"),
-            until=plan[1][:10] if plan is not None else "-",
+            until=myanmar_date_text(plan[1]) if plan is not None else "-",
         )
         await message.reply(text, disable_web_page_preview=True)
         return
@@ -1509,7 +1509,7 @@ async def show_usage(message: Message, lang: str, user_id: int | None = None) ->
             lang,
             "usage_plan_line",
             plan=plan[0].name,
-            until=plan[1][:10],
+            until=myanmar_date_text(plan[1]),
             limit=plan_limit_text(plan[0], lang),
         )
     if not usage.allowed:
@@ -1794,7 +1794,12 @@ def premium_status_line(user_id: int, lang: str) -> str:
     plan = active_subscription(user_id)
     if plan is None:
         return ""
-    return i18n.t(lang, "premium_status_line", plan=plan[0].name, until=plan[1][:10])
+    return i18n.t(
+        lang,
+        "premium_status_line",
+        plan=plan[0].name,
+        until=myanmar_date_text(plan[1]),
+    )
 
 
 def promo_percent(user_id: int) -> tuple[str, int] | None:
@@ -1960,6 +1965,18 @@ def payment_time_text(raw: object) -> str:
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
     return moment.astimezone(MYANMAR_TZ).strftime("%Y-%m-%d %H:%M")
+
+
+def myanmar_date_text(raw: object) -> str:
+    """A UTC timestamp's date shown in Myanmar time, the way the panel shows it."""
+    text = str(raw or "")
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        return text[:10]
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(MYANMAR_TZ).strftime("%Y-%m-%d")
 
 
 def payment_lines_text(
@@ -2469,7 +2486,7 @@ async def on_premium_trial(callback: CallbackQuery) -> None:
             lang,
             "premium_trial_started",
             plan=PLANS[plan_key].name,
-            until=until[:10],
+            until=myanmar_date_text(until),
         )
     )
     await callback.message.answer(
@@ -2612,7 +2629,7 @@ async def apply_payment_decision(
                     request["lang"],
                     "premium_activated",
                     plan=plan.name,
-                    until=until[:10],
+                    until=myanmar_date_text(until),
                 ),
             )
         await clear_request_markup(bot, request)
@@ -2680,9 +2697,12 @@ async def on_premium_decide(callback: CallbackQuery, bot: Bot) -> None:
     if kind == "expired":
         await callback.answer(i18n.t(lang, "premium_expired"), show_alert=True)
         return
-    await callback.answer(i18n.t(lang, "premium_approved_note", until=until[:10]))
+    await callback.answer(
+        i18n.t(lang, "premium_approved_note", until=myanmar_date_text(until))
+    )
     await mark_premium_request(
-        callback.message, i18n.t(lang, "premium_approved_note", until=until[:10])
+        callback.message,
+        i18n.t(lang, "premium_approved_note", until=myanmar_date_text(until)),
     )
 
 
@@ -5334,7 +5354,12 @@ async def notify_premium_notices(bot: Bot) -> None:
             await send_with_flood_wait(
                 bot.send_message,
                 user_id,
-                i18n.t(lang, "premium_expiring", plan=plan_name, until=until[:10]),
+                i18n.t(
+                    lang,
+                    "premium_expiring",
+                    plan=plan_name,
+                    until=myanmar_date_text(until),
+                ),
             )
     for user_id, plan_name in expired:
         if _notes is not None:
@@ -6238,7 +6263,7 @@ async def on_message(message: Message, bot: Bot) -> None:
                     user_id=target_id,
                     plan=PLANS[plan_key].name,
                     days=days,
-                    until=until[:10],
+                    until=myanmar_date_text(until),
                 )
             )
             return
@@ -6273,7 +6298,7 @@ async def on_message(message: Message, bot: Bot) -> None:
                 index=index,
                 user_id=user_id,
                 plan=plan.name,
-                until=until[:10],
+                until=myanmar_date_text(until),
             )
             if used + len(line) + 1 > 3500:
                 break
@@ -9827,7 +9852,7 @@ async def web_decide_payment(
     if kind == "expired":
         return False, "Request is no longer pending"
     if kind == "ok":
-        return True, f"Approved until {until[:10]}"
+        return True, f"Approved until {myanmar_date_text(until)}"
     return True, "Rejected and reason sent"
 
 
@@ -9987,7 +10012,7 @@ async def web_grant_sub(user_id: int, days: int, plan: str) -> tuple[bool, str]:
     if days <= 0 or days > 3650:
         return False, "Days must be between 1 and 3650"
     until = _subs.grant(user_id, plan, days)
-    return True, f"{PLANS[plan].name} until {until[:10]}"
+    return True, f"{PLANS[plan].name} until {myanmar_date_text(until)}"
 
 
 async def web_remove_sub(user_id: int) -> tuple[bool, str]:
