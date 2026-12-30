@@ -4043,6 +4043,7 @@ async def continue_login(message: Message, text: str, lang: str) -> None:
             return
         state["api_hash"] = value
         state["step"] = "phone"
+        await hide_message(message)
         await message.reply(i18n.t(lang, "tglogin_ask_phone"))
         return
 

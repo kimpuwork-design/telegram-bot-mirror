@@ -230,6 +230,8 @@ class DailyGrowth:
             self._save()
 
     def add_money(self, amount: int | float, currency: str) -> None:
+        if isinstance(amount, float) and not math.isfinite(amount):
+            return
         with self._lock:
             entry = self._day()
             if currency == "Ks":

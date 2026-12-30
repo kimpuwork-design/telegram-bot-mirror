@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import threading
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -146,7 +147,14 @@ def usdt_text(value: object) -> str | None:
         amount = float(cleaned)
     except (TypeError, ValueError):
         return None
-    return cleaned if amount > 0 else None
+    return cleaned if amount > 0 and math.isfinite(amount) else None
+
+
+def _finite_number(value: object) -> bool:
+    """True for a real number that JSON and the panel can both carry."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return not isinstance(value, float) or math.isfinite(value)
 
 
 def clean_plan_key(text: object) -> str:
@@ -690,7 +698,17 @@ class PaymentLog:
             return []
         if not isinstance(raw, list):
             return []
-        return [item for item in raw if isinstance(item, dict)]
+        entries: list[dict] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            entry = dict(item)
+            for name in ("amount", "discount"):
+                value = entry.get(name)
+                if isinstance(value, float) and not math.isfinite(value):
+                    entry[name] = 0
+            entries.append(entry)
+        return entries
 
     def _save(self) -> None:
         try:
@@ -714,6 +732,10 @@ class PaymentLog:
         slip: str = "",
     ) -> None:
         """Add one approved payment with its amount and the time it was approved."""
+        if isinstance(amount, float) and not math.isfinite(amount):
+            amount = 0
+        if isinstance(discount, float) and not math.isfinite(discount):
+            discount = 0
         entry = {
             "user_id": user_id,
             "plan": plan,
@@ -744,6 +766,10 @@ class PaymentLog:
         slip: str = "",
     ) -> None:
         """Add one rejected payment request with the reason the owner gave."""
+        if isinstance(amount, float) and not math.isfinite(amount):
+            amount = 0
+        if isinstance(discount, float) and not math.isfinite(discount):
+            discount = 0
         entry = {
             "user_id": user_id,
             "plan": plan,
@@ -799,7 +825,7 @@ class PaymentLog:
             bucket["count"] += 1
             amount = entry.get("amount")
             currency = entry.get("currency")
-            if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+            if not _finite_number(amount):
                 return
             if currency == "Ks":
                 bucket["Ks"] += int(amount)
@@ -864,7 +890,7 @@ class PaymentLog:
             bucket["count"] += 1
             amount = entry.get("amount")
             currency = entry.get("currency")
-            if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+            if not _finite_number(amount):
                 continue
             if currency == "Ks":
                 bucket["Ks"] += int(amount)
@@ -902,7 +928,7 @@ class PaymentLog:
             bucket = buckets[code]
             bucket["count"] += 1
             discount = entry.get("discount", 0)
-            if isinstance(discount, bool) or not isinstance(discount, (int, float)):
+            if not _finite_number(discount):
                 continue
             currency = entry.get("currency")
             if currency == "Ks":
