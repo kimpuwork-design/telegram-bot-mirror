@@ -13,12 +13,17 @@ class LogBuffer(logging.Handler):
     """Keeps the newest warnings and errors in memory, for the owner's panel."""
 
     def __init__(self, capacity: int = MAX_ENTRIES) -> None:
-        super().__init__(level=logging.WARNING)
+        super().__init__(level=logging.INFO)
+        self._polling: dict | None = None
+        self._failures = 0
         self.capacity = capacity
         self._lock = threading.Lock()
         self._entries: list[dict] = []
 
     def emit(self, record: logging.LogRecord) -> None:
+        dispatcher = record.name == "aiogram.dispatcher"
+        if record.levelno < logging.WARNING and not dispatcher:
+            return
         try:
             message = record.getMessage()
         except Exception:
@@ -33,6 +38,27 @@ class LogBuffer(logging.Handler):
             "message": message[:500],
         }
         with self._lock:
+            previous = self._polling
+            if dispatcher and message.startswith("Failed to fetch updates - Telegram") and message.startswith((
+                "Failed to fetch updates - TelegramNetworkError:",
+                "Failed to fetch updates - TelegramServerError:",
+            )):
+                self._failures += 1
+                entry["message"] = f"Telegram ပြန်ချိတ်နေသည် ({self._failures} ကြိမ် မအောင်မြင်) — {message[:350]}"
+                self._polling = entry
+            elif dispatcher and previous and message.startswith("Connection established"):
+                entry["level"] = "WARNING"
+                entry["message"] = f"Telegram ပြန်ချိတ်ပြီးပါပြီ ({self._failures} ကြိမ် မအောင်မြင်ခဲ့ပါ) — {previous['message'].partition(' — ')[2]}"
+                self._failures = 0
+                self._polling = None
+            elif record.levelno < logging.WARNING:
+                return
+            elif dispatcher and previous and message.startswith("Sleep for ") and "try again" in message:
+                return
+            else:
+                previous = None
+            if previous is not None:
+                self._entries = [item for item in self._entries if item is not previous]
             self._entries.append(entry)
             if len(self._entries) > self.capacity:
                 del self._entries[:-self.capacity]
