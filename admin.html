@@ -245,7 +245,7 @@
 <div id="toast"></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
-const app = { data: null, user: null, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "", railwayBusy: false };
+const app = { data: null, user: null, payFilter: "", subFilter: "", announce: null, schedule: null, textFilter: "", railwayBusy: false, payReasons: {} };
 let reloadTimer = null;
 
 const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
@@ -657,7 +657,8 @@ function renderPayments(d) {
         (p.promo ? ' · promo ' + esc(p.promo) + ' ' + esc(p.percent) + '%' : '') + '</div>' +
         slipBox +
         '<div class="row" style="margin-top:8px"><div class="field">' +
-        '<input data-reason="' + esc(p.token) + '" type="text" placeholder="ပယ်ရတဲ့ အကြောင်းပြချက်"></div></div>' +
+        '<input data-reason="' + esc(p.token) + '" type="text" placeholder="ပယ်ရတဲ့ အကြောင်းပြချက်" value="' +
+        esc(app.payReasons[p.token] || "") + '"></div></div>' +
         '<div class="row" style="margin-top:10px">' +
         '<button class="btn ok" data-decide="' + esc(p.token) + '" data-action="ok">✅ အတည်ပြု</button>' +
         '<button class="btn danger" data-decide="' + esc(p.token) + '" data-action="no">❌ ပယ်</button>' +
@@ -719,18 +720,27 @@ function renderPayments(d) {
   html += '</div>';
 
   document.getElementById("payments").innerHTML = html;
+  const pendingTokens = new Set(pay.pending.map(p => p.token));
+  for (const key of Object.keys(app.payReasons)) {
+    if (!pendingTokens.has(key)) delete app.payReasons[key];
+  }
+  document.querySelectorAll("[data-reason]").forEach(input => {
+    input.oninput = () => { app.payReasons[input.dataset.reason] = input.value; };
+  });
   document.querySelectorAll("[data-decide]").forEach(btn => {
-    btn.onclick = () => {
-      const body = { token: btn.dataset.decide, action: btn.dataset.action };
+    btn.onclick = async () => {
+      const token = btn.dataset.decide;
+      const body = { token, action: btn.dataset.action };
       if (btn.dataset.action === "no") {
-        const input = document.querySelector('[data-reason="' + btn.dataset.decide + '"]');
+        const input = document.querySelector('[data-reason="' + token + '"]');
         body.reason = input ? input.value : "";
         if (!body.reason.trim()) {
           toast("ပယ်ရတဲ့ အကြောင်းပြချက် ရိုက်ထည့်ပါ", true);
           return;
         }
       }
-      post("api/payments/decide", body);
+      const res = await post("api/payments/decide", body);
+      if (res.ok) delete app.payReasons[token];
     };
   });
   const filterInput = document.getElementById("pay-filter");
