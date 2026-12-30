@@ -882,7 +882,14 @@ function renderUsers(d) {
           body: JSON.stringify({ user_id: value }),
         });
         const data = await res.json();
-        if (!data.ok) { toast(data.message || "မတွေ့ပါ", true); return; }
+        if (!data.ok) {
+          app.user = null;
+          render();
+          const box = document.getElementById("user-id");
+          if (box) box.value = value;
+          toast(data.message || "မတွေ့ပါ", true);
+          return;
+        }
         app.user = data.data;
         render();
       } catch (err) { toast("Network error", true); }
