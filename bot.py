@@ -3065,7 +3065,7 @@ _today_done: dict[int, tuple[str, set[str]]] = {}
 
 
 def today_key() -> str:
-    return time.strftime("%Y-%m-%d")
+    return myanmar_now().strftime("%Y-%m-%d")
 
 
 def mark_downloaded_today(user_id: int, url: str) -> None:
