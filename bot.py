@@ -3000,6 +3000,7 @@ async def show_queue(message: Message, lang: str, user_id: int) -> None:
     assert _slots is not None
     running, waiting = _slots.snapshot()
     is_owner = _owner_id is not None and user_id == _owner_id
+    queue_positions = {id(entry): pos for pos, entry in enumerate(waiting, 1)}
     if not is_owner:
         running = [entry for entry in running if entry.owner == user_id]
         waiting = [entry for entry in waiting if entry.owner == user_id]
@@ -3034,11 +3035,12 @@ async def show_queue(message: Message, lang: str, user_id: int) -> None:
         if used + len(header) + 1 <= 3500:
             lines += ["", header]
             used += len(header) + 1
-            for position, entry in enumerate(waiting, 1):
+            for entry in waiting:
                 name = queue_item_title(entry.progress, entry.title)
                 shown = name
                 if is_owner:
                     shown += i18n.t(lang, "queue_owner", user_id=entry.owner)
+                position = entry.progress.queue or queue_positions.get(id(entry), 0)
                 line = i18n.t(
                     lang, "queue_waiting_line", position=position, title=shown
                 )
