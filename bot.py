@@ -7,6 +7,7 @@ import base64
 import binascii
 import contextlib
 import csv
+import hashlib
 import html
 import io
 import json
@@ -207,7 +208,6 @@ _reject_waiting: dict[int, str] = {}
 _promo_codes: dict[int, str] = {}
 _premium_pending: dict[int, dict[str, str]] = {}
 _premium_requests: PendingRequests = PendingRequests()
-_payment_slips: dict[str, str] = {}
 _failed_links: dict[int, list[str]] = {}
 _stats: StatsStore | None = None
 _platform_stats: PlatformStats | None = None
@@ -2016,6 +2016,29 @@ def payment_lines_text(
     return "\n".join(lines), shown
 
 
+def payment_slip_token(file_id: str) -> str:
+    """A short, stable button id for one receipt file id."""
+    return hashlib.sha1(file_id.encode("utf-8")).hexdigest()[:12]
+
+
+def known_payment_slips() -> list[str]:
+    """Every receipt file id the bot can still resend, newest first."""
+    slips: list[str] = []
+    if _payments is not None:
+        slips += [
+            str(entry.get("slip", ""))
+            for entry in _payments.recent(500)
+            if entry.get("slip")
+        ]
+    if _premium_requests is not None:
+        slips += [
+            str(request.get("slip", ""))
+            for request in _premium_requests.values()
+            if request.get("slip")
+        ]
+    return [slip for slip in slips if slip]
+
+
 def payment_slip_keyboard(lang: str, entries: list[dict]) -> InlineKeyboardMarkup | None:
     """A receipt button for each /subhistory record that has a slip."""
     label = i18n.t(lang, "payment_slip_button")
@@ -2024,11 +2047,8 @@ def payment_slip_keyboard(lang: str, entries: list[dict]) -> InlineKeyboardMarku
         file_id = str(entry.get("slip", "") or "")
         if not file_id:
             continue
-        token = secrets.token_hex(6)
-        _payment_slips[token] = file_id
+        token = payment_slip_token(file_id)
         rows.append([button(label, f"slip:{token}")])
-    while len(_payment_slips) > 500:
-        _payment_slips.pop(next(iter(_payment_slips)), None)
     if not rows:
         return None
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -2761,7 +2781,10 @@ async def on_payment_slip(callback: CallbackQuery, bot: Bot) -> None:
         await callback.answer(i18n.t(lang, "admin_denied"), show_alert=True)
         return
     token = callback.data.split(":", 1)[1]
-    file_id = _payment_slips.get(token)
+    file_id = next(
+        (slip for slip in known_payment_slips() if payment_slip_token(slip) == token),
+        "",
+    )
     if not file_id:
         await callback.answer(i18n.t(lang, "payment_slip_missing"), show_alert=True)
         return
