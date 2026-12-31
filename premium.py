@@ -24,6 +24,7 @@ TRIAL_DAYS = 3
 GIFT_PLAN_CHOICES = ("premium", "vip")
 MAX_GIFT_DAYS = 3650
 MAX_SUB_DAYS = 3650
+MAX_UNTIL = datetime(9999, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
 MAX_PROMO_DAYS = 3650
 MYANMAR_TZ = timezone(timedelta(hours=6, minutes=30))
 
@@ -602,7 +603,11 @@ class SubscriptionStore:
                     previous = previous.replace(tzinfo=timezone.utc)
                 if previous > now:
                     start = previous
-        until_text = (start + timedelta(days=span)).isoformat(timespec="seconds")
+        try:
+            end = start + timedelta(days=span)
+        except OverflowError:
+            end = MAX_UNTIL
+        until_text = min(end, MAX_UNTIL).isoformat(timespec="seconds")
         with self._lock:
             self._data[str(user_id)] = {
                 "plan": plan_key,

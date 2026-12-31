@@ -11,6 +11,7 @@ from referrals import BONUS_PER_INVITE
 
 MAX_TRIAL_DAYS = 3650
 MAX_AUTODELETE_MINUTES = 30 * 24 * 60
+MAX_INVITE_BONUS = 1000
 
 
 def _nonneg(value: object, default: int) -> int:
@@ -65,7 +66,10 @@ class BotSettings:
         self._trial_days = min(
             _nonneg(self._data.get("trial_days"), TRIAL_DAYS), MAX_TRIAL_DAYS
         )
-        self._invite_bonus = _nonneg(self._data.get("invite_bonus"), BONUS_PER_INVITE)
+        self._invite_bonus = min(
+            _nonneg(self._data.get("invite_bonus"), BONUS_PER_INVITE),
+            MAX_INVITE_BONUS,
+        )
         self._error_alert = self._data.get("error_alert") is True
         self._error_alert_last = str(self._data.get("error_alert_last", "") or "")
 
@@ -137,7 +141,7 @@ class BotSettings:
         self._store("trial_days", min(max(0, days), MAX_TRIAL_DAYS))
 
     def set_invite_bonus(self, count: int) -> None:
-        self._store("invite_bonus", max(0, count))
+        self._store("invite_bonus", min(max(0, count), MAX_INVITE_BONUS))
 
     def set_error_alert(self, on: bool) -> None:
         self._store("error_alert", bool(on))
@@ -160,6 +164,8 @@ class BotSettings:
                         value = min(value, MAX_AUTODELETE_MINUTES)
                     elif name == "trial_days":
                         value = min(value, MAX_TRIAL_DAYS)
+                    elif name == "invite_bonus":
+                        value = min(value, MAX_INVITE_BONUS)
                     setattr(self, "_" + name, value)
                     self._data[name] = value
             self._save()

@@ -978,7 +978,7 @@ function renderUsers(d) {
       '<div class="row" style="margin-top:10px">' +
       '<div class="field"><label>အစီအစဉ်</label><select id="grant-plan">' +
       grantSelect + '</select></div>' +
-      '<div class="field"><label>ရက်</label><input id="grant-days" type="number" min="1" value="' +
+      '<div class="field"><label>ရက်</label><input id="grant-days" type="number" min="1" max="3650" value="' +
       esc(drafts.grantDays != null ? drafts.grantDays : "30") + '"></div>' +
       '<button class="btn primary" id="grant-btn"' +
       (planList.length ? "" : " disabled") + '>🎁 ပေးမည်</button>' +
@@ -1798,7 +1798,7 @@ function renderSettings(d) {
     '<input id="bot-trial" type="number" min="0" max="3650" value="' +
     esc(bs.trial_days == null ? 0 : bs.trial_days) + '"></div>' +
     '<div class="field"><label>Invite အပိုဒေါင်းလုဒ်</label>' +
-    '<input id="bot-invite" type="number" min="0" value="' +
+    '<input id="bot-invite" type="number" min="0" max="1000" value="' +
     esc(bs.invite_bonus == null ? 0 : bs.invite_bonus) + '"></div>' +
     '<button class="btn primary" id="bot-settings-save">သိမ်း</button></div></div>';
 
@@ -2043,19 +2043,16 @@ async function loadTexts() {
   }
 }
 
+const TEXT_PAGE_SIZE = 40;
+
 function renderTexts(data) {
   const items = data.texts || [];
-  const filter = (app.textFilter || "").trim().toLowerCase();
-  let html = '<div class="card"><h2>✏️ User မြင်ရတဲ့ စာသားများ <small>' + items.length + ' ခု</small></h2>' +
-    '<p class="muted tiny" style="margin:0 0 8px">မြန်မာ / English စာသားများကို ပြင်နိုင်ပါတယ်။ ကွက်လပ်ထားရင် မူလစာသားအတိုင်း ပြန်သုံးပါမယ်။ {name} စသည့် နေရာလွတ်များကို မဖျက်ပါနဲ့။</p>' +
-    '<div class="field"><input id="texts-filter" type="text" placeholder="key / စာသား ရှာရန်" value="' +
-    esc(app.textFilter || "") + '"></div></div>';
-  html += '<div id="texts-list">';
-  if (!items.length) {
-    html += '<div class="card"><p class="empty">စာသားများ မရှိပါ။</p></div>';
-  }
+  const initialFilter = (app.textFilter || "").trim().toLowerCase();
   for (const item of items) {
     app.textServer[item.key] = { my: item.my, en: item.en };
+  }
+  let pageSize = Number(app.textLimit) > 0 ? Number(app.textLimit) : TEXT_PAGE_SIZE;
+  const rowHtml = (item) => {
     const draft = app.textDrafts[item.key] || {};
     const myVal = Object.prototype.hasOwnProperty.call(draft, "my") ? draft.my : item.my;
     const enVal = Object.prototype.hasOwnProperty.call(draft, "en") ? draft.en : item.en;
@@ -2063,10 +2060,7 @@ function renderTexts(data) {
     const badges = [];
     if (item.edited_my) badges.push("my ✏️");
     if (item.edited_en) badges.push("en ✏️");
-    const search = (item.key + " " + item.my + " " + item.en).toLowerCase();
-    const hidden = filter && !search.includes(filter);
-    html += '<div class="user-box text-row" data-text-row="' + esc(item.key) + '" data-search="' +
-      esc(search) + '"' + (hidden ? ' style="display:none"' : '') + '>' +
+    return '<div class="user-box text-row" data-text-row="' + esc(item.key) + '">' +
       '<div class="row" style="justify-content:space-between;align-items:center">' +
       '<b class="tiny">' + esc(item.key) + '</b>' +
       '<span>' +
@@ -2082,10 +2076,56 @@ function renderTexts(data) {
       '<button class="btn ghost tiny" data-reset-en="' + esc(item.key) + '" style="margin-top:4px">↩ မူလအတိုင်း</button></div>' +
       '<div class="row" style="margin-top:6px"><button class="btn primary tiny" data-text-save="' + esc(item.key) + '">သိမ်း</button></div>' +
       '</div>';
-  }
-  html += '</div>';
+  };
+  const matches = () => {
+    const needle = (app.textFilter || "").trim().toLowerCase();
+    if (!needle) return items;
+    return items.filter(item =>
+      (item.key + " " + item.my + " " + item.en).toLowerCase().includes(needle));
+  };
+  const drawList = () => {
+    const found = matches();
+    let list = "";
+    if (!items.length) {
+      list = '<div class="card"><p class="empty">စာသားများ မရှိပါ။</p></div>';
+    } else if (!found.length) {
+      list = '<div class="card"><p class="empty">ကိုက်ညီတာ မတွေ့ပါ။</p></div>';
+    } else {
+      const shown = found.slice(0, pageSize);
+      list = shown.map(rowHtml).join("");
+      if (found.length > shown.length) {
+        list += '<div class="card" style="text-align:center"><button class="btn" id="texts-more">' +
+          'နောက်ထပ် ' + Math.min(pageSize, found.length - shown.length) + ' ခု ကြည့် (' +
+          shown.length + ' / ' + found.length + ')</button></div>';
+      }
+    }
+    const listBox = document.getElementById("texts-list");
+    if (listBox) listBox.innerHTML = list;
+    const more = document.getElementById("texts-more");
+    if (more) {
+      more.onclick = () => {
+        pageSize += TEXT_PAGE_SIZE;
+        app.textLimit = pageSize;
+        drawList();
+      };
+    }
+    const countEl = document.getElementById("texts-count");
+    if (countEl) {
+      const needle = (app.textFilter || "").trim();
+      countEl.textContent = needle
+        ? found.length + " / " + items.length + " ခု"
+        : items.length + " ခု";
+    }
+  };
+  let html = '<div class="card"><h2>✏️ User မြင်ရတဲ့ စာသားများ <small id="texts-count">' +
+    items.length + ' ခု</small></h2>' +
+    '<p class="muted tiny" style="margin:0 0 8px">မြန်မာ / English စာသားများကို ပြင်နိုင်ပါတယ်။ ကွက်လပ်ထားရင် မူလစာသားအတိုင်း ပြန်သုံးပါမယ်။ {name} စသည့် နေရာလွတ်များကို မဖျက်ပါနဲ့။</p>' +
+    '<div class="field"><input id="texts-filter" type="text" placeholder="key / စာသား ရှာရန်" value="' +
+    esc(app.textFilter || "") + '"></div></div>';
+  html += '<div id="texts-list"></div>';
   const box = document.getElementById("texts");
   box.innerHTML = html;
+  drawList();
   box.oninput = (ev) => {
     const el = ev.target;
     if (!el || !el.dataset) return;
@@ -2109,10 +2149,9 @@ function renderTexts(data) {
   if (input) {
     input.oninput = () => {
       app.textFilter = input.value;
-      const needle = app.textFilter.trim().toLowerCase();
-      document.querySelectorAll("#texts-list .text-row").forEach(row => {
-        row.style.display = !needle || row.dataset.search.includes(needle) ? "" : "none";
-      });
+      pageSize = TEXT_PAGE_SIZE;
+      app.textLimit = pageSize;
+      drawList();
     };
   }
   box.onclick = async (ev) => {

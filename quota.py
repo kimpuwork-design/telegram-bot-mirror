@@ -9,6 +9,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+def _safe_int(value: object) -> int:
+    """A stored count or size as a whole number; bad values read as zero."""
+    if isinstance(value, bool):
+        return 0
+    try:
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return number if number >= 0 else 0
+
+
 @dataclass(frozen=True)
 class Usage:
     count: int
@@ -58,9 +69,11 @@ class MonthlyQuota:
 
     def usage(self, user_id: int) -> Usage:
         with self._lock:
-            entry = self._users().get(str(user_id)) or {}
-            count = int(entry.get("count", 0))
-            used = int(entry.get("bytes", 0))
+            entry = self._users().get(str(user_id))
+            if not isinstance(entry, dict):
+                entry = {}
+            count = _safe_int(entry.get("count", 0))
+            used = _safe_int(entry.get("bytes", 0))
         return Usage(
             count=count,
             bytes_used=used,
@@ -70,9 +83,12 @@ class MonthlyQuota:
     def add(self, user_id: int, size: int) -> None:
         with self._lock:
             users = self._users()
-            entry = users.setdefault(str(user_id), {"count": 0, "bytes": 0})
-            entry["count"] = int(entry.get("count", 0)) + 1
-            entry["bytes"] = int(entry.get("bytes", 0)) + max(0, int(size))
+            entry = users.get(str(user_id))
+            if not isinstance(entry, dict):
+                entry = {"count": 0, "bytes": 0}
+                users[str(user_id)] = entry
+            entry["count"] = _safe_int(entry.get("count", 0)) + 1
+            entry["bytes"] = _safe_int(entry.get("bytes", 0)) + _safe_int(size)
             self._save()
 
     def reset(self, user_id: int) -> bool:

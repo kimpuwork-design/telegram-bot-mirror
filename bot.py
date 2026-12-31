@@ -59,7 +59,12 @@ import i18n
 import telegram_user
 from telegram_user import Account, AccountError, PasswordNeeded
 from bans import BanStore
-from botsettings import MAX_AUTODELETE_MINUTES, MAX_TRIAL_DAYS, BotSettings
+from botsettings import (
+    MAX_AUTODELETE_MINUTES,
+    MAX_INVITE_BONUS,
+    MAX_TRIAL_DAYS,
+    BotSettings,
+)
 from chatstore import MAX_FOLLOWS, ChatNotes
 from feedback import FeedbackStore
 from quickreplies import ReplyTemplates
@@ -10787,6 +10792,8 @@ async def web_set_bot_settings(changes: dict) -> tuple[bool, str]:
                 )
             if name == "trial_days" and number > MAX_TRIAL_DAYS:
                 return False, f"{name} must be between 0 and {MAX_TRIAL_DAYS}"
+            if name == "invite_bonus" and number > MAX_INVITE_BONUS:
+                return False, f"{name} must be between 0 and {MAX_INVITE_BONUS}"
             updates[name] = number
     if not updates:
         return False, "Nothing to change"

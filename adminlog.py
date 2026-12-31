@@ -40,11 +40,14 @@ class LogBuffer(logging.Handler):
         }
         with self._lock:
             previous = self._polling
-            if dispatcher and message.startswith("Failed to fetch updates - Telegram") and message.startswith((
-                "Failed to fetch updates - TelegramNetworkError:",
-                "Failed to fetch updates - TelegramServerError:",
-            )):
+            if dispatcher and message.startswith(
+                (
+                    "Failed to fetch updates - TelegramNetworkError:",
+                    "Failed to fetch updates - TelegramServerError:",
+                )
+            ):
                 self._failures += 1
+                entry["level"] = "WARNING"
                 entry["message"] = f"Telegram ပြန်ချိတ်နေသည် ({self._failures} ကြိမ် မအောင်မြင်) — {message[:350]}"
                 self._polling = entry
             elif dispatcher and previous and message.startswith("Connection established"):
