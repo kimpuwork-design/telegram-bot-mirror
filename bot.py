@@ -197,6 +197,7 @@ _search_queries: dict[str, str] = {}
 SEARCH_PAGE_SIZE = 5
 SEARCH_MAX = 25
 _history_pages: dict[str, tuple[list[Entry], str, str]] = {}
+MAX_TEXT_OVERRIDE = 3500
 HISTORY_PAGE_SIZE = 5
 BATCH_VISIBLE = 15
 _background_tasks: set[asyncio.Task] = set()
@@ -9289,7 +9290,22 @@ def batch_text(states: list[dict], progress: Progress, lang: str) -> str:
         lines.append(line)
     if total > BATCH_VISIBLE and numbers and numbers[-1] < total:
         lines.append(i18n.t(lang, "batch_more", count=total - numbers[-1]))
-    return "\n".join(lines)[:3900]
+    text = "\n".join(lines)
+    if len(text) <= 3900:
+        return text
+    # Cut whole rows so an HTML entity in an escaped title is never split.
+    kept: list[str] = []
+    used = 0
+    for line in lines:
+        extra = len(line) + (1 if kept else 0)
+        if used + extra > 3800:
+            break
+        kept.append(line)
+        used += extra
+    dropped = len(lines) - len(kept)
+    if dropped > 0:
+        kept.append(i18n.t(lang, "batch_more", count=dropped))
+    return "\n".join(kept)[:3900]
 
 
 SUMMARY_LIMIT = 3500
@@ -10923,6 +10939,11 @@ async def web_save_text(key: str, my: str, en: str) -> tuple[bool, str]:
         unknown = sorted(fields - allowed)
         if unknown:
             return False, f"{lang} uses unknown placeholder {{{unknown[0]}}}"
+        if len(str(value).strip()) > MAX_TEXT_OVERRIDE:
+            return (
+                False,
+                f"{lang} is too long ({MAX_TEXT_OVERRIDE} characters max)",
+            )
     _texts.save(key, my, en)
     return True, f"Text {key} saved"
 

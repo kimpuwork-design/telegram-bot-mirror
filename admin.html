@@ -1101,28 +1101,30 @@ function renderUsers(d) {
     const removeSub = document.getElementById("remove-sub");
     if (removeSub) {
       removeSub.onclick = async () => {
-        const res = await post("api/user/remove_sub", { user_id: id });
+        if (!window.confirm("ဒီ user ရဲ့ subscription ကို ဖျက်မှာ သေချာလား?")) return;
+        const res = await clickPost(removeSub, "api/user/remove_sub", { user_id: id });
         if (res.ok) await refreshUser();
       };
     }
     const banBtn = document.getElementById("ban-btn");
     if (banBtn) {
       banBtn.onclick = async () => {
-        const res = await post("api/user/ban", { user_id: id });
+        if (!window.confirm("ဒီ user ကို ပိတ်မှာ သေချာလား?")) return;
+        const res = await clickPost(banBtn, "api/user/ban", { user_id: id });
         if (res.ok) await refreshUser();
       };
     }
     const unbanBtn = document.getElementById("unban-btn");
     if (unbanBtn) {
       unbanBtn.onclick = async () => {
-        const res = await post("api/user/unban", { user_id: id });
+        const res = await clickPost(unbanBtn, "api/user/unban", { user_id: id });
         if (res.ok) await refreshUser();
       };
     }
     const prefsSave = document.getElementById("user-prefs-save");
     if (prefsSave) {
       prefsSave.onclick = async () => {
-        const res = await post("api/user/settings", {
+        const res = await clickPost(prefsSave, "api/user/settings", {
           user_id: id,
           language: document.getElementById("user-lang").value,
           quality: document.getElementById("user-quality").value,
@@ -1139,7 +1141,7 @@ function renderUsers(d) {
     const quotaSave = document.getElementById("user-quota-save");
     if (quotaSave) {
       quotaSave.onclick = async () => {
-        const res = await post("api/user/quota", {
+        const res = await clickPost(quotaSave, "api/user/quota", {
           user_id: id,
           count: document.getElementById("user-quota").value,
         });
@@ -1152,7 +1154,7 @@ function renderUsers(d) {
     const quotaDel = document.getElementById("user-quota-del");
     if (quotaDel) {
       quotaDel.onclick = async () => {
-        const res = await post("api/user/quota", { user_id: id, count: "" });
+        const res = await clickPost(quotaDel, "api/user/quota", { user_id: id, count: "" });
         if (res.ok) {
           delete app.userDrafts.quota;
           await refreshUser();
@@ -1162,21 +1164,24 @@ function renderUsers(d) {
     const resetUsage = document.getElementById("user-reset-usage");
     if (resetUsage) {
       resetUsage.onclick = async () => {
-        const res = await post("api/user/reset_usage", { user_id: id });
+        if (!window.confirm("ဒီလ အသုံးပြုမှုကို သုည ပြန်ထားမှာ သေချာလား?")) return;
+        const res = await clickPost(resetUsage, "api/user/reset_usage", { user_id: id });
         if (res.ok) await refreshUser();
       };
     }
     const resetTrial = document.getElementById("user-reset-trial");
     if (resetTrial) {
       resetTrial.onclick = async () => {
-        const res = await post("api/user/reset_trial", { user_id: id });
+        if (!window.confirm("ဒီ user ကို အစမ်း trial ပြန်ယူခွင့်ပြုမှာ သေချာလား?")) return;
+        const res = await clickPost(resetTrial, "api/user/reset_trial", { user_id: id });
         if (res.ok) await refreshUser();
       };
     }
     const clearUser = document.getElementById("user-clear");
     if (clearUser) {
       clearUser.onclick = async () => {
-        const res = await post("api/user/clear", { user_id: id });
+        if (!window.confirm("ဒီ user ရဲ့ မှတ်တမ်းနဲ့ သိမ်းထားချက်တွေကို ရှင်းမှာ သေချာလား?")) return;
+        const res = await clickPost(clearUser, "api/user/clear", { user_id: id });
         if (res.ok) await refreshUser();
       };
     }
@@ -1184,7 +1189,7 @@ function renderUsers(d) {
   document.querySelectorAll("[data-unban]").forEach(btn => {
     btn.onclick = async () => {
       const target = btn.dataset.unban;
-      const res = await post("api/user/unban", { user_id: target });
+      const res = await clickPost(btn, "api/user/unban", { user_id: target });
       if (res.ok && app.user && String(app.user.user_id) === String(target)) {
         await refreshUser();
       }
@@ -1457,6 +1462,7 @@ function renderPromos(d) {
   document.querySelectorAll("[data-del]").forEach(btn => {
     btn.onclick = async () => {
       const code = btn.dataset.del;
+      if (!window.confirm("ပရိုမိုကုဒ် " + code + " ကို ဖျက်မှာ သေချာလား?")) return;
       const res = await clickPost(btn, "api/promos/del", { code: code });
       if (res.ok) delete app.promoEdits[code];
     };
@@ -1521,6 +1527,7 @@ function renderPromos(d) {
   document.querySelectorAll("[data-gift-del]").forEach(btn => {
     btn.onclick = async () => {
       const code = btn.dataset.giftDel;
+      if (!window.confirm("လက်ဆောင် ကုဒ် " + code + " ကို ဖျက်မှာ သေချာလား?")) return;
       const res = await clickPost(btn, "api/gifts/del", { code: code });
       if (res.ok) delete app.giftEdits[code];
     };
@@ -1673,7 +1680,8 @@ function renderFeedback(d) {
   box.querySelectorAll("[data-fb-del]").forEach(btn => {
     btn.onclick = async () => {
       const id = btn.dataset.fbDel;
-      const res = await post("api/feedback/delete", { id: id });
+      if (!window.confirm("ဒီ feedback စာကို ဖျက်မှာ သေချာလား?")) return;
+      const res = await clickPost(btn, "api/feedback/delete", { id: id });
       if (res.ok) {
         delete app.feedbackDrafts[id];
         delete app.feedbackOpen[id];
@@ -1880,12 +1888,12 @@ function renderSettings(d) {
   applySettingsDrafts();
   const freeBtn = document.getElementById("free-save");
   if (freeBtn) {
-    freeBtn.onclick = () => post("api/free", {
+    freeBtn.onclick = () => clickPost(freeBtn, "api/free", {
       limit: document.getElementById("free-limit").value,
     });
   }
   document.querySelectorAll("[data-toggle-plan]").forEach(btn => {
-    btn.onclick = () => post("api/plan", {
+    btn.onclick = () => clickPost(btn, "api/plan", {
       key: btn.dataset.togglePlan,
       enabled: btn.dataset.enabled !== "1",
     });
@@ -1893,7 +1901,7 @@ function renderSettings(d) {
   document.querySelectorAll("[data-del-plan]").forEach(btn => {
     btn.onclick = () => {
       if (!window.confirm("Plan " + btn.dataset.delPlan + " ကို ဖျက်မှာ သေချာလား?")) return;
-      post("api/plan/del", { key: btn.dataset.delPlan });
+      clickPost(btn, "api/plan/del", { key: btn.dataset.delPlan });
     };
   });
   const planAdd = document.getElementById("plan-add");
@@ -1914,7 +1922,7 @@ function renderSettings(d) {
       document.querySelectorAll('[data-plan="' + key + '"]').forEach(inp => {
         body[inp.dataset.field] = inp.value;
       });
-      post("api/plan", body);
+      clickPost(btn, "api/plan", body);
     };
   });
   document.querySelectorAll("[data-chip-save]").forEach(btn => {
@@ -1922,7 +1930,7 @@ function renderSettings(d) {
       const box = btn.closest(".card").querySelector('[data-plan-chips]');
       if (!box) return;
       const keys = Array.from(box.querySelectorAll("input:checked")).map(i => i.value);
-      post("api/platforms", { key: btn.dataset.chipSave, platforms: keys });
+      clickPost(btn, "api/platforms", { key: btn.dataset.chipSave, platforms: keys });
     };
   });
   document.querySelectorAll(".chip input").forEach(inp => {
@@ -1931,7 +1939,7 @@ function renderSettings(d) {
   document.querySelectorAll("[data-save-method]").forEach(btn => {
     btn.onclick = () => {
       const input = document.querySelector('[data-method="' + btn.dataset.saveMethod + '"]');
-      post("api/payment-account", { key: btn.dataset.saveMethod, account: input ? input.value : "" });
+      clickPost(btn, "api/payment-account", { key: btn.dataset.saveMethod, account: input ? input.value : "" });
     };
   });
   document.querySelectorAll("[data-qr-upload]").forEach(btn => {
@@ -1955,7 +1963,10 @@ function renderSettings(d) {
     };
   });
   document.querySelectorAll("[data-qr-del]").forEach(btn => {
-    btn.onclick = () => post("api/qr/delete", { method: btn.dataset.qrDel });
+    btn.onclick = () => {
+      if (!window.confirm("ဒီ QR ပုံကို ဖျက်မှာ သေချာလား?")) return;
+      clickPost(btn, "api/qr/delete", { method: btn.dataset.qrDel });
+    };
   });
   const cookiesUpload = document.getElementById("cookies-upload");
   if (cookiesUpload) {
@@ -1975,12 +1986,15 @@ function renderSettings(d) {
   }
   const cookiesDel = document.getElementById("cookies-del");
   if (cookiesDel) {
-    cookiesDel.onclick = () => post("api/cookies/delete", {});
+    cookiesDel.onclick = () => {
+      if (!window.confirm("cookies.txt ကို ဖျက်မှာ သေချာလား?")) return;
+      clickPost(cookiesDel, "api/cookies/delete", {});
+    };
   }
   const botSave = document.getElementById("bot-settings-save");
   if (botSave) {
     botSave.onclick = () => {
-      post("api/bot-settings", {
+      clickPost(botSave, "api/bot-settings", {
         maintenance: document.getElementById("bot-maintenance").value === "1",
         group_auto: document.getElementById("bot-groupauto").value === "1",
         error_alert: document.getElementById("bot-error-alert").value === "1",
@@ -2010,10 +2024,16 @@ function renderSettings(d) {
     };
   }
   document.querySelectorAll("[data-reply-del]").forEach(btn => {
-    btn.onclick = () => clickPost(btn, "api/templates/del", { id: btn.dataset.replyDel });
+    btn.onclick = () => {
+      if (!window.confirm("ဒီ အမြန်ပြန်စာ ပုံစံကို ဖျက်မှာ သေချာလား?")) return;
+      clickPost(btn, "api/templates/del", { id: btn.dataset.replyDel });
+    };
   });
   document.querySelectorAll("[data-reward-del]").forEach(btn => {
-    btn.onclick = () => clickPost(btn, "api/milestones/del", { invites: btn.dataset.rewardDel });
+    btn.onclick = () => {
+      if (!window.confirm("ဒီ milestone ဆုကို ဖျက်မှာ သေချာလား?")) return;
+      clickPost(btn, "api/milestones/del", { invites: btn.dataset.rewardDel });
+    };
   });
   const menuSave = document.getElementById("menu-save");
   if (menuSave) {
@@ -2024,7 +2044,7 @@ function renderSettings(d) {
       box.querySelectorAll("input[type=checkbox]").forEach(inp => {
         body[inp.value] = inp.checked;
       });
-      post("api/menu-buttons", body);
+      clickPost(menuSave, "api/menu-buttons", body);
     };
   }
 }
@@ -2071,10 +2091,10 @@ function renderTexts(data) {
       '</span>' +
       '</div>' +
       '<div class="field" style="margin-top:6px"><label>မြန်မာ</label>' +
-      '<textarea data-text-my="' + esc(item.key) + '" style="min-height:64px">' + esc(myVal) + '</textarea>' +
+      '<textarea data-text-my="' + esc(item.key) + '" maxlength="3500" style="min-height:64px">' + esc(myVal) + '</textarea>' +
       '<button class="btn ghost tiny" data-reset-my="' + esc(item.key) + '" style="margin-top:4px">↩ မူလအတိုင်း</button></div>' +
       '<div class="field" style="margin-top:6px"><label>English</label>' +
-      '<textarea data-text-en="' + esc(item.key) + '" style="min-height:64px">' + esc(enVal) + '</textarea>' +
+      '<textarea data-text-en="' + esc(item.key) + '" maxlength="3500" style="min-height:64px">' + esc(enVal) + '</textarea>' +
       '<button class="btn ghost tiny" data-reset-en="' + esc(item.key) + '" style="margin-top:4px">↩ မူလအတိုင်း</button></div>' +
       '<div class="row" style="margin-top:6px"><button class="btn primary tiny" data-text-save="' + esc(item.key) + '">သိမ်း</button></div>' +
       '</div>';

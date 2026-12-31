@@ -188,6 +188,7 @@ class ChatNotes:
         self._versions: dict[int, int] = {}
         self._tasks: dict[int, asyncio.Task] = {}
         self._locks: dict[int, asyncio.Lock] = {}
+        self._loads: dict[int, asyncio.Lock] = {}
 
     def set_bot(self, bot: Bot) -> None:
         self._bot = bot
@@ -205,24 +206,28 @@ class ChatNotes:
         """Load the user's data from their chat note the first time we see them."""
         if user_id in self._records:
             return
-        record = _Record()
-        note_id: int | None = None
-        if self._bot is not None:
-            try:
-                chat = await self._bot.get_chat(user_id)
-                pinned = getattr(chat, "pinned_message", None)
-                text = getattr(pinned, "text", None) if pinned is not None else None
-                if isinstance(text, str) and NOTE_MARKER in text:
-                    payload = text.split(NOTE_MARKER, 1)[1].strip().split()[0]
-                    record = _decode(payload)
-                    note_id = getattr(pinned, "message_id", None)
-            except TelegramAPIError as exc:
-                log.info("could not read chat note for %s: %s", user_id, exc)
-            except Exception:
-                log.exception("reading chat note failed for %s", user_id)
-        self._records[user_id] = record
-        if isinstance(note_id, int):
-            self._note_ids[user_id] = note_id
+        lock = self._loads.setdefault(user_id, asyncio.Lock())
+        async with lock:
+            if user_id in self._records:
+                return
+            record = _Record()
+            note_id: int | None = None
+            if self._bot is not None:
+                try:
+                    chat = await self._bot.get_chat(user_id)
+                    pinned = getattr(chat, "pinned_message", None)
+                    text = getattr(pinned, "text", None) if pinned is not None else None
+                    if isinstance(text, str) and NOTE_MARKER in text:
+                        payload = text.split(NOTE_MARKER, 1)[1].strip().split()[0]
+                        record = _decode(payload)
+                        note_id = getattr(pinned, "message_id", None)
+                except TelegramAPIError as exc:
+                    log.info("could not read chat note for %s: %s", user_id, exc)
+                except Exception:
+                    log.exception("reading chat note failed for %s", user_id)
+            self._records[user_id] = record
+            if isinstance(note_id, int):
+                self._note_ids[user_id] = note_id
 
     # ------------------------------------------------------------- getters
 
