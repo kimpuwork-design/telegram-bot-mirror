@@ -586,7 +586,7 @@ async function refreshRailway() {
 function renderOverview(d) {
   const s = d.stats || { downloads: 0, users: 0, failed_links: 0 };
   const mem = d.memory_info || null;
-  const memPct = mem ? Math.round(mem.used_mb / mem.total_mb * 100) : 0;
+  const memPct = mem && mem.total_mb > 0 ? Math.round(mem.used_mb / mem.total_mb * 100) : 0;
   const sum = (d.payments && d.payments.summary) || null;
   const month = sum ? money(sum.month.Ks, sum.month.USDT) : "-";
   const active = (d.subs || []).length;
@@ -2052,6 +2052,8 @@ function renderTexts(data) {
     app.textServer[item.key] = { my: item.my, en: item.en };
   }
   let pageSize = Number(app.textLimit) > 0 ? Number(app.textLimit) : TEXT_PAGE_SIZE;
+  if (!app.textServer) app.textServer = {};
+  if (!app.textDrafts) app.textDrafts = {};
   const rowHtml = (item) => {
     const draft = app.textDrafts[item.key] || {};
     const myVal = Object.prototype.hasOwnProperty.call(draft, "my") ? draft.my : item.my;
