@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -133,9 +134,16 @@ def _result(ok: bool, message: str) -> web.Response:
 
 
 def _whole(body: dict, name: str) -> int | None:
+    value = body.get(name, "")
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            return None
+        return int(value)
     try:
-        return int(body.get(name, ""))
-    except (TypeError, ValueError):
+        return int(str(value).strip())
+    except (TypeError, ValueError, OverflowError):
         return None
 
 

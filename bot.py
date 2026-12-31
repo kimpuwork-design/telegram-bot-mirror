@@ -349,6 +349,13 @@ def user_lang(user_id: int) -> str:
     return i18n.DEFAULT
 
 
+async def ensure_user_notes(user_id: int) -> None:
+    """Load a user's chat note before reading their language or settings."""
+    if _notes is not None:
+        with contextlib.suppress(Exception):
+            await _notes.ensure(user_id)
+
+
 _BUTTON_HAS_STYLE = "style" in getattr(InlineKeyboardButton, "model_fields", {})
 
 
@@ -1690,6 +1697,7 @@ async def handle_referral(
     per = invite_bonus()
     user = message.from_user
     name = f"@{user.username}" if user.username else (user.full_name or str(user.id))
+    await ensure_user_notes(inviter_id)
     with contextlib.suppress(TelegramAPIError):
         await send_with_flood_wait(
             bot.send_message,
@@ -2571,6 +2579,7 @@ async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
     await message.reply(i18n.t(lang, "premium_receipt_sent"))
     if _owner_id is None:
         return
+    await ensure_user_notes(_owner_id)
     owner_lang = user_lang(_owner_id)
     name = (message.from_user.full_name if message.from_user else "") or str(user_id)
     caption = i18n.t(
@@ -2578,9 +2587,9 @@ async def handle_premium_receipt(bot: Bot, message: Message, lang: str) -> None:
         "premium_request_caption",
         name=html.escape(name),
         user_id=user_id,
-        plan=str(quote["plan_name"]),
+        plan=html.escape(str(quote["plan_name"])),
         method=method["label"],
-        price=str(quote["price"]),
+        price=html.escape(str(quote["price"])),
     )
     if promo_code:
         caption += "\n" + i18n.t(
@@ -2796,9 +2805,9 @@ async def on_premium_pay(callback: CallbackQuery) -> None:
     instructions = i18n.t(
         lang,
         "premium_pay_instructions",
-        plan=str(quote["plan_name"]),
+        plan=html.escape(str(quote["plan_name"])),
         method=method["label"],
-        price=str(quote["price"]),
+        price=html.escape(str(quote["price"])),
         account=html.escape(method["account"]),
     )
     qr_file = (
@@ -2831,6 +2840,15 @@ async def apply_payment_decision(
     if request is None or action not in ("ok", "no") or _subs is None or plan is None:
         return "expired", ""
     _premium_requests.pop(token, None)
+    try:
+        buyer_id = int(request.get("user_id", 0))
+    except (TypeError, ValueError):
+        buyer_id = 0
+    if buyer_id <= 0:
+        return "expired", ""
+    buyer_lang = request.get("lang", "")
+    if not isinstance(buyer_lang, str) or buyer_lang not in i18n.LANGS:
+        buyer_lang = i18n.DEFAULT
     method_key = str(request.get("method", ""))
     method = PAYMENT_METHODS.get(method_key)
     try:
@@ -2865,12 +2883,12 @@ async def apply_payment_decision(
     ):
         discount = 0
     if action == "ok":
-        until = _subs.grant(int(request["user_id"]), plan.key, days)
-        _promo_codes.pop(int(request["user_id"]), None)
+        until = _subs.grant(buyer_id, plan.key, days)
+        _promo_codes.pop(buyer_id, None)
         if _payments is not None:
             promo_code = str(request.get("promo", ""))
             _payments.record(
-                int(request["user_id"]),
+                buyer_id,
                 plan_name,
                 days,
                 method["label"] if method else method_key,
@@ -2887,9 +2905,9 @@ async def apply_payment_decision(
         with contextlib.suppress(TelegramAPIError):
             await send_with_flood_wait(
                 bot.send_message,
-                int(request["user_id"]),
+                buyer_id,
                 i18n.t(
-                    request["lang"],
+                    buyer_lang,
                     "premium_activated",
                     plan=html.escape(plan_name),
                     until=myanmar_date_text(until),
@@ -2899,7 +2917,7 @@ async def apply_payment_decision(
         return "ok", until
     if _payments is not None:
         _payments.record_rejected(
-            int(request["user_id"]),
+            buyer_id,
             plan_name,
             days,
             method["label"] if method else method_key,
@@ -2910,16 +2928,16 @@ async def apply_payment_decision(
             discount=discount,
             slip=str(request.get("slip", "")),
         )
-    text = i18n.t(request["lang"], "premium_rejected")
+    text = i18n.t(buyer_lang, "premium_rejected")
     if reason:
         text += i18n.t(
-            request["lang"],
+            buyer_lang,
             "premium_rejected_reason_line",
             reason=html.escape(reason),
         )
     with contextlib.suppress(TelegramAPIError):
         await send_with_flood_wait(
-            bot.send_message, int(request["user_id"]), text
+            bot.send_message, buyer_id, text
         )
     await clear_request_markup(bot, request)
     return "no", ""
@@ -3073,6 +3091,7 @@ async def handle_feedback(
     )
     if _feedback is not None:
         _feedback.add(user.id, sender, body)
+    await ensure_user_notes(_owner_id)
     owner_lang = user_lang(_owner_id)
     try:
         await send_with_flood_wait(
@@ -3110,6 +3129,7 @@ async def handle_reply(
     if target is None or target <= 0 or not body:
         await message.reply(i18n.t(lang, "reply_usage"))
         return
+    await ensure_user_notes(target)
     try:
         await send_with_flood_wait(
             bot.send_message,
@@ -10517,6 +10537,7 @@ async def web_extend_sub(user_id: int, days: int) -> tuple[bool, str]:
         return False, "This user has no active subscription"
     plan, _remaining_until = active
     until = _subs.grant(user_id, plan.key, days)
+    await ensure_user_notes(user_id)
     if _bot is not None:
         try:
             await send_with_flood_wait(
@@ -10940,6 +10961,7 @@ async def web_feedback_reply(feedback_id: str, text: str) -> tuple[bool, str]:
     target = int(entry.get("user_id", 0) or 0)
     if target <= 0:
         return False, "Message has no user to answer"
+    await ensure_user_notes(target)
     try:
         await send_with_flood_wait(
             _bot.send_message,
@@ -11297,6 +11319,7 @@ async def check_error_alerts(bot: Bot) -> bool:
         return False
     error = _error_alert_latest
     count = _error_alert_pending
+    await ensure_user_notes(_owner_id)
     lang = user_lang(_owner_id)
     lines = [
         i18n.t(lang, "error_alert_title"),

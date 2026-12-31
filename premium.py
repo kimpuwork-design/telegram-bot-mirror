@@ -411,16 +411,16 @@ class PremiumSettings:
             if base is None:
                 return None
             days = changes.get("days", base.days)
-            if not isinstance(days, int) or days <= 0 or days > 3650:
+            if isinstance(days, bool) or not isinstance(days, int) or days <= 0 or days > 3650:
                 return None
             limit = changes.get("month_limit", base.month_limit)
             if limit is not None:
-                if not isinstance(limit, int) or limit < 0:
+                if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
                     return None
                 if limit == 0:
                     limit = None
             price_ks = changes.get("price_ks", base.price_ks)
-            if not isinstance(price_ks, int) or price_ks <= 0:
+            if isinstance(price_ks, bool) or not isinstance(price_ks, int) or price_ks <= 0:
                 return None
             price_usdt = usdt_text(changes.get("price_usdt", base.price_usdt))
             if price_usdt is None:
@@ -465,6 +465,8 @@ class PremiumSettings:
             not cleaned_key
             or not cleaned_name
             or cleaned_key in PLANS
+            or isinstance(days, bool)
+            or isinstance(price_ks, bool)
             or days <= 0
             or days > 3650
             or price_ks <= 0

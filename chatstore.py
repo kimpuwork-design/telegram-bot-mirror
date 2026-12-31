@@ -195,6 +195,10 @@ class ChatNotes:
     def _record(self, user_id: int) -> _Record:
         return self._records.setdefault(user_id, _Record())
 
+    def _peek(self, user_id: int) -> _Record | None:
+        """The loaded record, without creating one before ensure() has run."""
+        return self._records.get(user_id)
+
     # ------------------------------------------------------------- loading
 
     async def ensure(self, user_id: int) -> None:
@@ -223,34 +227,45 @@ class ChatNotes:
     # ------------------------------------------------------------- getters
 
     def language(self, user_id: int) -> str | None:
-        value = self._record(user_id).lang
+        record = self._peek(user_id)
+        value = record.lang if record is not None else None
         return value if isinstance(value, str) else None
 
     def quality(self, user_id: int) -> str | None:
-        value = self._record(user_id).quality
+        record = self._peek(user_id)
+        value = record.quality if record is not None else None
         return value if value in ("360", "720", "1080", "best") else None
 
     def bitrate(self, user_id: int) -> int | None:
-        value = self._record(user_id).bitrate
+        record = self._peek(user_id)
+        value = record.bitrate if record is not None else None
         return value if value in (128, 192, 320) else None
 
     def platform_quality(self, user_id: int) -> dict[str, str]:
-        return dict(self._record(user_id).platform_quality)
+        record = self._peek(user_id)
+        return dict(record.platform_quality) if record is not None else {}
 
     def platform_quality_for(self, user_id: int, platform: str) -> str | None:
-        value = self._record(user_id).platform_quality.get(platform)
+        record = self._peek(user_id)
+        value = record.platform_quality.get(platform) if record is not None else None
         return value if value in ("360", "720", "1080", "best") else None
 
     def recent(self, user_id: int) -> list[Entry]:
+        record = self._peek(user_id)
+        if record is None:
+            return []
         return [
             Entry(url=item["u"], title=item["t"])
-            for item in self._record(user_id).history
+            for item in record.history
         ]
 
     def follows(self, user_id: int) -> list[tuple[str, str, str]]:
+        record = self._peek(user_id)
+        if record is None:
+            return []
         return [
             (item["u"], item["t"], item["s"])
-            for item in self._record(user_id).follows
+            for item in record.follows
         ]
 
     # ------------------------------------------------------------- setters
@@ -331,7 +346,8 @@ class ChatNotes:
 
     def report_day(self, user_id: int) -> str | None:
         """The ISO date this user's chat note last recorded a weekly report."""
-        value = self._record(user_id).report
+        record = self._peek(user_id)
+        value = record.report if record is not None else None
         return value if isinstance(value, str) else None
 
     def set_report_day(self, user_id: int, day: str) -> None:
